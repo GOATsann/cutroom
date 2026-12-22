@@ -145,7 +145,7 @@ export function templateHandlers(c: TemplateContext): Map<string, Handler> {
     const replace = (rawOptions as { replace?: unknown } | undefined)?.replace === true;
     let value: TextStyle | SavedAnimation | KitExport;
     if (kind === 'exportSettings') {
-      value = from === undefined || from === null ? (c.doc().kit?.exportSettings ?? fail('This project has no export settings yet. Pass them: { ratio, resolution, quality, captions, fps?, dynamicRange?, loudness? }.')) : validateKitExport(from);
+      value = from === undefined || from === null ? (c.doc().kit?.exportSettings ?? fail('This project has no export settings yet. Pass them: { ratio, resolution, quality, captions, fps?, dynamicRange?, loudness?, encoder? }.')) : validateKitExport(from);
     } else {
       const clip = c.clipById(from);
       if (clip.mediaId) fail('Pick a caption or text clip.');

@@ -3,10 +3,10 @@ import { Check, CircleAlert, Clapperboard, FolderOpen, Play, Save } from 'lucide
 import type { Doc, KitExport } from '../../../core';
 import type { ExportPreset } from '../../../shared/settings';
 import { PresetActions } from './Presets';
-import { EXPORT_FPS, EXPORT_RATIOS, EXPORT_RESOLUTIONS, defaultDynamicRange, exportFrameSize, resolutionShortSide, sharpestFootageAcross, shortSideName, upscaleAdvice, type UpscaleAdvice, type CaptionsMode, type DynamicRange, type ExportOptions, type ExportProgress, type ExportRatio, type ExportResolution, type ExportStarted, type Quality } from '../../../shared/export';
+import { EXPORT_FPS, EXPORT_RATIOS, EXPORT_RESOLUTIONS, defaultDynamicRange, exportFrameSize, resolutionShortSide, sharpestFootageAcross, shortSideName, upscaleAdvice, type UpscaleAdvice, type CaptionsMode, type DynamicRange, type EncoderChoice, type ExportOptions, type ExportProgress, type ExportRatio, type ExportResolution, type ExportStarted, type Quality } from '../../../shared/export';
 import { Button, Dialog, Segmented, Select, type SelectOption } from './ui';
 import { exportRunning, fileName } from '../exportStatus';
-import { TIMELINES, AUDIO_KIT, EXPORTING, EXPORT_FRAME, EXPORT_RANGE, TEMPLATES } from '../strings';
+import { TIMELINES, AUDIO_KIT, EXPORTING, EXPORT_ENCODER, EXPORT_FRAME, EXPORT_RANGE, TEMPLATES } from '../strings';
 import { UpscaleConfirm } from './UpscaleConfirm';
 import { activeTimelineId } from '../../../core/timelines';
 import { toggleExportTimeline, type ExportableTimeline } from '../../../shared/exportSelection';
@@ -74,12 +74,12 @@ interface Props {
 
 /** Export options from kept settings (the project's, or a preset), at this project's rate when they name none. */
 export function optionsFrom(kept: KitExport, doc: Doc, range: DynamicRange): ExportOptions {
-  return { ratio: kept.ratio, resolution: kept.resolution, fps: kept.fps ?? doc.settings.fps, quality: kept.quality, captions: kept.captions, dynamicRange: kept.dynamicRange ?? range, ...(kept.loudness ? { loudness: kept.loudness } : {}) };
+  return { ratio: kept.ratio, resolution: kept.resolution, fps: kept.fps ?? doc.settings.fps, quality: kept.quality, captions: kept.captions, dynamicRange: kept.dynamicRange ?? range, ...(kept.loudness ? { loudness: kept.loudness } : {}), ...(kept.encoder ? { encoder: kept.encoder } : {}) };
 }
 
 /** What a preset keeps of the choices (the frame rate only when it is not the project's). */
 export function keptFrom(o: ExportOptions, doc: Doc): KitExport {
-  return { ratio: o.ratio, resolution: o.resolution, quality: o.quality, captions: o.captions, dynamicRange: o.dynamicRange, ...(o.fps !== doc.settings.fps ? { fps: o.fps } : {}), ...(o.loudness ? { loudness: o.loudness } : {}) };
+  return { ratio: o.ratio, resolution: o.resolution, quality: o.quality, captions: o.captions, dynamicRange: o.dynamicRange, ...(o.fps !== doc.settings.fps ? { fps: o.fps } : {}), ...(o.loudness ? { loudness: o.loudness } : {}), ...(o.encoder === 'quality' ? { encoder: 'quality' as const } : {}) };
 }
 
 /** The dynamic range chosen last for a project (kept in this window's storage, by the project's file). */
@@ -530,6 +530,25 @@ export function ExportDialog({ doc, state, onStart, onCancel, onOpen, onClose, s
               ]}
             />
           </Row>
+          {/* SDR only (below the range, so choosing HDR moves nothing above it): an HDR export has one encoder. Automatic is faster; the other writes the smallest file. */}
+          {options.dynamicRange === 'sdr' && (
+            <Row label={EXPORT_ENCODER.label} hint={options.encoder === 'quality' ? EXPORT_ENCODER.qualityHint : EXPORT_ENCODER.autoHint} hintTestId="export-encoder-hint">
+              <Segmented<EncoderChoice>
+                label={EXPORT_ENCODER.label}
+                value={options.encoder ?? 'auto'}
+                onChange={(v) =>
+                  setOptions((o) => {
+                    const { encoder: _e, ...rest } = o;
+                    return v === 'quality' ? { ...rest, encoder: 'quality' } : rest;
+                  })
+                }
+                options={[
+                  { value: 'auto', label: EXPORT_ENCODER.auto, testId: 'export-encoder-auto' },
+                  { value: 'quality', label: EXPORT_ENCODER.quality, testId: 'export-encoder-quality' },
+                ]}
+              />
+            </Row>
+          )}
           <Row label="Captions" hint={hasCaptions ? CAPTION_CHOICES.find((c) => c.value === options.captions)?.hint : 'This project has no captions yet.'} hintTestId="export-captions-hint">
             <Select<CaptionsMode> label="Captions in the export" testId="export-captions" value={options.captions} onChange={(captions) => set({ captions })} options={CAPTION_CHOICES} />
           </Row>

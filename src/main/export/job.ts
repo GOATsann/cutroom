@@ -1,13 +1,15 @@
 import { randomBytes } from 'node:crypto';
 import { mkdir, open, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import type { Doc } from '../../core';
+import { exactFps, framesToSeconds, timelineDuration, type Doc } from '../../core';
 import type { ExportOptions, TextDrawingMessage } from '../../shared/export';
 import { colorReading, type ColorReading } from '../../shared/colorMatrix';
 import { colorTags } from '../colorTags';
 import { makeReverseProxy } from '../reverseProxy';
-import { buildExportPlan, type HdrPlan, type TextImage } from './plan';
-import { filterGraphFlag, limiterHasLatency, type RenderTarget } from './target';
+import { buildExportPlan, type HdrPlan, type SdrPiece, type TextImage } from './plan';
+import { filterGraphFlag, limiterHasLatency, type RenderTarget, type StepVideo } from './target';
+import { SEGMENT_BYTES, TONEMAP_4K_SEGMENT_BYTES, TONEMAP_SEGMENT_BYTES, pieceSeconds } from './atOnce';
+import { HdrCopyCache, copySpans, mergeSpans, shownShortSide, sizeAtShortSide, usedSourceRanges } from './hdrCopies';
 import { ensureHdrExportLuts, hdrInfo, toneMapFor } from '../tonemap';
 import { pickHdrEncoder, type HdrEncoder } from './hdrEncoder';
 import { findAppleHelper, makeAppleExportCopy, type AppleHelper } from '../appleCopy';
@@ -38,6 +40,11 @@ export interface ExportJobInput {
   apple?: AppleHelper | null;
   /** Where a line about the engine goes (the terminal by default). */
   log?: (line: string) => void;
+  /**
+   * macOS: the cache folder of the SDR copies of HDR clips (export/hdrCopies.ts), shared by every
+   * export. Left out: the working folder, so the copies go with it.
+   */
+  hdrCopyDir?: string;
   /** Audio kit: where Enhance voice copies are kept (the preview's folder, so they are made once). */
   enhancedDir?: string;
   /** Remove background's made mattes by clip id (src/main/cutout/manager.ts forExport). */
@@ -74,22 +81,6 @@ export async function audioKitInputs(doc: Doc, stamps: ReadonlyMap<string, strin
     enhanced.set(id, copy);
   }
   return { envelopes: duckEnvelopes(doc, speech), enhanced, notes };
-}
-
-/**
- * The part of a file the timeline shows forwards, in source frames at the project rate: from the
- * first frame any clip of it shows to the last. Null when only reversed clips use it (those read
- * their own reversed copies).
- */
-export function usedSourceRange(doc: Doc, mediaId: string): { from: number; to: number } | null {
-  let from = Infinity;
-  let to = -Infinity;
-  for (const c of doc.clips) {
-    if (c.mediaId !== mediaId || (c.reverse && !c.hold)) continue;
-    from = Math.min(from, c.in);
-    to = Math.max(to, c.hold ? c.in + 1 : c.out);
-  }
-  return to > from ? { from, to } : null;
 }
 
 export type ExportPhase = 'planning' | 'preparing' | 'rendering';
@@ -131,6 +122,7 @@ export async function runExport(input: ExportJobInput, target: RenderTarget, eve
   await rm(workDir, { recursive: true, force: true });
   await mkdir(workDir, { recursive: true });
   let partial: string | null = null;
+  let copies: HdrCopyCache | null = null;
   try {
     partial = await exclusiveTemp(outFile);
     const texts: TextImage[] = [];
@@ -183,12 +175,16 @@ export async function runExport(input: ExportJobInput, target: RenderTarget, eve
     // a copy fails, libplacebo converts that file as on other systems, and a line says so.
     const toneMaps = new Map<string, readonly string[]>();
     let toneMapGlobal: readonly string[] = [];
-    const sdrCopies = new Map<string, string>();
+    const sdrPieces = new Map<string, SdrPiece[]>();
+    const pictureSizes = new Map<string, { width: number; height: number }>();
     const sources = new Map<string, HdrTransfer>();
     const hdrNotes: string[] = [];
     const say = input.log ?? ((line: string) => console.info(line));
     const apple = options.dynamicRange === 'sdr' ? (input.apple !== undefined ? input.apple : await findAppleHelper()) : null;
+    if (apple) copies = new HdrCopyCache(input.hdrCopyDir ?? join(workDir, 'sdr'));
     const hdrMedia = doc.media.filter((m) => m.kind === 'video' && doc.clips.some((c) => c.mediaId === m.id));
+    /** The most pixels of a file whose tone map runs in the segments' graphs (it decides how much memory a segment takes). */
+    let toneMapped = 0;
     for (const [i, m] of hdrMedia.entries()) {
       if (signal.aborted) throw new Error('Export canceled.');
       const stamp = input.stamps.get(m.path) ?? '';
@@ -196,25 +192,57 @@ export async function runExport(input: ExportJobInput, target: RenderTarget, eve
       if (info) {
         sources.set(m.id, info.transfer);
         if (options.dynamicRange === 'sdr') {
-          const used = apple ? usedSourceRange(doc, m.id) : null;
-          if (apple && used) {
-            events.progress('preparing', i, hdrMedia.length);
-            const out = join(workDir, 'sdr', `copy-${i}.mp4`);
-            await mkdir(dirname(out), { recursive: true });
-            const fps = doc.settings.fps;
-            const made = await makeAppleExportCopy({ helper: apple, path: m.path, out, fromSec: used.from / fps, toSec: used.to / fps, width: m.probe.width ?? 1920, height: m.probe.height ?? 1080, signal });
-            if (signal.aborted || made === 'stopped') throw new Error('Export canceled.');
-            if (made === 'ok') {
-              sdrCopies.set(m.id, out);
-              const c = await colorTags(out);
-              colorIn.set(`sdr:${m.id}`, colorReading(c ? { matrix: c.matrix, range: c.range, pixFmt: c.pixFmt, height: c.height } : { matrix: 'bt709', range: 'tv' }));
-            } else say(`[cutroom] SDR export: libplacebo converts "${m.name}" (Apple's engine could not: ${made.failed})`);
+          // The clip is read at the size the timeline shows it, when that is smaller than the file.
+          const short = shownShortSide(doc, m, options);
+          const width = m.probe.width ?? 1920;
+          const height = m.probe.height ?? 1080;
+          // Only the parts the timeline shows are converted, each kept for the next export (hdrCopies.ts).
+          const spans = apple && copies ? copySpans(usedSourceRanges(doc, m.id), doc.settings.fps) : [];
+          if (apple && copies && spans.length) {
+            const source = { path: m.path, stamp, engine: apple.key };
+            const pieces: SdrPiece[] = [];
+            const keep = (p: SdrPiece) => void (pieces.some((x) => x.path === p.path) || pieces.push({ path: p.path, fromSec: p.fromSec, toSec: p.toSec }));
+            // What a kept copy holds is read from it; the rest is converted, close parts as one piece.
+            const missing: typeof spans = [];
+            for (const span of spans) {
+              const kept = await copies.find({ source, shortSide: short, ...span });
+              if (kept) keep(kept);
+              else missing.push(span);
+            }
+            const parts = mergeSpans(missing);
+            let failed: string | null = null;
+            for (const [k, part] of parts.entries()) {
+              events.progress('preparing', i * parts.length + k, hdrMedia.length * parts.length);
+              const got = await copies.get(
+                { source, shortSide: short, fromSec: part.fromSec, toSec: part.toSec },
+                (out) => makeAppleExportCopy({ helper: apple, path: m.path, out, fromSec: part.fromSec, toSec: part.toSec, marginSec: 0, width, height, ...(short ? { shortSide: short } : {}), signal }),
+                signal,
+              );
+              if (signal.aborted || got === 'stopped') throw new Error('Export canceled.');
+              if ('failed' in got) {
+                failed = got.failed;
+                break;
+              }
+              keep(got);
+            }
+            // The copy's real size is read from the copy (never taken from the file's probe: Apple's
+            // engine rounds a picture with non-square pixels its own way).
+            const c = failed ? null : await colorTags(pieces[0].path);
+            if (!failed && !c) failed = 'the copy could not be read back';
+            if (c) {
+              sdrPieces.set(m.id, pieces);
+              colorIn.set(`sdr:${m.id}`, colorReading({ matrix: c.matrix, range: c.range, pixFmt: c.pixFmt, height: c.height }));
+              if (c.width !== m.probe.width || c.height !== m.probe.height) pictureSizes.set(`sdr:${m.id}`, { width: c.width, height: c.height });
+            } else say(`[cutroom] SDR export: libplacebo converts "${m.name}" (Apple's engine could not: ${failed})`);
           }
           // libplacebo: without a copy, and for reversed clips (their reversed copies are HDR).
-          if (!sdrCopies.has(m.id) || doc.clips.some((c) => c.mediaId === m.id && c.reverse && !c.hold)) {
-            const toneMap = (await toneMapFor(m.path, stamp, { format: 'yuv444p' }))!;
+          if (!sdrPieces.has(m.id) || doc.clips.some((c) => c.mediaId === m.id && c.reverse && !c.hold)) {
+            const size = short ? sizeAtShortSide(width, height, short) : null;
+            const toneMap = (await toneMapFor(m.path, stamp, { format: 'yuv444p', ...(size ? { size } : {}) }))!;
             toneMaps.set(m.id, toneMap.filters);
             toneMapGlobal = toneMap.global;
+            if (size) pictureSizes.set(m.id, size);
+            toneMapped = Math.max(toneMapped, width * height);
           }
         }
       }
@@ -239,7 +267,12 @@ export async function runExport(input: ExportJobInput, target: RenderTarget, eve
     // Mask and border pictures (only for clips that have them).
     // (Drawn in a worker thread next to the main bundle: export/effectsWorker.ts.)
     const effects = await prepareEffectRasters(doc, workDir, { signal, progress: (done, total) => events.progress('preparing', done, total), workerPath: join(__dirname, 'effectsWorker.js') });
-    const plan = buildExportPlan(doc, options, { texts, reversed, toneMaps, toneMapGlobal, sdrCopies, stillCopies, colorIn, hdr, workDir, graphFlag: await filterGraphFlag(), limiterLatency: await limiterHasLatency(), audioKit: kit, effects, ...(input.cutouts ? { cutouts: input.cutouts } : {}), ...(input.cutoutProblems ? { cutoutProblems: input.cutoutProblems } : {}) }, partial);
+    // How many segments the target renders side by side: a short timeline is cut into that many pieces.
+    const segmentBytes = toneMapped > 2560 * 1440 ? TONEMAP_4K_SEGMENT_BYTES : toneMapped ? TONEMAP_SEGMENT_BYTES : SEGMENT_BYTES;
+    const video: StepVideo = { quality: options.quality, encoder: options.encoder ?? 'auto', segmentBytes };
+    const atOnce = options.dynamicRange === 'sdr' && target.atOnce ? await target.atOnce(video) : 1;
+    const maxSegmentFrames = atOnce > 1 ? Math.round(pieceSeconds(framesToSeconds(timelineDuration(doc), doc.settings.fps), atOnce, toneMaps.size > 0) * exactFps(doc.settings.fps)) : undefined;
+    const plan = buildExportPlan(doc, options, { texts, reversed, toneMaps, toneMapGlobal, sdrPieces, pictureSizes, segmentBytes, ...(maxSegmentFrames ? { maxSegmentFrames } : {}), stillCopies, colorIn, hdr, workDir, graphFlag: await filterGraphFlag(), limiterLatency: await limiterHasLatency(), audioKit: kit, effects, ...(input.cutouts ? { cutouts: input.cutouts } : {}), ...(input.cutoutProblems ? { cutoutProblems: input.cutoutProblems } : {}) }, partial);
     for (const f of plan.files) await writeFile(f.path, f.content);
     events.progress('planning', 1, 1);
     events.progress('rendering', 0, plan.frames);
@@ -263,6 +296,7 @@ export async function runExport(input: ExportJobInput, target: RenderTarget, eve
     return [...hdrNotes, ...plan.notes, ...loudNotes];
   } finally {
     await target.close?.().catch(() => undefined);
+    await copies?.release();
     if (partial) await rm(partial, { force: true }).catch(() => undefined);
     await rm(workDir, { recursive: true, force: true }).catch(() => undefined);
   }

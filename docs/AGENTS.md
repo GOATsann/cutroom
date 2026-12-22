@@ -473,6 +473,15 @@ media, size, frame rate and transcripts. A project starts with one timeline, "Ma
   a folder is asked for once and they export there one after another, each file named after its timeline
   ("Hook 2.mp4"); a name already in the folder gets a number, nothing is replaced; each file is its own
   Tasks row, and Cancel stops the rest. One checked: the usual save dialog, named after the timeline.
+- **The encoder of an SDR export** is picked on the computer that renders it. `exportSettings.encoder` is
+  `"auto"` (the default, left out when kept) or `"quality"`, the Export dialog's Encoder row. Automatic
+  uses the graphics card's encoder (NVIDIA, AMD or Intel) for `medium` and `small` when a short trial
+  encode shows that it works there, and a faster libx264 setting otherwise; `high` always uses libx264. Its
+  files are a little larger. `"quality"` is libx264 at its slower setting, the smallest file. An HDR export
+  ignores it. Where the processor, the free memory and the encoder allow it, parts of an SDR export are
+  encoded side by side; the video looks the same. If the graphics card's encoder fails during an export, the
+  export finishes with libx264. Set it with a preset: `savePreset('exportSettings', name, { ratio, resolution,
+  quality, captions, encoder: 'quality' })`, then `applyPreset`.
 - **`cutroom.export({ timelines })`** (app only) opens that dialog when the script ends, with the timelines
   checked: `"all"`, or a list of ids or names (default: the one shown). Nothing is written until the person
   starts it (they pick the file, or the folder). Versions waiting for review can't be exported (accept them

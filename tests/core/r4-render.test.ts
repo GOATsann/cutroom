@@ -7,7 +7,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { LOCAL_MACHINE, checkMachineForm, cleanCaps, cleanMachineSettings, gpuJobTypes, preRunFor, preRunWraps, sandboxFixText, type RenderMachine } from '../../src/shared/machines';
 import { hasKey } from '../../src/worker/anim';
 import { CHROME_PINNED_ON } from '../../src/main/machines/pins';
-import { withNvenc } from '../../src/worker/nvenc';
+import { hardwareSdrEncoder, withSdrEncoder } from '../../src/main/export/sdrEncoder';
 import { unzip } from '../../src/worker/unzip';
 import { MachineBusyError, MachineOfflineError, MachineRouter, decide, waitNote, type ProbeResult } from '../../src/main/machines/router';
 import { jobDir, preRunCheckCommand, shellLine, shq, sshArgs, workerCommand } from '../../src/main/machines/quote';
@@ -645,11 +645,15 @@ describe('only the used part of a file goes to a machine', () => {
 // ------------------------------------------------------------------ GPU paths, per-type checks, the offer
 
 describe('GPU paths and general defaults', () => {
-  it('turns the export\'s x264 step into NVENC at the same quality step, and leaves other steps alone', () => {
-    const x264 = ['-map', '[vout]', '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-pix_fmt', 'yuv420p', '-f', 'mp4', 'file:o.mp4'];
-    expect(withNvenc(x264)).toEqual(['-map', '[vout]', '-c:v', 'h264_nvenc', '-preset', 'p5', '-tune', 'hq', '-rc', 'vbr', '-cq', '19', '-b:v', '0', '-pix_fmt', 'yuv420p', '-f', 'mp4', 'file:o.mp4']);
+  it('rewrites a segment sent in its canonical form for the machine\'s own encoder, and leaves other steps alone', () => {
+    const tail = ['-pix_fmt', 'yuv420p', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709'];
+    const x264 = ['-v', 'error', '-stats_period', '0.25', '-i', 'file:in.mp4', '-map', '[vout]', '-c:v', 'libx264', '-preset', 'medium', '-crf', '23', ...tail, '-f', 'mp4', 'file:o.mp4'];
+    const nvenc = withSdrEncoder(x264, 'a[vout]', hardwareSdrEncoder('h264_nvenc', 'medium')!)!;
+    // Constant quantiser with the High profile (a bit rate target hit a ceiling on busy pictures).
+    expect(nvenc.args).toEqual(['-v', 'error', '-stats_period', '0.25', '-i', 'file:in.mp4', '-map', '[vout]', '-c:v', 'h264_nvenc', '-preset', 'p5', '-tune', 'hq', '-profile:v', 'high', '-rc', 'constqp', '-qp', '22', ...tail, '-f', 'mp4', 'file:o.mp4']);
+    expect(nvenc.graph).toBe('a[vout]');
     const join = ['-f', 'concat', '-i', 'file:v.txt', '-c:v', 'copy', 'file:o.mp4'];
-    expect(withNvenc(join)).toEqual(join);
+    expect(withSdrEncoder(join, '', hardwareSdrEncoder('h264_nvenc', 'medium')!)).toBeNull();
   });
 
   it('a job type\'s own "run before each job" wins; none are filled in by default', () => {

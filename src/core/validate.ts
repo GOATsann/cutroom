@@ -487,7 +487,7 @@ function clipExtras(c: Check, o: Record<string, unknown>, at: string, clip: Omit
 // ---------------------------------------------------------------- The project's kit
 
 function kitExportShape(c: Check, v: unknown, at: string): KitExport {
-  const o = c.obj(v, at, { required: ['quality', 'captions'], optional: ['ratio', 'resolution', 'size', 'fps', 'dynamicRange', 'loudness'] });
+  const o = c.obj(v, at, { required: ['quality', 'captions'], optional: ['ratio', 'resolution', 'size', 'fps', 'dynamicRange', 'loudness', 'encoder'] });
   // The frame: a ratio and a resolution, or (settings saved before those two) the old single size.
   let frame: Pick<KitExport, 'ratio' | 'resolution'>;
   if (o.size !== undefined) {
@@ -504,6 +504,8 @@ function kitExportShape(c: Check, v: unknown, at: string): KitExport {
     if (o.loudness !== -14 && o.loudness !== -16) c.fail(`${at}.loudness must be -14 or -16.`);
     out.loudness = o.loudness;
   }
+  // Automatic is the default and is not kept.
+  if (o.encoder !== undefined && c.oneOf(o.encoder, `${at}.encoder`, ['auto', 'quality'] as const) === 'quality') out.encoder = 'quality';
   return out;
 }
 

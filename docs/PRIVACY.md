@@ -120,6 +120,21 @@ to (up to 500 MB).
 
 The page that renders animation clips has no network access.
 
+## Converted copies of HDR clips
+
+On macOS an SDR export reads HDR clips through converted copies of the parts the timeline shows.
+Cutroom keeps these copies in the `hdr-export-copies` folder inside its data folder, so that the
+next export of the same footage does not convert them again.
+
+- The folder holds at most 8 GB. When it is full, the copies used longest ago are removed first.
+  A copy of a file that has changed since is removed too.
+- A copy's file name holds only hashes and numbers. It does not hold the name or the folder of
+  your clip.
+- The copies stay on your computer. The one exception is an export that you send to a render
+  machine: the copies it reads go there like the rest of the job's footage (see below).
+- You can delete the folder at any time while no export is running. Cutroom makes the copies
+  again when an export needs them.
+
 ## Render machines
 
 A render machine is another computer you added in Settings > Render machines. Cutroom reaches it

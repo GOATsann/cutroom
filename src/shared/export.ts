@@ -11,6 +11,14 @@ import type { Doc } from '../core/types';
 
 export { EXPORT_RATIOS, EXPORT_RESOLUTIONS, exportFrameSize, resolutionShortSide, shortSideName, type ExportRatio, type ExportResolution } from '../core/exportSize';
 export type Quality = 'high' | 'medium' | 'small';
+/**
+ * How an SDR export's picture is encoded. "auto": the fastest encoder whose measured picture is at
+ * least today's on real timelines (a hardware encoder for Medium and Small where one is proven on
+ * this computer, else a faster libx264 setting; files come out a little larger). "quality": libx264
+ * at its slower setting, the smallest file and the reference picture.
+ */
+export type EncoderChoice = 'auto' | 'quality';
+export const ENCODER_CHOICES: EncoderChoice[] = ['auto', 'quality'];
 
 export interface ExportOptions {
   /** The frame's shape (Aspect ratio): the project's, or 9:16, 3:4, 4:5, 1:1, 16:9 (the project is fitted inside, with black bars). */
@@ -37,6 +45,8 @@ export interface ExportOptions {
    * with two-pass loudnorm (src/main/export/loudness.ts). Left out: as mixed.
    */
   loudness?: -14 | -16;
+  /** The encoder of an SDR export (EncoderChoice). Left out: automatic. An HDR export has one encoder and ignores it. */
+  encoder?: EncoderChoice;
 }
 
 export const LOUDNESS_CHOICES = [-14, -16] as const;
@@ -279,6 +289,7 @@ export function cleanExportOptions(raw: unknown): ExportOptions {
     dynamicRange: o.dynamicRange === 'hdr' ? 'hdr' : 'sdr',
     captions: CAPTIONS_MODES.includes(o.captions as CaptionsMode) ? (o.captions as CaptionsMode) : 'video',
     ...(o.loudness === -14 || o.loudness === -16 ? { loudness: o.loudness } : {}),
+    ...(o.encoder === 'quality' ? { encoder: 'quality' as const } : {}),
   };
 }
 

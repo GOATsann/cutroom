@@ -173,7 +173,7 @@ describe('SDR and PQ into HLG (core/hdr.ts)', () => {
 describe('the HDR encoder (export/hdrEncoder.ts)', () => {
   it('tries hardware encoders by system, never by device: VideoToolbox on macOS, NVENC and Quick Sync on Windows, those and VAAPI on Linux', () => {
     expect(hardwareCandidates('darwin')).toEqual(['hevc_videotoolbox']);
-    expect(hardwareCandidates('win32')).toEqual(['hevc_nvenc', 'hevc_qsv']);
+    expect(hardwareCandidates('win32')).toEqual(['hevc_nvenc', 'hevc_amf', 'hevc_qsv']);
     expect(hardwareCandidates('linux')).toEqual(['hevc_nvenc', 'hevc_qsv', 'hevc_vaapi']);
   });
 
@@ -195,7 +195,7 @@ describe('the HDR encoder (export/hdrEncoder.ts)', () => {
 
   it.skipIf(!ffmpeg)('picks an encoder that works here (a hardware one where ffmpeg has it and it runs; else libx265)', async () => {
     const picked = await pickHdrEncoder();
-    expect(['hevc_videotoolbox', 'hevc_nvenc', 'hevc_qsv', 'hevc_vaapi', 'libx265']).toContain(picked.name);
+    expect(['hevc_videotoolbox', 'hevc_nvenc', 'hevc_amf', 'hevc_qsv', 'hevc_vaapi', 'libx265']).toContain(picked.name);
     expect(picked.hardware).toBe(picked.name !== 'libx265');
     if (picked.hardware) expect(hardwareCandidates()).toContain(picked.name);
     console.log(`HDR encoder picked here: ${picked.name}`);

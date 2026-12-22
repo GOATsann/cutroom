@@ -275,7 +275,7 @@ Comments, History and Tasks share one slot between the Preview and the Chat.
 - **Do open comments** is a button in the comment family: `--comment-soft` fill and `--comment-ink` text.
 
 ### Export dialog
-520px wide, or 820px with several timelines. The settings are an aligned grid: a 104px label column, the control at the right and a one-line hint under it in 11px `--fg-3`. The rows are Preset, Aspect ratio, Resolution, Frame rate, Quality, Dynamic range (SDR or HDR), Captions (In the video, As a subtitle file, Both, Off) and Loudness.
+520px wide, or 820px with several timelines. The settings are an aligned grid: a 104px label column, the control at the right and a one-line hint under it in 11px `--fg-3`. The rows are Preset, Aspect ratio, Resolution, Frame rate, Quality, Dynamic range (SDR or HDR), Encoder (Automatic or Best quality (slower); shown for SDR only), Captions (In the video, As a subtitle file, Both, Off) and Loudness.
 
 - **Timelines panel.** With several timelines a 296px panel sits at the right, exactly as tall as the settings: a 36px header with the count selected and small All and None buttons, then its own scrolling list of checkbox rows. Below 900px the dialog stacks, with Timelines first.
 - **Footer.** Cancel and the primary button, which says what it makes ("Export video…", "Export 6 videos…"). While it exports, the settings lock, the footer shows a 4px accent bar under one line of progress, and each timeline row shows its file's state. The dialog can be closed while the export runs; only "Cancel export" stops it.
