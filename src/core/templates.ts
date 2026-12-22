@@ -58,6 +58,8 @@ export interface KitExport {
   captions: (typeof KIT_CAPTIONS)[number];
   dynamicRange?: (typeof KIT_RANGES)[number];
   loudness?: -14 | -16;
+  /** "quality": the slower encoder with the smallest file (shared/export.ts EncoderChoice). Left out: automatic. */
+  encoder?: 'quality';
 }
 
 /** The house styles a template carries (taken from the project it was made from). */

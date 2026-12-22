@@ -18,7 +18,9 @@ import { createReadStream, existsSync, readFileSync, writeFileSync } from 'node:
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { cpus } from 'node:os';
-import { LocalFfmpegTarget, type RenderStep } from '../main/export/target';
+import { LocalFfmpegTarget, type RenderStep, type StepVideo } from '../main/export/target';
+import { pickSdrEncoder, sdrEncodersFor, withSdrEncoder, type SdrPick } from '../main/export/sdrEncoder';
+import { SEGMENT_BYTES } from '../main/export/atOnce';
 import { measureMix, type LoudnessTarget } from '../main/export/loudness';
 import { transcribe } from '../main/stt/run';
 import { STT_MODELS, type SttModelId } from '../main/stt/assets';
@@ -26,7 +28,6 @@ import { makeCutout, type CutoutRequest } from '../main/cutout/job';
 import { TOOLS, chromeTools, cudaLibDir, cudaReady, cutoutTools, ffmpegNvencTools, ffmpegTools, setup, whisperCudaBin, whisperTools, type Say } from './tools';
 import { readCaps } from './gpu';
 import { probe } from './probe';
-import { withNvenc } from './nvenc';
 import { setOwnTools } from '../main/ffprobe';
 import { nodeCutoutEngine } from './cutoutEngine';
 import { renderAnimation, type AnimJob } from './anim';
@@ -66,6 +67,15 @@ function fill<T>(v: T, dir: string): T {
   return JSON.parse(JSON.stringify(v).split('@JOB@').join(dir)) as T;
 }
 
+/** A step's `video` from the recipe, checked (a recipe without it is rendered as sent, one step after another). */
+function stepVideo(v: unknown): StepVideo | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const o = v as Record<string, unknown>;
+  if (o.quality !== 'high' && o.quality !== 'medium' && o.quality !== 'small') return undefined;
+  const bytes = typeof o.segmentBytes === 'number' && Number.isFinite(o.segmentBytes) && o.segmentBytes > 0 ? o.segmentBytes : SEGMENT_BYTES;
+  return { quality: o.quality, encoder: o.encoder === 'quality' ? 'quality' : 'auto', segmentBytes: bytes };
+}
+
 /** What this machine's GPU can do (Test's caps.json), unless the job asks for the CPU (measurements). */
 const capsFor = async (job: Record<string, unknown>) => (job.cpu === true ? null : readCaps(TOOLS));
 
@@ -81,28 +91,47 @@ async function runJob(dirArg: string, recipe: string, signal: AbortSignal): Prom
   switch (job.type) {
     case 'export': {
       const cpuTools = await ffmpegTools(say);
-      const raw = job.steps as { args: string[]; frames: number; files: { name: string; content: string }[] }[];
-      const stepsOf = (nvenc: boolean) =>
-        raw.map((s): RenderStep => ({ frames: s.frames, build: () => ({ args: nvenc ? withNvenc(s.args) : s.args, files: s.files.map((f) => ({ path: join(work, basename(f.name)), content: f.content })) }) }));
+      const raw = job.steps as { args: string[]; frames: number; files: { name: string; content: string }[]; video?: unknown }[];
       const frames = Number(job.frames) || 1;
-      const target = new LocalFfmpegTarget({ timeoutMs: Number(job.timeoutMs) || 6 * 3600_000, stallMs: 2 * 60_000 });
-      const render = (nvenc: boolean) => target.render(stepsOf(nvenc), frames, { progress: (f) => progress(f / frames) }, signal);
-      // NVENC when Test found it works (with the 8.1 build when the driver needs it); x264 on the CPU otherwise, or when it fails now.
+      // The ffmpeg whose hardware encoder works here: the pinned build, or for NVENC the 8.1 build when Test found that the driver needs it.
       const caps = await capsFor(job);
-      const nv = caps?.export === 'nvenc' || caps?.export === 'nvenc-8.1';
-      if (nv && raw.some((x) => x.args.includes('libx264'))) {
-        try {
-          if (caps?.export === 'nvenc-8.1') setOwnTools(await ffmpegNvencTools(say));
-          await render(true);
-          return { result: { encoder: 'nvenc' } };
-        } catch (e) {
-          if (signal.aborted) throw e;
-          setOwnTools(cpuTools);
+      const hwTools = caps?.export === 'nvenc-8.1' ? await ffmpegNvencTools(say).catch(() => null) : null;
+      // Which encoder really encodes on this machine, by a short trial (export/sdrEncoder.ts). A job that asks for the processor gets none.
+      const pick: SdrPick = job.cpu === true ? { hardware: null } : await pickSdrEncoder((hwTools ?? cpuTools).ffmpeg);
+      const first = raw.map((s) => stepVideo(s.video)).find((v) => v !== undefined);
+      const hardware = first ? sdrEncodersFor(pick, first.quality, first.encoder).first.hardware : false;
+      // (The other build only when it is the one that encodes: everything else runs on the pinned ffmpeg.)
+      setOwnTools(hardware && hwTools ? hwTools : cpuTools);
+      let software = !hardware;
+      const steps = raw.map((s): RenderStep => {
+        const video = stepVideo(s.video);
+        return {
+          frames: s.frames,
+          ...(video ? { video } : {}),
+          // A segment comes in its canonical form and is rewritten for the encoder picked here.
+          build: (encoder) => {
+            const files = s.files.map((f) => ({ path: join(work, basename(f.name)), content: f.content }));
+            const g = files.findIndex((f) => f.path.endsWith('.graph'));
+            const changed = encoder ? withSdrEncoder(s.args, g < 0 ? '' : files[g].content, encoder) : null;
+            if (!changed) return { args: s.args, files };
+            if (g >= 0) files[g] = { ...files[g], content: changed.graph };
+            return { args: changed.args, files };
+          },
+        };
+      });
+      const target = new LocalFfmpegTarget({
+        timeoutMs: Number(job.timeoutMs) || 6 * 3600_000,
+        stallMs: 2 * 60_000,
+        sdr: async () => pick,
+        log: (line) => process.stderr.write(`${line}\n`),
+        onSoftware: () => {
+          software = true;
           note("The graphics card's video encoder failed here, so this export was encoded on the processor");
-        }
-      }
-      await render(false);
-      return { result: { encoder: 'x264' } };
+        },
+      });
+      await target.render(steps, frames, { progress: (f) => progress(f / frames) }, signal);
+      // ("nvenc" as before; other hardware encoders by their ffmpeg name.)
+      return { result: { encoder: software ? 'x264' : pick.hardware === 'h264_nvenc' ? 'nvenc' : pick.hardware } };
     }
     case 'measure': {
       await ffmpegTools(say);

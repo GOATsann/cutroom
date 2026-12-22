@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import type { TaskWhere } from '../../shared/tasks';
 import type { AnimationRenderTarget, RenderIo, RenderJob } from '../animation/renders';
 import type { RunCutout } from '../cutout/manager';
-import type { RenderEvents, RenderStep, RenderTarget } from '../export/target';
+import type { RenderEvents, RenderStep, RenderTarget, StepVideo } from '../export/target';
 import type { Loudness, LoudnessTarget } from '../export/loudness';
 import type { SttRequest } from '../stt/service';
 import type { TranscribeResult } from '../stt/run';
@@ -133,6 +133,11 @@ export class RoutedExportTarget implements RenderTarget {
         this.chosen = null;
       }
     }
+  }
+
+  /** Asked before the plan is made, when it may still run here: this computer's answer (a machine decides for itself, with the same pieces). */
+  atOnce(video: StepVideo): Promise<number> {
+    return this.local.atOnce ? this.local.atOnce(video) : Promise.resolve(1);
   }
 
   get measureMix(): ((listFile: string, target: LoudnessTarget, signal: AbortSignal) => Promise<Loudness | null>) | undefined {

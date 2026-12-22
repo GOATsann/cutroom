@@ -501,6 +501,15 @@ export const EXPORT_FRAME = {
   upscaleAnyway: (chosen: string) => `Export in ${chosen} anyway`,
 } as const;
 
+/** Export: which encoder writes an SDR video. */
+export const EXPORT_ENCODER = {
+  label: 'Encoder',
+  auto: 'Automatic',
+  quality: 'Best quality (slower)',
+  autoHint: 'Exports faster, with a slightly larger file.',
+  qualityHint: 'Takes longer and writes the smallest file.',
+} as const;
+
 export const EXPORT_RANGE = {
   label: 'Dynamic range',
   sdr: 'Standard video (H.264). Plays the same on every screen and site.',

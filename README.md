@@ -81,6 +81,9 @@ Cutroom is early (0.x). Project files and the agent API can still change between
 
 - HDR clips play through a standard-range preview copy. Export in SDR (H.264) or HDR (HEVC Main
   10, HLG, BT.2020).
+- On macOS an SDR export converts only the parts of each HDR clip that the timeline shows, at the
+  size it shows them, and keeps the converted copies (up to 8 GB) so that the next export of the
+  same footage starts sooner.
 - HEIC and HEIF photos are converted for display.
 
 ### Checks
@@ -96,6 +99,15 @@ Cutroom is early (0.x). Project files and the agent API can still change between
   1080p, 1440p, 2160p), 24 to 60 fps and three qualities.
 - Captions burned into the picture, as an `.srt` file, both, or off.
 - Several timelines in one go.
+- Cutroom picks the encoder for an SDR export on each computer. On Linux and Windows, Medium and
+  Small use the graphics card's encoder (NVIDIA, AMD or Intel) when a short trial encode shows that
+  it works there, and libx264 otherwise. An NVIDIA card needs driver 610 or newer for this. High,
+  and every quality on macOS, uses libx264. Only NVIDIA cards were tested. If the graphics card's encoder fails during an
+  export, the export finishes with libx264. "Encoder: Best quality (slower)" in the Export dialog
+  uses the slower libx264 setting, which writes the smallest file.
+- On a computer with 12 or more processor threads, or with a working graphics card encoder, parts
+  of an SDR export are encoded side by side. How many depends on the processor, the free memory
+  and the encoder. The exported video looks the same either way.
 
 ### Render machines
 

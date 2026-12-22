@@ -2055,7 +2055,7 @@ export function App() {
       // The usual choices (the project's ratio and resolution, High, captions in the video, the project's rate) need no keeping:
       // the dialog starts from them anyway, and an export with them adds no History step (Cmd+Z after an
       // export still undoes the last edit).
-      if (!was && o.ratio === 'project' && o.resolution === 'project' && o.quality === 'high' && o.captions === 'video' && o.fps === projectFps && !o.loudness) return;
+      if (!was && o.ratio === 'project' && o.resolution === 'project' && o.quality === 'high' && o.captions === 'video' && o.fps === projectFps && !o.loudness && o.encoder !== 'quality') return;
       if (was && JSON.stringify({ ...was, fps: was.fps ?? d.settings.fps }) === JSON.stringify({ ...kept, fps: kept.fps ?? d.settings.fps })) return;
       // Shared settings never change inside Claude's version (a proposal): they go on the timeline it was made from.
       const shown = timelineList(d).find((t) => t.id === editorRef.current.activeTimeline);

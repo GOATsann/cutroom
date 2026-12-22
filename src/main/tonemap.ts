@@ -93,6 +93,13 @@ export interface ToneMapSize {
   shortSide?: number;
   /** The pixel format of the result (BT.709 Y'CbCr, limited range): yuv420p unless said. */
   format?: 'yuv420p' | 'yuv444p';
+  /**
+   * The exact size of the result, in place of `shortSide`: an export that shows a clip smaller
+   * than its file has the tone map write that size (export/hdrCopies.ts), so nothing after it
+   * handles a full-size frame. The export places the clip by this size, so it is named, not left
+   * to a filter's rounding.
+   */
+  size?: { width: number; height: number };
 }
 
 function sizeOptions(S: number): string {
@@ -109,7 +116,7 @@ function sizeOptions(S: number): string {
  * frame, the copy, a trimmed clip in an export): under 3 of 255 in the tests.
  */
 export function placeboFilter(o: ToneMapSize = {}): string {
-  const size = o.shortSide ? `${sizeOptions(o.shortSide)}:` : '';
+  const size = o.size ? `w=${o.size.width}:h=${o.size.height}:` : o.shortSide ? `${sizeOptions(o.shortSide)}:` : '';
   return `libplacebo=${size}tonemapping=${TONE_CURVE}:colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv:format=${o.format ?? 'yuv420p'}`;
 }
 
@@ -119,7 +126,7 @@ export function placeboFilter(o: ToneMapSize = {}): string {
  */
 export function zscaleFilters(o: ToneMapSize = {}): string[] {
   return [
-    ...(o.shortSide ? [`scale=${sizeOptions(o.shortSide)}:flags=bicubic`] : []),
+    ...(o.size ? [`scale=${o.size.width}:${o.size.height}:flags=bicubic`] : o.shortSide ? [`scale=${sizeOptions(o.shortSide)}:flags=bicubic`] : []),
     'zscale=t=linear:npl=100',
     'format=gbrpf32le',
     'zscale=p=bt709',
@@ -131,7 +138,7 @@ export function zscaleFilters(o: ToneMapSize = {}): string[] {
 
 /** The filters of the tone map on a path, ending in BT.709 Y'CbCr (limited range), tagged so. */
 export function toneMapFilters(path: ToneMapPath, o: ToneMapSize = {}): string[] {
-  return [...(path === 'libplacebo' ? [placeboFilter(o)] : zscaleFilters(o)), ...(o.shortSide ? ['setsar=1'] : []), SDR_TAGS];
+  return [...(path === 'libplacebo' ? [placeboFilter(o)] : zscaleFilters(o)), ...(o.shortSide || o.size ? ['setsar=1'] : []), SDR_TAGS];
 }
 
 /** Options before the inputs that the path needs (the Vulkan device). */
