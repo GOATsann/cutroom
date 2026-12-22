@@ -8,9 +8,9 @@ import { captionRulesPrompt, parseCaptionEdits } from '../../src/agent/captionAi
 import { JobQueue } from '../../src/main/jobQueue';
 import { spawnGuarded } from '../../src/main/guardedSpawn';
 import { AgentSttJobs } from '../../src/main/stt/agentJobs';
-import { ensureBinary, linkProblem, macBuildTools, releaseProblem } from '../../src/main/stt/setup';
+import { linkProblem, macBuildTools, releaseProblem } from '../../src/main/stt/setup';
 import { RELEASE_FILES } from '../../src/main/stt/releaseFiles';
-import { sttTestDir } from './sttCache';
+import { sttTestBinary } from './sttCache';
 
 /** The rules, the line builder, transcripts, the Claude pass, the setup and the jobs. */
 
@@ -181,7 +181,7 @@ describe('the speech-to-text command', () => {
   it.skipIf(process.platform !== 'darwin')('macOS: the build tools are checked for real; the built command links only system libraries', { timeout: 900_000 }, async () => {
     const tools = macBuildTools();
     expect('cmake' in tools).toBe(true);
-    const bin = await ensureBinary(sttTestDir());
+    const bin = await sttTestBinary();
     expect(bin).toBeTruthy();
     expect(linkProblem(bin!)).toBeNull();
     expect(spawnSync('/usr/bin/otool', ['-L', bin!], { encoding: 'utf8' }).stdout).not.toMatch(/libomp|homebrew/);

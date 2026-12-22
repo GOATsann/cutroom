@@ -22,9 +22,10 @@ projects.
 **What the server keeps.** The address goes live with the first packaged release. Until then it
 does not answer and nothing is counted. From then on, the server adds one to a count for that day,
 version, system and processor type, and answers with the newest version and its download link. It
-does not keep your IP address, and the site keeps no access logs for this address. The counts are
-used only to know roughly how many people use Cutroom and on which systems. Download counts come
-from GitHub, which counts each download of a release file.
+does not keep your IP address, and the site keeps no access logs for this address. (As with any
+website, the hosting provider, Amazon Web Services, handles the address to deliver the answer.) The
+counts are used only to know roughly how many people use Cutroom and on which systems. Download
+counts come from GitHub, which counts each download of a release file.
 
 **Where the server is.** The server is part of the maintainer's website (theonlygoatsan.com). Its
 code is not in this repository, so you cannot check the paragraph above from the source here. What
