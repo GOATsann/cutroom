@@ -473,6 +473,15 @@ media, size, frame rate and transcripts. A project starts with one timeline, "Ma
   a folder is asked for once and they export there one after another, each file named after its timeline
   ("Hook 2.mp4"); a name already in the folder gets a number, nothing is replaced; each file is its own
   Tasks row, and Cancel stops the rest. One checked: the usual save dialog, named after the timeline.
+- **The encoder of an SDR export** is picked on the computer that renders it. `exportSettings.encoder` is
+  `"auto"` (the default, left out when kept) or `"quality"`, the Export dialog's Encoder row. Automatic
+  uses the graphics card's encoder (NVIDIA, AMD or Intel) for `medium` and `small` when a short trial
+  encode shows that it works there, and a faster libx264 setting otherwise; `high` always uses libx264. Its
+  files are a little larger. `"quality"` is libx264 at its slower setting, the smallest file. An HDR export
+  ignores it. Where the processor, the free memory and the encoder allow it, parts of an SDR export are
+  encoded side by side; the video looks the same. If the graphics card's encoder fails during an export, the
+  export finishes with libx264. Set it with a preset: `savePreset('exportSettings', name, { ratio, resolution,
+  quality, captions, encoder: 'quality' })`, then `applyPreset`.
 - **`cutroom.export({ timelines })`** (app only) opens that dialog when the script ends, with the timelines
   checked: `"all"`, or a list of ids or names (default: the one shown). Nothing is written until the person
   starts it (they pick the file, or the folder). Versions waiting for review can't be exported (accept them
@@ -971,17 +980,18 @@ chat, never instead of it; Cmd+\\ hides everything on the right but the rail.
 Your choice is remembered.
 
 The chat runs a Claude Code session through the Claude Agent SDK, and it needs
-a way to reach Claude. Settings > Agents takes an **Anthropic API key**. You
-can use a supported cloud provider instead (Amazon Bedrock, Google Vertex AI
+a way to reach Claude. When [Claude Code](https://code.claude.com/docs/en/setup)
+is set up on this computer, the chat uses it, and Settings > Agents says "Using
+this computer's Claude Code setup". Or add an
+[Anthropic API key](https://platform.claude.com/settings/keys) in Settings >
+Agents; a saved key is used first. You can also use a supported cloud provider (Amazon Bedrock, Google Vertex AI
 or Microsoft Foundry) through the environment variables Claude Code reads for
 that provider. Cutroom passes its own environment on to the session, so start
 Cutroom from a terminal that has those variables set: an app started from the
 Finder, the Dock or a desktop launcher does not see the variables of your
 shell. Until one of these is set up, the panel shows a "Set up the chat" card
-with an "Add an API key" button. Usage is billed to the account behind the key or the provider.
-Cutroom takes nothing away from the Claude Code program: when that program is
-already set up on this computer, Settings > Agents says "Using this computer's
-Claude Code setup" and the card does not show.
+with an "Add an API key" button and links to get a key or set up Claude Code.
+Usage with a key or a provider is billed to the account behind it.
 
 The chat header's name is a picker: Claude's model for this chat (it applies
 from your next message) and "Manage agents…". Codex, Gemini CLI and other

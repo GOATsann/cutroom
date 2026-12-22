@@ -36,6 +36,27 @@ export function modelOptions(list: readonly ChatModelOption[], picked: string): 
   return [...list, CHAT_MODELS.find((m) => m.id === picked) ?? { id: picked, label: picked, description: 'Not offered for your account now: the chat uses the default' }];
 }
 
+/**
+ * The options in two groups: the newest of each family (Opus, Sonnet...) with everything that has no
+ * version in its name, and the older versions, which a picker lists apart. The order is kept.
+ */
+export function splitModels(list: readonly ChatModelOption[]): { newest: ChatModelOption[]; older: ChatModelOption[] } {
+  const version = (m: ChatModelOption) => {
+    const r = /^(?:Claude )?([A-Za-z]+) (\d+)(?:\.(\d+))?/.exec(m.label);
+    return r ? { family: r[1].toLowerCase(), n: Number(r[2]) * 1000 + Number(r[3] ?? 0) } : null;
+  };
+  const top = new Map<string, number>();
+  for (const m of list) {
+    const v = version(m);
+    if (v) top.set(v.family, Math.max(top.get(v.family) ?? 0, v.n));
+  }
+  const isOlder = (m: ChatModelOption) => {
+    const v = version(m);
+    return v !== null && v.n < top.get(v.family)!;
+  };
+  return { newest: list.filter((m) => !isOlder(m)), older: list.filter(isOlder) };
+}
+
 /** A model's short name for the composer ("Opus 5.5", "Default"). */
 export function modelName(list: readonly ChatModelOption[], id: string | undefined): string {
   const m = list.find((x) => x.id === (id || DEFAULT_CHAT_MODEL)) ?? CHAT_MODELS.find((x) => x.id === (id || DEFAULT_CHAT_MODEL));

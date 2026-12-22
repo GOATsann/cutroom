@@ -7,7 +7,8 @@ import { Editor, type Author, type Doc } from '../../src/core';
 import { appleExportBitrate, appleHelperRoot, buildAppleHelper, exportCopyRange, frameTimes, makeAppleExportCopy, type AppleHelper } from '../../src/main/appleCopy';
 import { findTool } from '../../src/main/ffprobe';
 import { readFrames } from '../../src/main/export/frames';
-import { runExport, usedSourceRange } from '../../src/main/export/job';
+import { runExport } from '../../src/main/export/job';
+import { usedSourceRanges } from '../../src/main/export/hdrCopies';
 import { COPY_TIMES, buildExportPlan, planRuns } from '../../src/main/export/plan';
 import { LocalFfmpegTarget } from '../../src/main/export/target';
 import { colorReading } from '../../src/shared/colorMatrix';
@@ -72,11 +73,11 @@ describe('the pieces of an SDR export through Apple\'s engine', () => {
 
   it('the used part of a file: every forward clip and freeze frame of it; reversed clips do not count', () => {
     const doc = timeline('/m/a.mov', '/m/b.mov');
-    expect(usedSourceRange(doc, 'a')).toEqual({ from: 75, to: 105 });
+    expect(usedSourceRanges(doc, 'a')).toEqual([{ from: 75, to: 105 }]);
     const more: Doc = { ...doc, clips: [...doc.clips, { ...doc.clips[0], id: 'h', start: 100, in: 140, out: 141, hold: true, length: 30 }, { ...doc.clips[0], id: 'r', start: 200, in: 0, out: 20, reverse: true }] };
-    expect(usedSourceRange(more, 'a')).toEqual({ from: 75, to: 141 });
-    expect(usedSourceRange({ ...doc, clips: [{ ...doc.clips[0], reverse: true }] }, 'a')).toBeNull();
-    expect(usedSourceRange(doc, 'nothing')).toBeNull();
+    expect(usedSourceRanges(more, 'a')).toEqual([{ from: 75, to: 105 }, { from: 140, to: 141 }]);
+    expect(usedSourceRanges({ ...doc, clips: [{ ...doc.clips[0], reverse: true }] }, 'a')).toEqual([]);
+    expect(usedSourceRanges(doc, 'nothing')).toEqual([]);
   });
 
   it('the plan reads the copy in place of the original, by the times in the file, with no tone map; without a copy it is as before', () => {

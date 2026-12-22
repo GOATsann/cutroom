@@ -4,7 +4,7 @@ import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { describeNotes, type ApplyNote } from '../../src/core';
 import { wheelAction } from '../../src/renderer/src/timelineMath';
-import { AGENTS, ANIMATION, CLIP_BAR, EXPORT_RANGE, GROUP_LABEL, PART, PROXIES, RESET_HINT, RESET_NAME, SHEET, TASKS, TIMELINE, TIMELINES, TOASTS, TOOL_BAR_LABEL, TOOL_HINT, TOOL_LABEL } from '../../src/renderer/src/strings';
+import { AGENTS, ANIMATION, CHAT_ACCESS, CLIP_BAR, EXPORT_RANGE, GROUP_LABEL, PART, PROXIES, RESET_HINT, RESET_NAME, SHEET, TASKS, TIMELINE, TIMELINES, TOASTS, TOOL_BAR_LABEL, TOOL_HINT, TOOL_LABEL } from '../../src/renderer/src/strings';
 import { TOOL_EDITS } from '../../src/renderer/src/clipTools';
 
 /** Polish after first real use: the wheel on the timeline, and the wording rules. */
@@ -95,6 +95,9 @@ describe('wording (docs/WORDING.md)', () => {
       expect(RESET_HINT[edit!].length).toBeGreaterThan(5);
       expect(RESET_NAME[edit!]).toMatch(/^Reset /);
     }
+  });
+  it('the texts under the permission modes are one short line each', () => {
+    for (const t of Object.values(CHAT_ACCESS.modeTips)) expect(t.length, t).toBeLessThanOrEqual(40);
   });
   it('the Agents page says the chat is Claude only, plainly', () => {
     expect(AGENTS.claudeOnly).toMatch(/Claude only for now/);

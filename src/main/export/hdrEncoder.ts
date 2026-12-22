@@ -60,6 +60,14 @@ const HARDWARE: Record<string, HdrEncoder> = {
     filters: ['format=p010le'],
     codec: (q, w, h, fps) => ['-c:v', 'hevc_nvenc', '-profile:v', 'main10', '-preset', 'p5', '-rc', 'vbr', ...rate(q, w, h, fps)],
   },
+  // AMD on Windows (from the encoder's documentation: no such card was at hand; the trial decides on each computer).
+  hevc_amf: {
+    name: 'hevc_amf',
+    hardware: true,
+    global: [],
+    filters: ['format=p010le'],
+    codec: (q, w, h, fps) => ['-c:v', 'hevc_amf', '-profile:v', 'main10', '-usage', 'transcoding', '-quality', 'quality', '-rc', 'vbr_peak', ...rate(q, w, h, fps)],
+  },
   hevc_qsv: {
     name: 'hevc_qsv',
     hardware: true,
@@ -79,7 +87,7 @@ const HARDWARE: Record<string, HdrEncoder> = {
 /** Hardware encoders worth trying on a system, best first (each is still tried before it is used). */
 export function hardwareCandidates(platform: NodeJS.Platform = process.platform): string[] {
   if (platform === 'darwin') return ['hevc_videotoolbox'];
-  if (platform === 'win32') return ['hevc_nvenc', 'hevc_qsv'];
+  if (platform === 'win32') return ['hevc_nvenc', 'hevc_amf', 'hevc_qsv'];
   return ['hevc_nvenc', 'hevc_qsv', 'hevc_vaapi'];
 }
 

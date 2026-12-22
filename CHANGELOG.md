@@ -44,6 +44,13 @@ The first public version.
   and export settings can be saved.
 - **Export.** MP4 with a choice of aspect ratio, resolution, frame rate and quality. Captions in
   the picture, as an `.srt` file, both, or off. Several timelines in one go.
+- **Faster exports.** On Linux and Windows, an SDR export uses the graphics card's encoder (NVIDIA,
+  AMD or Intel) for Medium and Small when a trial encode shows that it works on the computer, and a faster libx264
+  setting otherwise. High stays on libx264. Parts of an export are encoded side by side where the
+  processor, the free memory and the encoder allow it. "Encoder: Best quality (slower)" in the
+  Export dialog keeps the slower libx264 setting and the smallest file. On macOS the converted
+  copies of HDR clips are made only for the parts a timeline shows, at the size it shows them, and
+  are kept for the next export (up to 8 GB). Render machines pick their own encoder the same way.
 - **Checks.** Safe zones for Instagram Reels, TikTok and YouTube Shorts, a pacing check, and a
   check for text or pictures that cover a face.
 - **Comments and markers** on the timeline. Comments follow their clip and can be resolved.

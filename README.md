@@ -81,6 +81,9 @@ Cutroom is early (0.x). Project files and the agent API can still change between
 
 - HDR clips play through a standard-range preview copy. Export in SDR (H.264) or HDR (HEVC Main
   10, HLG, BT.2020).
+- On macOS an SDR export converts only the parts of each HDR clip that the timeline shows, at the
+  size it shows them, and keeps the converted copies (up to 8 GB) so that the next export of the
+  same footage starts sooner.
 - HEIC and HEIF photos are converted for display.
 
 ### Checks
@@ -96,6 +99,15 @@ Cutroom is early (0.x). Project files and the agent API can still change between
   1080p, 1440p, 2160p), 24 to 60 fps and three qualities.
 - Captions burned into the picture, as an `.srt` file, both, or off.
 - Several timelines in one go.
+- Cutroom picks the encoder for an SDR export on each computer. On Linux and Windows, Medium and
+  Small use the graphics card's encoder (NVIDIA, AMD or Intel) when a short trial encode shows that
+  it works there, and libx264 otherwise. An NVIDIA card needs driver 610 or newer for this. High,
+  and every quality on macOS, uses libx264. Only NVIDIA cards were tested. If the graphics card's encoder fails during an
+  export, the export finishes with libx264. "Encoder: Best quality (slower)" in the Export dialog
+  uses the slower libx264 setting, which writes the smallest file.
+- On a computer with 12 or more processor threads, or with a working graphics card encoder, parts
+  of an SDR export are encoded side by side. How many depends on the processor, the free memory
+  and the encoder. The exported video looks the same either way.
 
 ### Render machines
 
@@ -113,11 +125,13 @@ An agent reads your project and edits it through the same commands you use. Its 
 timeline under its own name, one undo step per script. An agent can also work on a separate
 version of a timeline that you accept or reject.
 
-- **Built-in chat.** The chat is Claude, through Anthropic's Claude Agent SDK. Add an Anthropic
-  API key in Settings > Agents (or use a supported cloud provider through the environment). The
-  chat runs Anthropic's own Claude Code program. Each message carries the playhead, the selection and the open
-  comments. Tool calls show as cards with Show on timeline and Undo all. You choose how much the
-  chat may touch: "Project and Cutroom tools" or "All files and tools".
+- **Built-in chat.** The chat is Claude, through Anthropic's Claude Agent SDK. It works with either
+  of these: [Claude Code](https://code.claude.com/docs/en/setup) set up on your computer, which
+  Cutroom finds by itself, or an [Anthropic API key](https://platform.claude.com/settings/keys)
+  that you add in Settings > Agents. A supported cloud provider works through the environment.
+  Each message carries the playhead, the selection and the open comments. Tool calls show as cards
+  with Show on timeline and Undo all. You choose how much the chat may touch: "Project and Cutroom
+  tools" or "All files and tools".
 - **Other agents, while the app is open.** Cutroom has an MCP server on `127.0.0.1` with one key
   per agent. Settings > Agents shows the command to connect.
 - **Other agents, with the app closed.** `node bin/cutroom.mjs mcp --project <file>` serves the
@@ -132,8 +146,8 @@ How to connect, the tools, the API and example scripts are in [docs/AGENTS.md](d
 - The macOS builds will not be signed or notarized by Apple at first, so macOS asks before the
   first start. The Windows installer is built but has never been run, and it is not signed.
 - There is no automatic update. Cutroom tells you when a new version is out and you download it.
-- The chat is set up with an Anthropic API key (or a cloud provider), and what you send in the chat
-  goes to Anthropic. See [docs/PRIVACY.md](docs/PRIVACY.md).
+- The chat needs Claude Code on your computer, an Anthropic API key or a cloud provider. What you
+  send in the chat goes to Anthropic (or to that provider). See [docs/PRIVACY.md](docs/PRIVACY.md).
 - The stdio MCP command needs a source checkout and Node. With the app closed it cannot make
   captions, animations, cut-outs or templates, cannot rename projects, and leaves text out of
   preview renders.

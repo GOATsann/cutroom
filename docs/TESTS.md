@@ -119,6 +119,7 @@ together; it has no other meaning.
 | Project settings: size, frame rate, the titlebar chip | m41, m42 | m41, m42 |
 | Templates and presets | r3-templates | r3-templates, r3-join, settings |
 | Export: options, progress, in the background, matching the preview | m15, m42, review2, m4 | m15-export, m41-export-frames, m15-review-fixes |
+| Export speed: the encoder picked on each computer and the fallback in the middle of an export, segments side by side (limits, cancel, timeouts), a parallel export against the serial one (the same pieces give the same file, other pieces a picture that looks the same), the kept copies of HDR clips, the Encoder row of the Export dialog | export-encoder | export-encoder, export-at-once, export-parallel, export-hdr-copies |
 | Export size (aspect ratio, resolution, the upscale check) and several timelines | r3-export-size, r3-export-ui, r2-timelines | r3-export-size, r3-export-timelines |
 | HDR: preview copies, SDR and HDR export, the bundled ffmpeg | m61, m43 | m61-sdr-preview, m61-hdr-export, m61-apple-copy, m61-apple-export, m61-ffmpeg-bundle, m43-hdr, m43-review |
 | Long timelines: following the playhead, many clips | m43 | m43-timeline |
@@ -177,6 +178,7 @@ stand-in.
 |---|---|
 | `m61-apple-copy`, `m61-apple-export` | macOS with `swiftc` (Apple's HDR to SDR engine) |
 | `stt-check` | macOS or Linux (file permissions) |
+| The cases of `export-at-once` that run a stand-in for ffmpeg (a script) | macOS or Linux |
 | `m6-measure` | `CUTROOM_MEASURE_CLIP` and `CUTROOM_MEASURE_TRUTH` name a clip with known word times |
 | The real MODNet case in `r3-remove-bg.test.ts` | `CUTROOM_TEST_MODNET` names the model file, or it is at `cutroom-tests/removebg/modnet.onnx` in the cache folder |
 | The real face model case in `r3-subject-check.test.ts`, and `r3-subject-pacing.spec.ts` | `CUTROOM_TEST_FACE_MODEL` names the model file, or it is at `cutroom-tests/subject/ultraface-rfb-320.onnx` in the cache folder. No test downloads it: the pinned address and hash are in `src/main/subject/assets.ts` |

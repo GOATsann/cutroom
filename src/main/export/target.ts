@@ -6,31 +6,56 @@ import { join } from 'node:path';
 import { findTool } from '../ffprobe';
 import { spawnTool } from '../guardedSpawn';
 import type { Loudness, LoudnessTarget } from './loudness';
+import type { EncoderChoice, Quality } from '../../shared/export';
+import { machineLoad, segmentsAtOnce } from './atOnce';
+import { sdrEncodersFor, type SdrEncoder, type SdrPick } from './sdrEncoder';
 
 /**
- * Where an export renders. Only the local ffmpeg target exists now; a remote
- * render farm or cloud target can implement the same interface later.
+ * Where an export renders: this computer's ffmpeg (LocalFfmpegTarget), or a render machine
+ * (src/main/machines/jobs.ts RemoteExportTarget) through the same interface.
  */
 export interface RenderTarget {
   readonly name: string;
   /**
-   * Run a render's steps in order (segments, then the join). Resolves when the
+   * Run a render's steps (segments, then the join). Resolves when the
    * file is written; rejects with a readable message on failure, timeout or
    * cancel (`signal`). Progress counts frames across all steps.
    */
   render(steps: readonly RenderStep[], frames: number, events: RenderEvents, signal: AbortSignal): Promise<void>;
   /** A target whose segments are elsewhere (a render machine) measures the loudness pass there. */
   measureMix?(listFile: string, target: LoudnessTarget, signal: AbortSignal): Promise<Loudness | null>;
+  /**
+   * How many of an SDR export's segments this target renders side by side. The job asks before it
+   * plans, so that a short timeline is cut into that many pieces (export/atOnce.ts pieceSeconds).
+   */
+  atOnce?(video: StepVideo): Promise<number>;
   /** Called once when the export ends (a render machine's job folder is deleted). */
   close?(): Promise<void>;
+}
+
+/** What a target needs to know about an SDR segment to pick its encoder and how many run at once. */
+export interface StepVideo {
+  quality: Quality;
+  encoder: EncoderChoice;
+  /** What one segment's ffmpeg takes at most, in bytes (export/atOnce.ts). */
+  segmentBytes: number;
 }
 
 export interface RenderStep {
   /** ffmpeg arguments, or `build` to make them (and the files they read) just before the step runs. */
   args?: readonly string[];
-  build?: () => { args: readonly string[]; files: readonly { path: string; content: string }[] };
+  /**
+   * A segment. Without an encoder it is built in its canonical form (the reference encoder,
+   * export/sdrEncoder.ts); a target that found another encoder for an SDR segment names it.
+   */
+  build?: (encoder?: SdrEncoder) => { args: readonly string[]; files: readonly { path: string; content: string }[] };
   /** Output frames this step writes (0 for a step that only joins). */
   frames: number;
+  /**
+   * An SDR picture segment: it reads only the sources and writes only its own files, so segments
+   * next to each other in the list may run side by side, each with the encoder the target picks.
+   */
+  video?: StepVideo;
 }
 
 /** Longest timer Node can hold (about 24.8 days); longer ones would fire at once. */
@@ -47,36 +72,209 @@ export interface LocalTargetOptions {
   timeoutMs: number;
   /** Longest ffmpeg may go without reporting progress. */
   stallMs: number;
+  /**
+   * The SDR encoder found on this computer (export/sdrEncoder.ts pickSdrEncoder). Left out: every
+   * segment is encoded in its canonical form, one after another.
+   */
+  sdr?: () => Promise<SdrPick>;
+  /** This computer's processors and free memory (tests give numbers). */
+  load?: () => Promise<{ cores: number; freeBytes: number }>;
+  /** Never more than this many segments side by side (tests and measurements). */
+  maxAtOnce?: number;
+  /** Where a line about a failed hardware encode goes (the terminal by default). */
+  log?: (line: string) => void;
+  /** Called when an export went on with the software encoder after the hardware encoder failed (a render machine tells Tasks). */
+  onSoftware?: () => void;
 }
+
+const CANCELED = 'Export canceled.';
+const TOO_LONG = 'The export took too long and was stopped.';
+const STALLED = 'ffmpeg stopped making progress; the export was stopped.';
 
 /** Renders with the ffmpeg found on PATH (the same rules as ffprobe). */
 export class LocalFfmpegTarget implements RenderTarget {
   readonly name = 'local';
   constructor(private readonly opts: LocalTargetOptions) {}
 
+  async atOnce(video: StepVideo): Promise<number> {
+    if (!this.opts.sdr) return 1;
+    return this.limit(video, sdrEncodersFor(await this.opts.sdr(), video.quality, video.encoder).first);
+  }
+
+  private async limit(video: StepVideo, encoder: SdrEncoder): Promise<number> {
+    const load = await (this.opts.load ?? machineLoad)();
+    return Math.min(this.opts.maxAtOnce ?? Infinity, segmentsAtOnce({ ...load, hardware: encoder.hardware, sessions: encoder.sessions, segmentBytes: video.segmentBytes }));
+  }
+
   async render(steps: readonly RenderStep[], frames: number, events: RenderEvents, signal: AbortSignal): Promise<void> {
     const deadline = Date.now() + this.opts.timeoutMs;
     let done = 0;
-    for (const step of steps) {
-      const before = done;
-      // A segment's graph is built and written now, and deleted once it ran (one in memory at a time).
-      const built = step.build ? step.build() : { args: step.args ?? [], files: [] };
-      for (const f of built.files) await writeFile(f.path, f.content);
-      try {
-        await this.run(built.args, step.frames, (f) => events.progress(Math.min(frames, before + f)), signal, deadline);
-      } finally {
-        for (const f of built.files) await rm(f.path, { force: true }).catch(() => undefined);
+    let i = 0;
+    while (i < steps.length) {
+      const progress = (f: number) => events.progress(Math.min(frames, done + f));
+      // A run of SDR segments renders as a pool; every other step alone, in order.
+      let j = i;
+      while (this.opts.sdr && j < steps.length && steps[j].video && steps[j].build) j += 1;
+      if (j > i) await this.pool(steps.slice(i, j), progress, signal, deadline);
+      else {
+        j = i + 1;
+        await this.one(steps[i], undefined, progress, signal, deadline);
       }
-      done += step.frames;
+      for (; i < j; i += 1) done += steps[i].frames;
     }
     events.progress(frames);
+  }
+
+  /** One step: its graph is built and written now, and deleted once it ran. */
+  private async one(step: RenderStep, encoder: SdrEncoder | undefined, progress: (frame: number) => void, signal: AbortSignal, deadline: number): Promise<void> {
+    await this.built(step.build ? step.build(encoder) : { args: step.args ?? [], files: [] }, step.frames, progress, signal, deadline);
+  }
+
+  private async built(built: { args: readonly string[]; files: readonly { path: string; content: string }[] }, frames: number, progress: (frame: number) => void, signal: AbortSignal, deadline: number): Promise<void> {
+    for (const f of built.files) await writeFile(f.path, f.content);
+    try {
+      await this.run(built.args, frames, progress, signal, deadline);
+    } finally {
+      for (const f of built.files) await rm(f.path, { force: true }).catch(() => undefined);
+    }
+  }
+
+  /**
+   * SDR segments, as many side by side as this computer takes (export/atOnce.ts), each with the
+   * encoder picked for it. Progress is the frames of all of them together.
+   *
+   * A hardware encode that fails is first tried once more with nothing beside it (a card out of
+   * encoder sessions refuses the next one), and the rest then run one at a time. If it fails
+   * again, that piece is encoded with the software encoder, alone. If that works, the hardware
+   * encoder was the cause and the export goes on with the software encoder: the pieces the
+   * hardware encoder already wrote are encoded again, because one file holds one kind of stream
+   * (pieces of two encoders joined without re-encoding do not play everywhere). If the piece fails
+   * in software too, the cause is something else (a full disk, a source that is gone), and the
+   * export ends with that error and nothing is encoded twice. Any other failure, a segment that
+   * cannot be built, a timeout or a cancel stops every ffmpeg of the pool, and the export ends
+   * with that one error once all of them are gone.
+   */
+  private async pool(steps: readonly RenderStep[], progress: (frame: number) => void, signal: AbortSignal, deadline: number): Promise<void> {
+    if (signal.aborted) throw new Error(CANCELED);
+    const video = steps[0].video!;
+    const encoders = sdrEncodersFor(await this.opts.sdr!(), video.quality, video.encoder);
+    let limit = Math.min(steps.length, await this.limit(video, encoders.first));
+    let encoder = encoders.first;
+    const log = this.opts.log ?? ((line: string) => console.info(line));
+    const frames = steps.map(() => 0);
+    const byHardware = steps.map(() => false);
+    /** Whether a piece has run with no other beside it from its start to its end. */
+    const alone = steps.map(() => false);
+    const queue = steps.map((_, k) => k);
+    const running = new Map<number, AbortController>();
+    let failure: Error | null = null;
+    /** The piece the hardware encoder failed on twice, while the software encoder is tried on it alone. */
+    let trial: { piece: number; hardware: string; why: string; started: boolean } | null = null;
+    await new Promise<void>((resolve, reject) => {
+      const onAbort = () => fail(new Error(CANCELED));
+      const fail = (e: Error) => {
+        failure ??= e;
+        for (const c of running.values()) c.abort();
+        next();
+      };
+      const next = () => {
+        if (failure) {
+          // Only once every ffmpeg is gone: nothing writes into the working folder after the export ended.
+          if (running.size) return;
+          signal.removeEventListener('abort', onAbort);
+          return reject(failure);
+        }
+        if (trial) {
+          // Nothing else starts until the trial piece has shown whether the software encoder goes on.
+          if (!running.size && !trial.started) {
+            trial.started = true;
+            start(trial.piece);
+          }
+          return;
+        }
+        while (!failure && queue.length && running.size < limit) start(queue.shift()!);
+        if (!failure && !queue.length && !running.size) {
+          signal.removeEventListener('abort', onAbort);
+          resolve();
+        }
+      };
+      const again = (k: number) => {
+        frames[k] = 0;
+        byHardware[k] = false;
+        if (!queue.includes(k)) queue.push(k);
+        queue.sort((x, y) => x - y);
+      };
+      const start = (k: number) => {
+        const used = encoder;
+        let built: ReturnType<NonNullable<RenderStep['build']>>;
+        try {
+          built = steps[k].build!(used);
+        } catch (e) {
+          // A segment that cannot be built is not the encoder's doing: the export ends with that error.
+          return fail(e instanceof Error ? e : new Error(String(e)));
+        }
+        const stop = new AbortController();
+        for (const j of running.keys()) alone[j] = false;
+        alone[k] = running.size === 0;
+        running.set(k, stop);
+        frames[k] = 0;
+        const report = (f: number) => {
+          if (stop.signal.aborted) return;
+          frames[k] = f;
+          progress(frames.reduce((x, y) => x + y, 0));
+        };
+        this.built(built, steps[k].frames, report, stop.signal, deadline).then(
+          () => {
+            running.delete(k);
+            // (Stopped for the software encoder just as it ended: its file is the hardware encoder's.)
+            if (stop.signal.aborted && !failure) again(k);
+            else {
+              frames[k] = steps[k].frames;
+              byHardware[k] = used.hardware;
+              if (trial?.piece === k && !used.hardware && !failure) {
+                // The software encoder wrote the piece the hardware encoder could not: it goes on.
+                this.opts.onSoftware?.();
+                log(`[cutroom] Export: ${trial.hardware} failed in the middle of the export, so its pieces are encoded again with ${used.name} (${trial.why})`);
+                trial = null;
+                for (const [j, was] of byHardware.entries()) if (was) again(j);
+                progress(frames.reduce((x, y) => x + y, 0));
+              }
+            }
+            next();
+          },
+          (e: Error) => {
+            running.delete(k);
+            if (failure) return next();
+            if (stop.signal.aborted) again(k);
+            // (The software encoder failed too, on the trial piece or any other: that is the export's error.)
+            else if (!used.hardware || used !== encoder || !encoders.fallback || e.message === TOO_LONG || e.message === STALLED) return fail(e);
+            else if (!alone[k]) {
+              if (limit > 1) log(`[cutroom] Export: ${used.name} refused a segment while others ran beside it, so the segments now run one at a time (${reason(e)})`);
+              limit = 1;
+              again(k);
+            } else {
+              encoder = encoders.fallback;
+              trial = { piece: k, hardware: used.name, why: reason(e), started: false };
+              frames[k] = 0;
+              for (const c of running.values()) c.abort();
+            }
+            progress(frames.reduce((x, y) => x + y, 0));
+            next();
+          },
+        );
+      };
+      signal.addEventListener('abort', onAbort);
+      // A cancel while the encoder and this computer's numbers were asked for fired before the listener was there.
+      if (signal.aborted) return onAbort();
+      next();
+    });
   }
 
   private run(args: readonly string[], frames: number, progress: (frame: number) => void, signal: AbortSignal, deadline: number): Promise<void> {
     const ffmpeg = findTool('ffmpeg');
     if (!ffmpeg) return Promise.reject(new Error('ffmpeg was not found. Install ffmpeg to export.'));
-    if (signal.aborted) return Promise.reject(new Error('Export canceled.'));
-    if (Date.now() >= deadline) return Promise.reject(new Error('The export took too long and was stopped.'));
+    if (signal.aborted) return Promise.reject(new Error(CANCELED));
+    if (Date.now() >= deadline) return Promise.reject(new Error(TOO_LONG));
     const events = { progress };
     return new Promise((resolve, reject) => {
       const child = spawnTool(ffmpeg, [...args], { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -88,9 +286,9 @@ export class LocalFfmpegTarget implements RenderTarget {
         why = reason;
         child.kill('SIGKILL');
       };
-      const total = setTimeout(() => stop('The export took too long and was stopped.'), safeDelay(deadline - Date.now()));
-      let stall = setTimeout(() => stop('ffmpeg stopped making progress; the export was stopped.'), safeDelay(this.opts.stallMs));
-      const onAbort = () => stop('Export canceled.');
+      const total = setTimeout(() => stop(TOO_LONG), safeDelay(deadline - Date.now()));
+      let stall = setTimeout(() => stop(STALLED), safeDelay(this.opts.stallMs));
+      const onAbort = () => stop(CANCELED);
       signal.addEventListener('abort', onAbort);
       let buffer = '';
       child.stdout.on('data', (chunk: Buffer) => {
@@ -105,7 +303,7 @@ export class LocalFfmpegTarget implements RenderTarget {
             if (Number(m[1]) !== lastFrame) {
               lastFrame = Number(m[1]);
               clearTimeout(stall);
-              stall = setTimeout(() => stop('ffmpeg stopped making progress; the export was stopped.'), safeDelay(this.opts.stallMs));
+              stall = setTimeout(() => stop(STALLED), safeDelay(this.opts.stallMs));
               events.progress(f);
             }
           }
@@ -132,6 +330,11 @@ export class LocalFfmpegTarget implements RenderTarget {
       });
     });
   }
+}
+
+/** The end of an error, short enough for one log line. */
+function reason(e: Error): string {
+  return e.message.replace(/\s+/g, ' ').slice(-200);
 }
 
 function lastLines(text: string): string {

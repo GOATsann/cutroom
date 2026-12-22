@@ -6,7 +6,7 @@ import type { TranscriptWord } from '../../core/captions';
 import type { RenderJob } from '../animation/renders';
 import type { CutoutFiles } from '../../shared/cutout';
 import { cutoutFiles, type CutoutRequest } from '../cutout/job';
-import type { RenderEvents, RenderStep, RenderTarget } from '../export/target';
+import type { RenderEvents, RenderStep, RenderTarget, StepVideo } from '../export/target';
 import type { Loudness, LoudnessTarget } from '../export/loudness';
 import type { TranscribeResult } from '../stt/run';
 import { findTool, FORMAT_WHITELIST } from '../ffprobe';
@@ -290,7 +290,7 @@ export class RemoteExportTarget implements RenderTarget {
   }
 
   /** One step's arguments and files, for the machine. */
-  private async mapStep(step: RenderStep, built: { args: readonly string[]; files: readonly { path: string; content: string }[] }, uploads: JobFile[], finals: string[]): Promise<{ args: string[]; frames: number; files: { name: string; content: string }[] }> {
+  private async mapStep(step: RenderStep, built: { args: readonly string[]; files: readonly { path: string; content: string }[] }, uploads: JobFile[], finals: string[]): Promise<{ args: string[]; frames: number; files: { name: string; content: string }[]; video?: StepVideo }> {
     const files: { name: string; content: string }[] = [];
     const textFile = async (path: string, content?: string) => {
       const mapped = this.mapPath(path, true, uploads);
@@ -333,7 +333,8 @@ export class RemoteExportTarget implements RenderTarget {
         args.push(`${prefix}@JOB@/out/export.mp4`);
       } else args.push(prefix + this.mapPath(p, false, uploads));
     }
-    return { args, frames: step.frames, files };
+    // `video`: the machine picks its own encoder for the segment and may run segments side by side (recipe version 2).
+    return { args, frames: step.frames, files, ...(step.video ? { video: step.video } : {}) };
   }
 
   private async open(signal: AbortSignal): Promise<RemoteSession> {
@@ -356,7 +357,8 @@ export class RemoteExportTarget implements RenderTarget {
     for (const u of uploads) if ((await stat(u.local).catch(() => null))?.isFile()) send.push(u);
     if (send.length) await s.put(send, { signal, note: (t) => this.o.note?.(t) });
     const recipe = `step-${Math.floor(Math.random() * 1e9)}.json`;
-    await s.putJson(recipe, { type: 'export', steps: mapped, frames, ...(process.env.CUTROOM_RM_FORCE_CPU === '1' ? { cpu: true } : {}) }, signal);
+    // v 2: steps may carry `video`. A worker that does not know it renders the steps as sent (the reference encoder), in order.
+    await s.putJson(recipe, { type: 'export', v: 2, steps: mapped, frames, ...(process.env.CUTROOM_RM_FORCE_CPU === '1' ? { cpu: true } : {}) }, signal);
     const r = await s.exec(recipe, { signal, progress: (p) => events.progress(Math.min(frames, Math.round(p * frames))) });
     if (finals.length) {
       const out = r.outputs.find((x) => x.name === 'export.mp4');

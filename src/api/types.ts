@@ -458,6 +458,8 @@ export interface ExportSettings {
   captions: 'video' | 'srt' | 'both' | 'off';
   dynamicRange?: 'sdr' | 'hdr';
   loudness?: -14 | -16;
+  /** SDR only. "auto" (default): the fastest encoder that looks as good; larger file. "quality": slower libx264, smallest file. */
+  encoder?: 'auto' | 'quality';
 }
 
 /** Presets saved on their own (outside any project): a caption or text style, a text animation, export settings. */

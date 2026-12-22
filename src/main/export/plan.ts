@@ -39,11 +39,15 @@ import {
 import { BT709_TO_BT2020, type HdrTransfer } from '../../core/hdr';
 import { colorReading, type ColorReading } from '../../shared/colorMatrix';
 import { captionsInPicture, exportFrameSize, type ExportOptions, type ExportRatio, type ExportResolution, type Quality } from '../../shared/export';
+import type { StepVideo } from './target';
 import { FORMAT_WHITELIST } from '../ffprobe';
 import { filterValue } from '../tonemap';
 import { readFrames } from './frames';
 import { curvePicture, curveGain, curveSound } from './curve';
 import { HDR_FRAME_TAGS, HDR_TAGS, type HdrEncoder } from './hdrEncoder';
+import { referenceSdrEncoder, type SdrEncoder } from './sdrEncoder';
+import { SEGMENT_BYTES } from './atOnce';
+import { pieceFor } from './hdrCopies';
 import type { EffectRasterSet } from './effectRasters';
 import { HDR_KEY_NOTE, keyStage, matteScale, multiplyAlpha, pictureEffects, shadowLayer, shadowShift, type EffectGraph } from './effectsPlan';
 
@@ -122,6 +126,21 @@ export interface PlanInputs {
    * colour reading is `colorIn`'s `sdr:<media id>`). Reversed clips read their reversed copies as before.
    */
   sdrCopies?: ReadonlyMap<string, string>;
+  /**
+   * The same, as several copies of one file: each holds the frames from `fromSec` to `toSec` of the
+   * file (a part the timeline uses, with a margin), at their own times. A clip reads the piece that
+   * holds all the frames it shows (src/main/export/hdrCopies.ts makes and keeps them).
+   */
+  sdrPieces?: ReadonlyMap<string, readonly SdrPiece[]>;
+  /**
+   * The size of a video's picture as the graph gets it, when that is not the file's own size: an
+   * SDR copy made smaller because the timeline never shows the clip larger (`sdr:<media id>`), or
+   * a tone map that writes a smaller picture (the media id). Placement is by fractions of the
+   * picture, so a clip lands on the same pixels of the frame at either size.
+   */
+  pictureSizes?: ReadonlyMap<string, { width: number; height: number }>;
+  /** What one segment's ffmpeg takes at most, in bytes (export/atOnce.ts); the usual amount when left out. */
+  segmentBytes?: number;
   /**
    * Stills read from a display copy (by media id): HEIC / HEIF photos (src/main/heif.ts), whose
    * full-size sRGB JPEG with the orientation applied is what the preview shows.
@@ -205,6 +224,14 @@ export function sdrToHdrLayer(h: HdrPlan): string[] {
   ];
 }
 
+/** One SDR copy of a part of an HDR file (PlanInputs.sdrPieces). */
+export interface SdrPiece {
+  path: string;
+  /** The part of the file it holds, in seconds of the file's own time. */
+  fromSec: number;
+  toSec: number;
+}
+
 export interface PlanFile {
   path: string;
   content: string;
@@ -215,11 +242,15 @@ export interface PlanStep {
   args?: string[];
   /**
    * A segment: its ffmpeg arguments and the files they read (its filter graph), built when the step is
-   * about to run. The runner writes the files, runs ffmpeg, then deletes them.
+   * about to run. The runner writes the files, runs ffmpeg, then deletes them. An SDR segment is
+   * encoded by `encoder` when one is named, else by the reference encoder (export/sdrEncoder.ts):
+   * the canonical form, which a render machine rewrites for its own hardware.
    */
-  build?: () => { args: string[]; files: PlanFile[] };
+  build?: (encoder?: SdrEncoder) => { args: string[]; files: PlanFile[] };
   /** Output frames this step writes (for progress); the joining step writes none of its own. */
   frames: number;
+  /** An SDR segment: what the target needs to pick its encoder and to run segments side by side (export/target.ts). */
+  video?: StepVideo;
 }
 
 export interface ExportPlan {
@@ -235,7 +266,6 @@ export interface ExportPlan {
   notes: string[];
 }
 
-const CRF: Record<Quality, number> = { high: 18, medium: 23, small: 28 };
 /**
  * On the mix: loud passages (clips up to 200%) are held under full scale instead of clipping. Matches the
  * preview's compressor. `latency=1` takes back the limiter's 5 ms look-ahead, so the sound stays on its
@@ -920,6 +950,14 @@ export function buildExportPlan(project: Doc, options: ExportOptions, inputs: Pl
   const media = new Map(doc.media.map((m) => [m.id, m]));
   const texts = new Map(inputs.texts.map((t) => [t.clipId, t]));
   const trackOrder = [...doc.tracks].reverse();
+  /** A clip reads its HDR file's SDR copy (not a reversed clip: that reads its own reversed copy). */
+  const readsCopy = (clip: Clip, m: MediaItem) => !hdr && m.kind === 'video' && !(clip.reverse && !clip.hold) && Boolean(inputs.sdrCopies?.has(m.id) || inputs.sdrPieces?.has(m.id));
+  /** The media as a clip's picture gets it: at the size of the copy or tone map it is read through (PlanInputs.pictureSizes). */
+  const pictureMedia = (clip: Clip, m: MediaItem | undefined): MediaItem | undefined => {
+    if (!m || hdr || m.kind !== 'video') return m;
+    const size = inputs.pictureSizes?.get(readsCopy(clip, m) ? `sdr:${m.id}` : m.id);
+    return size ? { ...m, probe: { ...m.probe, width: size.width, height: size.height } } : m;
+  };
 
   // What each clip uses, and when: pictures from their visible start, text and sound while they play.
   // A picture with edits on parts of it is still ONE input: its stretches (cut where those edits start
@@ -929,7 +967,7 @@ export function buildExportPlan(project: Doc, options: ExportOptions, inputs: Pl
   const uses: Use[] = [];
   for (const track of trackOrder) {
     for (const clip of doc.clips.filter((c) => c.trackId === track.id).sort((a, b) => a.start - b.start)) {
-      const m = clip.mediaId ? media.get(clip.mediaId) : undefined;
+      const m = clip.mediaId ? pictureMedia(clip, media.get(clip.mediaId)) : undefined;
       if (track.kind === 'video' && m && m.kind !== 'audio' && m.probe.hasVideo) {
         const stretches = pictureStretches(clip);
         uses.push({ clip, kind: 'picture', m, from: stretches[0].from, to: clipEnd(clip), stretches });
@@ -1004,9 +1042,10 @@ export function buildExportPlan(project: Doc, options: ExportOptions, inputs: Pl
     audioParts.push(audioPath);
     // The segment's graph and arguments are built only when it is about to run (and dropped after),
     // so a long export never holds every graph in memory at once.
-    steps.push({ frames: segFrames, build: () => {
+    steps.push({ frames: segFrames, ...(hdr ? {} : { video: { quality: options.quality, encoder: options.encoder ?? 'auto', segmentBytes: inputs.segmentBytes ?? SEGMENT_BYTES } }), build: (named?: SdrEncoder) => {
     const L = w1 - w0;
-    const args: string[] = ['-v', 'error', '-nostdin', '-y', '-progress', 'pipe:1', '-stats_period', '0.25', ...(hdr?.encoder.global ?? []), ...(!hdr && inputs.toneMaps?.size ? inputs.toneMapGlobal ?? [] : [])];
+    const sdrEncoder = named ?? referenceSdrEncoder(options.quality);
+    const args: string[] = ['-v', 'error', '-nostdin', '-y', '-progress', 'pipe:1', '-stats_period', '0.25', ...(hdr ? hdr.encoder.global : sdrEncoder.global), ...(!hdr && inputs.toneMaps?.size ? inputs.toneMapGlobal ?? [] : [])];
     const graph: string[] = [];
     let inputCount = 0;
     const addInput = (path: string, opts: string[] = []) => {
@@ -1115,7 +1154,19 @@ export function buildExportPlan(project: Doc, options: ExportOptions, inputs: Pl
       const chain: string[] = [];
       let idx: number;
       // macOS, an SDR export: an HDR clip's picture comes from its SDR copy by Apple's engine (not a reversed clip's).
-      const sdrCopy = !hdr && m.kind === 'video' && !(clip.reverse && !clip.hold) ? inputs.sdrCopies?.get(m.id) : undefined;
+      // (One copy of the whole used part, or the piece that holds the frames read.)
+      const copies = readsCopy(clip, m);
+      const copyOf = (from: number, to: number): string | undefined => {
+        if (!copies) return undefined;
+        const pieces = inputs.sdrPieces?.get(m.id);
+        if (!pieces) return inputs.sdrCopies?.get(m.id);
+        const a = framesToSeconds(from, fps);
+        const b = framesToSeconds(to, fps);
+        const piece = pieceFor(pieces, a, b);
+        if (!piece) throw new Error(`The converted copy of "${m.name}" does not hold the part a clip shows.`);
+        return piece.path;
+      };
+      let sdrCopy: string | undefined;
       if (m.kind === 'image') {
         // A still: its first frame (animated GIFs show their first frame, as in the preview), held below.
         const still = inputs.stillCopies?.get(m.id) ?? m.path;
@@ -1124,6 +1175,7 @@ export function buildExportPlan(project: Doc, options: ExportOptions, inputs: Pl
       } else if (clip.hold) {
         // One source frame (the in point), held: the picture the preview shows for it.
         const read = readFrames(clip.in, clip.in + 1, fps);
+        sdrCopy = copyOf(clip.in, clip.in + 1);
         idx = sdrCopy ? addInput(sdrCopy, [...COPY_TIMES, ...read.input]) : addInput(m.path, read.input);
         chain.push(...read.filters);
         lastRead = { from: clip.in, to: clip.in + 1, after: [] };
@@ -1138,7 +1190,8 @@ export function buildExportPlan(project: Doc, options: ExportOptions, inputs: Pl
         const to = base0 + (curved ? curved.to : sourceOffset(clip, kTo - 1) + 1);
         // Source frames [from, to), each the picture the preview shows for it (export/frames.ts).
         const read = readFrames(from, to, fps);
-        idx = sdrCopy && !reversed ? addInput(sdrCopy, [...COPY_TIMES, ...read.input]) : addInput(reversed ?? m.path, read.input);
+        sdrCopy = reversed ? undefined : copyOf(from, to);
+        idx = sdrCopy ? addInput(sdrCopy, [...COPY_TIMES, ...read.input]) : addInput(reversed ?? m.path, read.input);
         chain.push(...read.filters);
         const after: string[] = [];
         if (curved) after.push(...curved.filters);
@@ -1522,7 +1575,7 @@ export function buildExportPlan(project: Doc, options: ExportOptions, inputs: Pl
     // "-frames:v" below ends the segment at its own count, so the copy itself is never written.
     const fitted = `scale=${fitW}:${fitH}:flags=bicubic,pad=${out.w}:${out.h}:(ow-iw)/2:(oh-ih)/2:black,tpad=stop_mode=clone:stop=1,fps=${fpsArg(options.fps)}`;
     if (hdr) graph.push(`[${base}]format=yuv444p10le,${HDR_FRAME_TAGS},${fitted},format=yuv420p10le,${[HDR_FRAME_TAGS, ...hdr.encoder.filters].join(',')}[vout]`);
-    else graph.push(`[${base}]format=gbrp,${fitted},${SDR_OUT.join(',')}[vout]`);
+    else graph.push(`[${base}]format=gbrp,${fitted},${[...SDR_OUT, ...sdrEncoder.filters].join(',')}[vout]`);
 
     // Sound: each clip's part in this segment, at its speed, with its gain (the core's clipGainAt), placed and mixed.
     const segSamples = samples(w1) - samples(w0);
@@ -1607,7 +1660,7 @@ export function buildExportPlan(project: Doc, options: ExportOptions, inputs: Pl
 
     const codec = hdr
       ? [...hdr.encoder.codec(options.quality, out.w, out.h, options.fps), ...HDR_TAGS]
-      : ['-c:v', 'libx264', '-preset', 'medium', '-crf', String(CRF[options.quality]), '-pix_fmt', 'yuv420p', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709'];
+      : [...sdrEncoder.codec];
     args.push(
       graphFlag, graphPath,
       '-map', '[vout]', ...codec,

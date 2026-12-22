@@ -330,7 +330,7 @@ export const AGENTS = {
   address: 'Agents connect at',
   chatTitle: 'Chat in Cutroom',
   chatIntro:
-    "The chat on the right is Claude, running on this computer. It can only use Cutroom's tools: no shell, files or web.",
+    "The chat on the right is Claude. You choose what it can use under Access in Settings.",
   /** The built-in chat is Claude only, said plainly. */
   claudeOnly: 'The chat works with Claude only for now. Other agents, like Codex or Cursor, can still edit with you from their own apps: connect them under Connect another agent.',
   model: 'Model (used from your next message)',
@@ -499,6 +499,15 @@ export const EXPORT_FRAME = {
   upscaleBody: (footage: string) => `Since your footage is ${footage}, exporting at a higher resolution won't add extra detail.`,
   upscaleUseFit: (fit: string) => `Export in ${fit}`,
   upscaleAnyway: (chosen: string) => `Export in ${chosen} anyway`,
+} as const;
+
+/** Export: which encoder writes an SDR video. */
+export const EXPORT_ENCODER = {
+  label: 'Encoder',
+  auto: 'Automatic',
+  quality: 'Best quality (slower)',
+  autoHint: 'Exports faster, with a slightly larger file.',
+  qualityHint: 'Takes longer and writes the smallest file.',
 } as const;
 
 export const EXPORT_RANGE = {
@@ -1172,13 +1181,15 @@ export const CLAUDE_KEY = {
   remove: 'Remove',
   getKey: 'Get a key',
   getKeyTip: 'Opens the Claude Console in your browser',
+  setUpCode: 'Set up Claude Code',
+  setUpCodeTip: 'Opens Anthropic’s guide in your browser',
   /** The state line. */
   saved: (ending: string) => `Key saved, ends in …${ending}`,
   computer: 'Using this computer’s Claude Code setup',
   none: 'Not set up',
   /** A computer with no real encryption for it (some Linux desktops): said plainly, and nothing is written. */
   sessionOnly: 'This computer has no secure place to store the key, so Cutroom keeps it only until you close it.',
-  help: 'The chat uses this key, and usage is billed to the key’s account. Cutroom stores it **encrypted on this computer**, never in a project. Without a key, the chat uses this computer’s Claude Code setup when there is one.',
+  help: 'The chat uses this key, and usage is billed to the key’s account. Cutroom stores it **encrypted on this computer**, never in a project. Without a key, the chat uses **Claude Code** when it is set up on this computer.',
   removed: 'Key removed.',
   // The Agents page and the chat's first-run card
   ready: 'Ready',
@@ -1187,8 +1198,8 @@ export const CLAUDE_KEY = {
   add: 'Add an API key',
   change: 'Change the API key',
   cardTitle: 'Set up the chat',
-  cardLine: 'Claude in this chat needs an Anthropic API key.',
-  cardOutside: 'Already use Claude Code, Codex or Cursor?',
+  cardLine: 'The chat works with Claude Code or an Anthropic API key. Set up one of them.',
+  cardOutside: 'Want to use Codex, Cursor or another agent?',
   cardOutsideLink: 'Connect it on the Agents page.',
   cardClose: 'Not now',
 } as const;
@@ -1208,13 +1219,14 @@ export const CHAT_ACCESS = {
   modeLabel: 'Permission mode',
   /** Claude Code's own names for its permission modes. */
   modes: { default: 'Default', acceptEdits: 'Accept edits', plan: 'Plan mode', auto: 'Auto mode', dontAsk: 'Don’t ask', bypassPermissions: 'Bypass permissions' },
+  /** One short line each: they sit under the names in the chat's menu. */
   modeTips: {
-    default: 'Asks before actions Claude Code asks about',
-    acceptEdits: 'File changes go ahead without asking',
-    plan: 'Reads and plans only, changes nothing',
-    auto: 'Claude Code approves or refuses each action, and asks when it can’t tell',
-    dontAsk: 'Never asks: refuses anything not already allowed',
-    bypassPermissions: 'Never asks: everything goes ahead',
+    default: 'Asks when approval is needed',
+    acceptEdits: 'Doesn’t ask for file changes',
+    plan: 'Plans only, changes nothing',
+    auto: 'Claude Code decides, asks if unsure',
+    dontAsk: 'Refuses what isn’t allowed yet',
+    bypassPermissions: 'Allows everything, never asks',
   },
   modeSwitch: 'Switch the permission mode (Shift+Tab)',
   /** The mode menu's last row: opens Settings > Agents at Access. */

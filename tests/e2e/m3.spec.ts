@@ -694,6 +694,14 @@ test('D. the Agents page: chat checklist, a key per agent (connect, live status,
   await page.getByTestId('picker-model-claude-sonnet-5-5').click();
   await expect(page.getByTestId('agent-picker-model')).toHaveText('Sonnet 5.5');
   await page.getByTestId('agent-picker').click();
+  // Every row shows its whole name, and nothing runs past the menu's edge.
+  const clipped = await page.locator('.menu').evaluate((menu) => [
+    ...(menu.scrollWidth > menu.clientWidth ? ['the menu'] : []),
+    ...[...menu.querySelectorAll('.menu-label, .menu-hint, .menu-detail')].filter((el) => el.clientWidth === 0 || el.scrollWidth > el.clientWidth).map((el) => el.textContent),
+  ]);
+  expect(clipped).toEqual([]);
+  await expect(page.getByTestId('picker-model-claude-sonnet-5-5')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByTestId('picker-model-claude-sonnet-5-5')).toBeFocused();
   await shot(page, 'm3-52-agent-picker-dark');
   await page.getByTestId('picker-manage').click();
   await expect(pageEl).toBeVisible();
@@ -701,12 +709,18 @@ test('D. the Agents page: chat checklist, a key per agent (connect, live status,
   await shot(page, 'm3-53-agents-page-light');
 });
 
-test('D. first run: the chat shows a setup card that offers an API key first, until there is a setup', async () => {
-  const { page } = await launch('m3-setup-card', 'e2e', { chat: 'open', env: { CUTROOM_CHAT_MOCK: '1', CUTROOM_SETUP_MOCK: 'installed,signed-out' } });
+test('D. first run: the chat shows a setup card that offers an API key and Claude Code, until there is a setup', async () => {
+  const { app, page } = await launch('m3-setup-card', 'e2e', { chat: 'open', env: { CUTROOM_CHAT_MOCK: '1', CUTROOM_SETUP_MOCK: 'installed,signed-out' } });
   const card = page.getByTestId('chat-setup-card');
   await expect(card).toBeVisible();
-  await expect(card).toContainText('Claude in this chat needs an Anthropic API key.');
+  await expect(card).toContainText('The chat works with Claude Code or an Anthropic API key. Set up one of them.');
   await expect(page.getByTestId('setup-card-key')).toHaveText('Add an API key');
+  // Both ways have a link (test runs note it instead of opening a browser).
+  await expect(page.getByTestId('setup-card-get')).toHaveText('Get a key');
+  await expect(page.getByTestId('setup-card-code')).toHaveText('Set up Claude Code');
+  await page.getByTestId('setup-card-get').click();
+  await page.getByTestId('setup-card-code').click();
+  await expect.poll(() => app.evaluate(() => (globalThis as { __cutroomOpenedLinks?: string[] }).__cutroomOpenedLinks ?? [])).toEqual(['https://platform.claude.com/settings/keys', 'https://code.claude.com/docs/en/setup']);
   // Nothing walks through a sign-in.
   await expect(card).not.toContainText('/login');
   await expect(card).not.toContainText('terminal');

@@ -91,6 +91,8 @@ import { chatSetupState, envHasCredentials, type ChatSetup } from '../shared/cha
 import { sdkWithApiKey } from '../agent/apiKeyEnv';
 import { CHAT_MODES, resumeCommand, type ChatEvent, type ChatMode } from '../shared/chat';
 import { LocalFfmpegTarget } from './export/target';
+import { pickSdrEncoder } from './export/sdrEncoder';
+import { trimCopies } from './export/hdrCopies';
 import { TaskRegistry } from './tasks';
 import { TaskHooks } from './taskHooks';
 import { animSchemePrivileges } from './animation/protocol';
@@ -1492,14 +1494,14 @@ function registerIpc(): void {
     // A new export asks again before a close or quit (an earlier answer was about another one).
     exportStopAllowed = false;
     const seconds = framesToSeconds(timelineDuration(doc), doc.settings.fps);
-    const localTarget = new LocalFfmpegTarget({ timeoutMs: 10 * 60_000 + seconds * 20_000, stallMs: 2 * 60_000 });
+    const localTarget = new LocalFfmpegTarget({ timeoutMs: 10 * 60_000 + seconds * 20_000, stallMs: 2 * 60_000, sdr: () => pickSdrEncoder() });
     const workDir = join(app.getPath('userData'), 'export-work', String(id));
     // An SDR export goes where the Export list says (an HDR export uses this computer's encoder, so it stays here).
     const routed = machines && opts.dynamicRange !== 'hdr' ? new RoutedExportTarget(machines, localTarget, { workDir, fps: doc.settings.fps, downloads: join(app.getPath('userData'), 'render-machines', 'downloads'), where: (w) => taskHooks.exportWhere(id, w) }) : null;
     let canceled = false;
     const go = (signal: AbortSignal) =>
       runExport(
-        { doc, options: opts, texts: drawings, outFile, workDir, stamps, enhancedDir: enhancedDirIn(app.getPath('userData')), ...(cutoutMattes ? { cutouts: cutoutMattes } : {}), ...(cutoutProblems ? { cutoutProblems } : {}) },
+        { doc, options: opts, texts: drawings, outFile, workDir, stamps, enhancedDir: enhancedDirIn(app.getPath('userData')), hdrCopyDir: join(app.getPath('userData'), 'hdr-export-copies'), ...(cutoutMattes ? { cutouts: cutoutMattes } : {}), ...(cutoutProblems ? { cutoutProblems } : {}) },
         routed ?? localTarget,
         { progress: (state, done, total) => sendExport({ id, state, done, total }) },
         signal,
@@ -2406,6 +2408,8 @@ if (singleInstance) void app.whenReady().then(async () => {
   denyPermissions();
   // Leftovers from a crash or a forced quit: unfinished reversed copies and export work folders.
   cleanProxyLeftovers(join(app.getPath('userData'), 'proxies'));
+  // The SDR copies exports keep of HDR clips (export/hdrCopies.ts): back under their limit, half-written ones gone.
+  void trimCopies(join(app.getPath('userData'), 'hdr-export-copies'));
   // HEIC / HEIF photos' display copies (heif.ts): half-made ones go, the folder stays under its cap.
   setStillCacheDir(join(app.getPath('userData'), 'stills'));
   cleanStillCache();

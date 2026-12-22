@@ -386,8 +386,9 @@ async function appleCopySteps(job: AppleCopyJob): Promise<AppleCopyResult> {
 /**
  * macOS, an SDR export: the export reads an HDR clip through the same
  * engine that made its preview copy, so the exported picture is the previewed one. The helper
- * writes the part of the file the timeline uses (a little more on each side) at the file's own
- * size, as BT.709 H.264 at a high bit rate, every frame at its own time in the file. That file
+ * writes a part of the file the timeline uses (a little more on each side) at the file's own
+ * size, or smaller when the timeline never shows it larger (export/hdrCopies.ts), as BT.709
+ * H.264 at a high bit rate, every frame at its own time in the file. That file
  * goes into the export's graph in place of the original (export/plan.ts); it stays tagged BT.709
  * (the sRGB tag is only for the preview's video element) and has no sound (the export takes the
  * sound from the original).
@@ -403,6 +404,13 @@ export interface AppleExportCopyJob {
   toSec: number;
   width: number;
   height: number;
+  /**
+   * The copy's short side in pixels, when the timeline never shows the clip larger (the helper
+   * never makes a picture larger than the file). Left out: the file's own size.
+   */
+  shortSide?: number;
+  /** Seconds kept before and after the part (EXPORT_COPY_MARGIN_SEC unless said; 0 when the part already has its margin). */
+  marginSec?: number;
   signal?: AbortSignal;
 }
 
@@ -419,11 +427,11 @@ export function appleExportBitrate(pixels: number): number {
  * less the margin, up to (not including) the first frame at or after `toSec` plus the margin, in
  * the file's own ticks. Null when the time base is not 1/n.
  */
-export function exportCopyRange(times: FrameTimes, fromSec: number, toSec: number): { from: number; to: number; scale: number; pts: number[] } | null {
+export function exportCopyRange(times: FrameTimes, fromSec: number, toSec: number, marginSec = EXPORT_COPY_MARGIN_SEC): { from: number; to: number; scale: number; pts: number[] } | null {
   const [n, d] = times.timeBase.split('/').map(Number);
   if (n !== 1 || !Number.isInteger(d) || d <= 0 || d > 2 ** 31 - 1 || !times.pts.length) return null;
-  const lo = (fromSec - EXPORT_COPY_MARGIN_SEC) * d;
-  const hi = (toSec + EXPORT_COPY_MARGIN_SEC) * d;
+  const lo = (fromSec - marginSec) * d;
+  const hi = (toSec + marginSec) * d;
   let from = times.pts[0];
   for (const p of times.pts) if (p <= lo) from = p;
   const last = times.pts[times.pts.length - 1];
@@ -441,10 +449,12 @@ export async function makeAppleExportCopy(job: AppleExportCopyJob): Promise<'ok'
   try {
     if (job.signal?.aborted) return 'stopped';
     const original = await frameTimes(job.path);
-    const range = original && exportCopyRange(original, job.fromSec, job.toSec);
+    const range = original && exportCopyRange(original, job.fromSec, job.toSec, job.marginSec);
     if (!original || !range) return { failed: "its frame times could not be read" };
     let done = false;
-    const args = [job.path, job.out, '1000000', String(appleExportBitrate(job.width * job.height)), 'range', String(range.from), String(range.to), String(range.scale)];
+    // The bit rate follows the pixels the copy really has.
+    const shrink = job.shortSide ? Math.min(1, job.shortSide / Math.max(1, Math.min(job.width, job.height))) : 1;
+    const args = [job.path, job.out, String(job.shortSide ?? 1000000), String(appleExportBitrate(job.width * job.height * shrink * shrink)), 'range', String(range.from), String(range.to), String(range.scale)];
     const read = await guarded(job.helper.path, args, `${job.out}.pid`, job.signal, (line) => {
       if (line.startsWith('done frames ')) done = true;
     });
