@@ -264,6 +264,16 @@ export async function installedBinary(dir: string): Promise<string | null> {
   }
 }
 
+/**
+ * Why a build stopped, from its output: the first line that names an error and the lines under it
+ * (cmake and make end with "errors occurred", which says nothing), else its last lines.
+ */
+export function buildReason(out: string): string {
+  const lines = out.split('\n').map((l) => l.trim()).filter(Boolean);
+  const at = lines.findIndex((l) => /^CMake Error|(^|\s)(fatal )?error:/i.test(l));
+  return (at >= 0 ? lines.slice(at, at + 5) : lines.slice(-3)).join(' ').slice(0, 300);
+}
+
 /** A tool under the watchdog (it dies with Cutroom), with its own folder and environment. */
 function runGuarded(cmd: string, args: readonly string[], o: { cwd: string; env: NodeJS.ProcessEnv; signal?: AbortSignal; timeoutMs: number }): Promise<{ code: number | null; out: string }> {
   return new Promise((resolve) => {
@@ -451,12 +461,12 @@ export async function ensureBinary(dir: string, o: SetupOptions = {}): Promise<s
       { cwd: work, env: buildEnv, signal: o.signal, timeoutMs: 10 * 60_000 },
     );
     stopped(o.signal);
-    if (conf.code !== 0) throw new SttSetupError(`The speech-to-text build could not start: ${conf.out.split('\n').slice(-3).join(' ').trim().slice(0, 300)}`, 'build');
+    if (conf.code !== 0) throw new SttSetupError(`The speech-to-text build could not start: ${buildReason(conf.out)}`, 'build');
     o.progress?.(0.2);
     const jobs = String(Math.max(1, Math.floor(cpus().length / 2)));
     const b = await runGuarded(cmake, ['--build', build, '--config', 'Release', '--target', 'whisper-cli', '-j', jobs], { cwd: work, env: buildEnv, signal: o.signal, timeoutMs: 30 * 60_000 });
     stopped(o.signal);
-    if (b.code !== 0) throw new SttSetupError(`The speech-to-text build failed: ${b.out.split('\n').slice(-3).join(' ').trim().slice(0, 300)}`, 'build');
+    if (b.code !== 0) throw new SttSetupError(`The speech-to-text build failed: ${buildReason(b.out)}`, 'build');
     const exe = join(build, 'bin', EXE);
     if (!existsSync(exe)) throw new SttSetupError('The speech-to-text build made no command.', 'build');
     const links = linkProblem(exe);

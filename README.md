@@ -235,8 +235,11 @@ npm run e2e:shots  # the same, and saves screenshots in screenshots/
 ```
 
 - The unit tests use the ffmpeg on your PATH. The HEIC conversion tests need ffmpeg 7.1 or
-  newer and are skipped on an older one. A few tests run on macOS only, and tests that need a real model are skipped when the
-  model is not in the test cache.
+  newer and are skipped on an older one. A few tests run on macOS only, and tests that need a real
+  model are skipped when the model is not in the test cache.
+- On a Mac, the HDR and HEIC tests also need an ffmpeg with `libplacebo` and `zscale`. Homebrew's
+  `ffmpeg` has neither, so these tests fail with it. Build Cutroom's own with
+  `scripts/build-ffmpeg-mac.sh` (see above) and put its folder first on your PATH for the tests.
 - The end-to-end tests need a display. On a Linux machine without one, run
   `xvfb-run -a npm run e2e`. On Ubuntu 23.10 and later they also need the sandbox step above.
 - The first test run (unit or end-to-end) needs the network. It downloads the whisper.cpp
