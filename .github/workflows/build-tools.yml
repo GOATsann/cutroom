@@ -1,0 +1,193 @@
+# Builds the native tools a macOS release of Cutroom ships inside the app, and publishes them as
+# assets of a GitHub release named tools-N (a prerelease, never "latest"), with their SHA-256s.
+# The release workflow downloads them by the hashes pinned in build/tools.json. docs/RELEASE.md.
+#
+# Start it either way (a new number each time: tools-1, tools-2, ...):
+# - push a tag:   git tag tools-1 <commit> && git push origin tools-1   (works from any branch)
+# - by hand:      Actions > Build native tools > Run workflow, or
+#                 gh workflow run build-tools.yml -f tag=tools-1 --ref <branch>
+#                 (GitHub offers this only once the workflow file is on the default branch)
+# Then commit the tools.json its summary prints as build/tools.json.
+#
+# Linux and Windows need no build here: Cutroom downloads ffmpeg (BtbN's pinned build) and
+# whisper-cli (whisper.cpp's official release) there at first start, pinned by hash.
+name: Build native tools
+
+on:
+  push:
+    tags: ['tools-*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag for these tools (tools-N; a new number for every build)
+        required: true
+        default: tools-1
+
+# Read-only by default. Only the publish job writes (the tools release).
+permissions:
+  contents: read
+
+concurrency:
+  group: build-tools
+  cancel-in-progress: false
+
+env:
+  MACOSX_DEPLOYMENT_TARGET: '12.0'
+
+jobs:
+  ffmpeg:
+    name: ffmpeg with libplacebo (macOS ${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+          - arch: x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Build tools (build time only)
+        if: runner.arch == 'ARM64'
+        run: brew install cmake meson ninja pkgconf nasm autoconf automake libtool
+      - name: Build tools (build time only; Intel)
+        # Homebrew makes no bottles for Intel Macs since September 2026 (Tier 3): there, whatever it
+        # upgrades or pulls in as a dependency is built from source (cmake, openssl, python for meson:
+        # half an hour, then a failed link on tools-1). So nothing is upgraded: the runner's own cmake,
+        # ninja, pkgconf, autoconf and libtool are used as they are, nasm and automake (bottles exist)
+        # come without their dependencies (already there), and meson comes from PyPI in its own venv.
+        if: runner.arch == 'X64'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_UPGRADE: '1'
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1'
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
+        run: |
+          brew list --versions cmake ninja pkgconf autoconf libtool
+          brew install --ignore-dependencies nasm automake
+          python3 -m venv "$RUNNER_TEMP/meson-venv"
+          # Pinned by hash too (the wheel's SHA-256 from PyPI): pip refuses any other file.
+          echo 'meson==1.12.1 --hash=sha256:930bc7542cbd9f57009e182fd014eba48cf1a0180a7b9006d2d32d8f168d8b02' > "$RUNNER_TEMP/meson-requirements.txt"
+          "$RUNNER_TEMP/meson-venv/bin/pip" install --disable-pip-version-check -q --require-hashes --only-binary :all: -r "$RUNNER_TEMP/meson-requirements.txt"
+          # The build script's PATH is Homebrew's bin and the system's only: meson goes there.
+          ln -sf "$RUNNER_TEMP/meson-venv/bin/meson" "$(brew --prefix)/bin/meson"
+          for t in cmake ninja pkgconf autoreconf glibtoolize nasm automake meson; do command -v "$t"; done
+          meson --version
+      - name: Build ffmpeg (static, self-contained)
+        env:
+          CUTROOM_FFMPEG_WORK: ${{ runner.temp }}/ffmpeg-work
+          CUTROOM_FFMPEG_OUT: ${{ runner.temp }}/out/ffmpeg
+          # CI's virtual Macs may have no Metal device: the GPU proof is a warning here.
+          CUTROOM_FFMPEG_NO_GPU: '1'
+        run: scripts/build-ffmpeg-mac.sh --release
+      - name: Show the build logs (on failure)
+        if: failure()
+        run: tail -n 80 "${{ runner.temp }}"/ffmpeg-work/*.log || true
+      - name: Pack
+        run: |
+          tar -czf "ffmpeg-mac-${{ matrix.arch }}.tar.gz" -C "${{ runner.temp }}/out" ffmpeg
+          cat "${{ runner.temp }}/out/ffmpeg/build.json"
+      - name: Pack the sources (GPL)
+        if: matrix.arch == 'arm64'
+        run: tar -czf sources-mac-tools.tar.gz -C "${{ runner.temp }}/ffmpeg-work" sources
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ffmpeg-mac-${{ matrix.arch }}
+          path: |
+            ffmpeg-mac-${{ matrix.arch }}.tar.gz
+            sources-mac-tools.tar.gz
+          if-no-files-found: ignore
+
+  whisper:
+    name: whisper-cli (macOS ${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+          - arch: x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Build whisper-cli
+        run: scripts/build-whisper-mac.sh "${{ runner.temp }}/out/whisper"
+      - name: Pack
+        run: |
+          tar -czf "whisper-mac-${{ matrix.arch }}.tar.gz" -C "${{ runner.temp }}/out" whisper
+          cat "${{ runner.temp }}/out/whisper/whisper.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: whisper-mac-${{ matrix.arch }}
+          path: whisper-mac-${{ matrix.arch }}.tar.gz
+
+  sdrcopy:
+    name: Apple helper (macOS universal)
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Build cutroom-sdrcopy (arm64 + x86_64)
+        run: scripts/build-sdrcopy-mac.sh "${{ runner.temp }}/out/sdrcopy"
+      - name: Pack
+        run: tar -czf sdrcopy-mac-universal.tar.gz -C "${{ runner.temp }}/out" sdrcopy
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sdrcopy-mac-universal
+          path: sdrcopy-mac-universal.tar.gz
+
+  publish:
+    name: Publish tools release
+    needs: [ffmpeg, whisper, sdrcopy]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Check the tag
+        run: |
+          [[ "$TAG" =~ ^tools-[0-9]+$ ]] || { echo "The tag must look like tools-1"; exit 1; }
+          if gh release view "$TAG" > /dev/null 2>&1; then echo "The release $TAG exists already: pick a new number"; exit 1; fi
+      - name: Hashes and tools.json
+        working-directory: assets
+        run: |
+          sha256sum -- *.tar.gz | tee SHA256SUMS
+          node -e '
+            const fs = require("fs");
+            const files = {};
+            for (const line of fs.readFileSync("SHA256SUMS", "utf8").trim().split("\n")) {
+              const [sha, name] = line.split(/\s+/);
+              if (name !== "sources-mac-tools.tar.gz") files[name] = sha;
+            }
+            const pins = JSON.parse(fs.readFileSync("../build/tools.json", "utf8"));
+            pins.tag = process.env.TAG;
+            pins.repo = process.env.GITHUB_REPOSITORY;
+            pins.files = files;
+            fs.writeFileSync("tools.json", JSON.stringify(pins, null, 2) + "\n");
+          '
+          {
+            echo "## Commit this as build/tools.json"
+            echo
+            echo '```json'
+            cat tools.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Create the tools release
+        working-directory: assets
+        run: |
+          gh release create "$TAG" --prerelease --latest=false --target "$GITHUB_SHA" \
+            --title "Cutroom native tools ($TAG)" \
+            --notes "macOS tools for Cutroom releases, built by .github/workflows/build-tools.yml from commit $GITHUB_SHA. Pinned by build/tools.json; the exact sources are in sources-mac-tools.tar.gz. Not an app release." \
+            -- *.tar.gz SHA256SUMS tools.json

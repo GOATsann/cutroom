@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/GOATsann/cutroom/security/advisories/new
+    about: Please report vulnerabilities privately, not in a public issue. SECURITY.md says what is in scope.
+  - name: Install help
+    url: https://github.com/GOATsann/cutroom/blob/main/docs/INSTALL.md
+    about: How to open Cutroom the first time on macOS, Linux and Windows.
+  - name: Connecting an agent
+    url: https://github.com/GOATsann/cutroom/blob/main/docs/AGENTS.md
+    about: How agents connect, the tools, the Cutroom API and example scripts.

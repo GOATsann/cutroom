@@ -1,0 +1,312 @@
+/*
+ * Cutroom design tokens, v1 ("Neutral surround").
+ * Dark is the default. Light applies when the OS prefers light and the app has
+ * not pinned a theme, or when <html data-theme="light"> is set.
+ * Fonts: self-host in the app (@fontsource-variable/inter@5.1.0,
+ * @fontsource/geist-mono@5.1.0); the mock loads them from Google Fonts.
+ * Icons: lucide-react@0.468.0, 16px, stroke 1.75.
+ */
+
+:root {
+  color-scheme: dark;
+
+  /* ---- Surfaces (near-achromatic so footage colour reads true) ---- */
+  --desk: #0c0c0d;          /* window ground; the gaps between panes */
+  --stage: #070708;         /* preview pane (transport row) */
+  /* The preview outside the project's frame: lighter than the frame's black, so
+     the video's true outline shows; the veil is the same grey at 70%, over picture parts that
+     stick out while you drag, scale or crop (they show at about 30%). */
+  --pasteboard: #1a1a1c;
+  --pasteboard-veil: rgb(26 26 28 / 0.7);
+  --frame-edge: rgba(255, 255, 255, 0.22);
+  --code-bg: #101012;       /* code and key snippets */
+  --code-fg: #e8e8ea;
+  --surface-1: #151516;     /* panes */
+  --surface-2: #1c1c1e;     /* raised: track headers, inputs, cards */
+  --surface-3: #242427;     /* hover, menus, popovers */
+  --surface-4: #2e2e32;     /* pressed, active segment */
+  --lane: #111112;          /* empty timeline lane */
+  --lane-alt: #131314;      /* alternate lane for zebra rows */
+
+  /* ---- Lines ---- */
+  --hairline: rgba(255, 255, 255, 0.06);
+  --border: rgba(255, 255, 255, 0.10);
+  --border-strong: rgba(255, 255, 255, 0.18);
+
+  /* ---- Text ---- */
+  --fg: #ededee;            /* 15.6:1 on surface-1 */
+  --fg-2: #a5a5ab;          /* 7.4:1 on surface-1 */
+  --fg-3: #8a8a91;          /* 4.9:1 on surface-2, 5.3:1 on surface-1 */
+  --fg-disabled: #55555b;   /* disabled only; exempt from contrast */
+  --fg-on-clip: #f4f4f6;
+
+  /* ---- Brand accent: "you, now". Playhead, primary action, focus ---- */
+  --accent: #ff7a4d;
+  --accent-hover: #ff8f68;
+  --accent-press: #f0683a;
+  --accent-fg: #1b0e08;     /* text on accent, 8.4:1 */
+  --accent-soft: rgba(255, 122, 77, 0.14);
+  --playhead: var(--accent);
+  --focus: #ff9a73;
+
+  /* ---- Track kinds: one hue each, used only for that kind ---- */
+  --video: #6e9bff;
+  --video-fill: #1d2840;
+  --video-fill-hi: #263555;
+  --audio: #3ccf9a;
+  --audio-fill: #12302a;
+  --audio-wave: #49d9a5;
+  --captions: #f07ab8;
+  --captions-fill: #3a1d30;
+  --captions-fill-hi: #4a2440;
+
+  /* ---- Collaboration ---- */
+  --comment: #ffd34d;       /* grease-pencil yellow: notes from people */
+  --comment-fg: #1d1600;    /* glyph on a comment-yellow fill */
+  --comment-ink: #ffd34d;   /* comment text on comment-soft or panes */
+  --comment-soft: rgba(255, 211, 77, 0.14);
+  --agent: #a78bfa;         /* iris: anything an agent did or is doing */
+  --agent-fg: #140d2b;
+  --agent-soft: rgba(167, 139, 250, 0.16);
+  --agent-hatch: rgba(167, 139, 250, 0.38);
+
+  /* ---- Selection and states ---- */
+  --selection: #f4f4f5;     /* selected clip ring and trim handles (sits on footage, so always light) */
+  --selection-edge: rgba(0, 0, 0, 0.7); /* outer keyline that separates the ring from the lane */
+  --selection-soft: rgba(255, 255, 255, 0.08);
+  /* ---- Part of the video: the marked part, and edits on part of a clip ---- */
+  --range-fill: rgba(255, 255, 255, 0.06);  /* the marked part's column through the tracks */
+  --range-line: #f4f4f5;                    /* its edges and the ruler's marked band */
+  --part-fill: rgba(255, 255, 255, 0.14);   /* a band: an edit on part of a clip */
+  --part-line: rgba(255, 255, 255, 0.9);
+  --part-dim: rgba(0, 0, 0, 0.45);          /* the rest of a selected clip while a part is marked */
+  --part-strip: #e9e9ec;                    /* a part edit's strip at the top of a clip, and its text */
+  --part-strip-fg: #18181b;
+  --row-hover: rgba(255, 255, 255, 0.04);
+  --row-active: rgba(255, 255, 255, 0.07);
+  --danger: #ff5c5c;
+  --danger-soft: rgba(255, 92, 92, 0.14);
+  --warning: #ffb547;
+  --success: #7bd88f;
+
+  /* ---- Type ---- */
+  --font-ui: "Inter", "Inter Variable", system-ui, -apple-system, "Segoe UI Variable", "Segoe UI", Roboto, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  --text-2xs: 10px;   /* ruler labels, badges   / lh 12px */
+  --text-xs: 11px;    /* meta, timecodes in rows / lh 14px */
+  --text-sm: 12px;    /* default chrome text     / lh 16px */
+  --text-md: 13px;    /* chat, comments, inputs  / lh 19px */
+  --text-lg: 15px;    /* transport timecode, dialog titles / lh 20px */
+  --text-xl: 20px;    /* empty-state titles      / lh 26px */
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --tracking-tight: -0.006em;
+  --tracking-caps: 0.04em;
+
+  /* ---- Space (4px grid, with a 2 and a 6 for dense chrome) ---- */
+  --space-0: 2px;
+  --space-1: 4px;
+  --space-2: 6px;
+  --space-3: 8px;
+  --space-4: 12px;
+  --space-5: 16px;
+  --space-6: 20px;
+  --space-7: 24px;
+  --space-8: 32px;
+  --space-9: 48px;
+  /* Tool sheets (room to breathe): side padding, the gap between controls, the label column. */
+  --sheet-pad: var(--space-4);
+  --sheet-gap: var(--space-5);
+  --sheet-label-w: 72px;
+
+  /* ---- Radii ---- */
+  --radius-xs: 3px;   /* clips at small zoom, chips inside clips */
+  --radius-sm: 5px;   /* clips, badges, checkboxes */
+  --radius-md: 7px;   /* buttons, inputs, rows */
+  --radius-lg: 10px;  /* panes, cards, menus, popovers */
+  --radius-xl: 14px;  /* dialogs, the chat composer */
+  --radius-full: 999px;
+
+  /* ---- Elevation (offset + blur; ring carries the edge in dark) ---- */
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-2: 0 6px 16px -4px rgba(0, 0, 0, 0.55), 0 0 0 1px var(--border);
+  --shadow-3: 0 16px 40px -8px rgba(0, 0, 0, 0.65), 0 0 0 1px var(--border-strong);
+
+  /* ---- Focus ---- */
+  --focus-ring: 0 0 0 2px var(--surface-1), 0 0 0 4px var(--focus);
+
+  /* ---- Motion ---- */
+  --dur-instant: 80ms;
+  --dur-fast: 140ms;
+  --dur-base: 200ms;
+  --dur-slow: 280ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
+  --ease-spring: cubic-bezier(0.34, 1.36, 0.64, 1); /* a small overshoot for things that settle back into place */
+
+  /* ---- Layout metrics ---- */
+  --titlebar-h: 40px;
+  --pane-gap: 4px;          /* also the splitter; hit area grows to 8px */
+  --pane-head-h: 34px;
+  --control-h: 28px;
+  --control-h-sm: 24px;
+  --row-h: 28px;
+  --icon: 16px;
+  --icon-sm: 14px;
+  --track-head-w: 156px;
+  --ruler-h: 24px;
+  --track-h-video: 56px;     /* default heights; drag a track header's bottom edge to resize */
+  --track-h-audio: 44px;
+  --track-h-captions: 32px;
+  --overview-h: 28px;
+  --chat-w: 360px;
+}
+
+/* Light theme: OS preference (unless pinned dark) or explicit pin. */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    color-scheme: light;
+    --desk: #e4e4e6;
+    --stage: #1c1c1e;
+    --pasteboard: #2b2b2e;
+    --pasteboard-veil: rgb(43 43 46 / 0.7);
+    --frame-edge: rgba(255, 255, 255, 0.26);
+    --code-bg: #f0f0f3;
+    --code-fg: #1d1d20;
+    --surface-1: #f7f7f8;
+    --surface-2: #ffffff;
+    --surface-3: #efeff1;
+    --surface-4: #e4e4e8;
+    --lane: #f1f1f3;
+    --lane-alt: #ececef;
+    --hairline: rgba(10, 10, 20, 0.06);
+    --border: rgba(10, 10, 20, 0.11);
+    --border-strong: rgba(10, 10, 20, 0.2);
+    --fg: #18181b;
+    --fg-2: #4f4f57;
+    --fg-3: #6b6b73;
+    --fg-disabled: #a9a9b0;
+    --fg-on-clip: #16161a;
+    --accent: #c94416;        /* white text on it 4.9:1 (matches the pinned light theme below) */
+    --accent-hover: #d64d1b;
+    --accent-press: #b23c12;
+    --accent-fg: #ffffff;
+    --accent-soft: rgba(201, 68, 22, 0.11);
+    --focus: #c94416;
+    --video: #2f6fe0;
+    --video-fill: #dbe6fb;
+    --video-fill-hi: #c9d9f8;
+    --audio: #0d936a;
+    --audio-fill: #d3efe4;
+    --audio-wave: #0e8a63;
+    --captions: #c93f86;
+    --captions-fill: #f7dbe9;
+    --captions-fill-hi: #f1c8dd;
+    --comment: #f2b705;
+    --comment-fg: #2a2000;
+    --comment-ink: #7a5800;
+    --comment-soft: rgba(242, 183, 5, 0.18);
+    --agent: #7352e8;
+    --agent-fg: #ffffff;
+    --agent-soft: rgba(115, 82, 232, 0.12);
+    --agent-hatch: rgba(115, 82, 232, 0.3);
+    --selection: #ffffff;
+    --selection-edge: #18181b;
+    --selection-soft: rgba(10, 10, 20, 0.06);
+    /* Part of the video: dark lines on the light lanes. */
+    --range-fill: rgba(20, 20, 30, 0.06);
+    --range-line: #18181b;
+    --part-fill: rgba(255, 255, 255, 0.5);
+    --part-line: #18181b;
+    --part-dim: rgba(255, 255, 255, 0.55);
+    --part-strip: #2a2a2e;
+    --part-strip-fg: #f4f4f5;
+    --row-hover: rgba(10, 10, 20, 0.04);
+    --row-active: rgba(10, 10, 20, 0.07);
+    --danger: #c42b2b;    /* 5.3:1 on surface-1 (was #d93636, 4.3:1) */
+    --danger-soft: rgba(217, 54, 54, 0.1);
+    --warning: #8a5a00;   /* 5.5:1 on surface-1 (was #b9770e, 3.4:1) */
+    --success: #1f8f4e;
+    --shadow-1: 0 1px 2px rgba(20, 20, 30, 0.08);
+    --shadow-2: 0 6px 16px -4px rgba(20, 20, 30, 0.16), 0 0 0 1px var(--border);
+    --shadow-3: 0 16px 40px -8px rgba(20, 20, 30, 0.22), 0 0 0 1px var(--border);
+  }
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --desk: #e4e4e6;
+  --stage: #1c1c1e;
+  --pasteboard: #2b2b2e;
+  --pasteboard-veil: rgb(43 43 46 / 0.7);
+  --frame-edge: rgba(255, 255, 255, 0.26);
+  --code-bg: #f0f0f3;
+  --code-fg: #1d1d20;
+  --surface-1: #f7f7f8;
+  --surface-2: #ffffff;
+  --surface-3: #efeff1;
+  --surface-4: #e4e4e8;
+  --lane: #f1f1f3;
+  --lane-alt: #ececef;
+  --hairline: rgba(10, 10, 20, 0.06);
+  --border: rgba(10, 10, 20, 0.11);
+  --border-strong: rgba(10, 10, 20, 0.2);
+  --fg: #18181b;
+  --fg-2: #4f4f57;
+  --fg-3: #6b6b73;
+  --fg-disabled: #a9a9b0;
+  --fg-on-clip: #16161a;
+  --accent: #c94416;        /* white text on it 4.9:1 */
+  --accent-hover: #d64d1b;
+  --accent-press: #b23c12;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(201, 68, 22, 0.11);
+  --focus: #c94416;
+  --video: #2f6fe0;
+  --video-fill: #dbe6fb;
+  --video-fill-hi: #c9d9f8;
+  --audio: #0d936a;
+  --audio-fill: #d3efe4;
+  --audio-wave: #0e8a63;
+  --captions: #c93f86;
+  --captions-fill: #f7dbe9;
+  --captions-fill-hi: #f1c8dd;
+  --comment: #f2b705;
+  --comment-fg: #2a2000;
+  --comment-ink: #7a5800;
+  --comment-soft: rgba(242, 183, 5, 0.18);
+  --agent: #7352e8;
+  --agent-fg: #ffffff;
+  --agent-soft: rgba(115, 82, 232, 0.12);
+  --agent-hatch: rgba(115, 82, 232, 0.3);
+  --selection: #ffffff;
+  --selection-edge: #18181b;
+  --selection-soft: rgba(10, 10, 20, 0.06);
+  /* Part of the video: dark lines on the light lanes. */
+  --range-fill: rgba(20, 20, 30, 0.06);
+  --range-line: #18181b;
+  --part-fill: rgba(255, 255, 255, 0.5);
+  --part-line: #18181b;
+  --part-dim: rgba(255, 255, 255, 0.55);
+  --part-strip: #2a2a2e;
+  --part-strip-fg: #f4f4f5;
+  --row-hover: rgba(10, 10, 20, 0.04);
+  --row-active: rgba(10, 10, 20, 0.07);
+  --danger: #c42b2b;      /* 5.3:1 on surface-1 (was #d93636, 4.3:1) */
+  --danger-soft: rgba(217, 54, 54, 0.1);
+  --warning: #8a5a00;     /* 5.5:1 on surface-1 (was #b9770e, 3.4:1) */
+  --success: #1f8f4e;
+  --shadow-1: 0 1px 2px rgba(20, 20, 30, 0.08);
+  --shadow-2: 0 6px 16px -4px rgba(20, 20, 30, 0.16), 0 0 0 1px var(--border);
+  --shadow-3: 0 16px 40px -8px rgba(20, 20, 30, 0.22), 0 0 0 1px var(--border);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-instant: 0ms;
+    --dur-fast: 0ms;
+    --dur-base: 0ms;
+    --dur-slow: 0ms;
+  }
+}

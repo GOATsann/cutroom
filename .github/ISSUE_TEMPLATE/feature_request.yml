@@ -1,0 +1,50 @@
+name: Feature request
+description: Suggest something Cutroom should do, or do differently.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for the idea. Please search the open issues first, and look at the Roadmap and Limits sections of the [README](https://github.com/GOATsann/cutroom/blob/main/README.md).
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe the edit or the task, not the solution. An example from a real project helps.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What should Cutroom do?
+      description: How you imagine it working, for you and for an agent if that applies.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you do it today?
+      description: A workaround in Cutroom, or how another editor does it.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Timeline and editing
+        - Text and captions
+        - Audio
+        - Animation clips
+        - Export
+        - Agents, the chat or the API
+        - Render machines
+        - Projects, templates and settings
+        - Install and updates
+        - Something else
+    validations:
+      required: true
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Would you work on it?
+      options:
+        - label: I would like to open a pull request for this.

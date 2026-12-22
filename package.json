@@ -1,0 +1,88 @@
+{
+  "name": "cutroom",
+  "productName": "Cutroom",
+  "version": "0.1.0",
+  "description": "An open-source desktop video editor you share with an AI agent.",
+  "private": true,
+  "main": "./out/main/index.js",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "postinstall": "install-electron",
+    "predev": "install-electron",
+    "dev": "electron-vite dev",
+    "dev:renderer": "electron-vite dev --rendererOnly",
+    "build": "electron-vite build && node scripts/build-worker.mjs",
+    "prestart": "install-electron",
+    "start": "electron-vite preview",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "fixtures": "node scripts/make-fixtures.mjs",
+    "clean:shots": "node scripts/clean-shots.mjs",
+    "build:e2e": "electron-vite build --mode e2e && node scripts/build-worker.mjs --e2e",
+    "e2e": "npm run build && npm run build:e2e && playwright test",
+    "e2e:shots": "npm run build && npm run build:e2e && CUTROOM_SHOTS=1 playwright test",
+    "e2e:show": "electron-vite build && electron-vite build --mode e2e && CUTROOM_E2E_SHOW=1 playwright test tests/e2e/smoke.spec.ts",
+    "api-docs": "node scripts/gen-api-docs.mjs",
+    "icons": "node scripts/make-icons.mjs",
+    "notices": "node scripts/third-party-notices.mjs",
+    "dist": "npm run build && electron-builder --config electron-builder.config.cjs --publish never",
+    "dist:dir": "npm run build && electron-builder --config electron-builder.config.cjs --dir --publish never"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "0.3.332",
+    "@anthropic-ai/sdk": "1.14.0",
+    "@fontsource-variable/inter": "5.1.0",
+    "@fontsource/geist-mono": "5.1.0",
+    "@jitl/quickjs-wasmfile-release-sync": "0.32.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@react-three/fiber": "8.18.0",
+    "@remotion/three": "4.0.540",
+    "@remotion/web-renderer": "4.0.540",
+    "lucide-react": "0.468.0",
+    "markdown-it": "14.3.3",
+    "mediabunny": "1.64.0",
+    "quickjs-emscripten-core": "0.32.0",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "remotion": "4.0.540",
+    "sucrase": "3.35.1",
+    "three": "0.169.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.57.0",
+    "@types/markdown-it": "14.1.2",
+    "@types/node": "22.10.2",
+    "@types/react": "18.3.12",
+    "@types/react-dom": "18.3.1",
+    "@types/three": "0.169.0",
+    "@vitejs/plugin-react": "4.3.4",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "electron-vite": "5.0.0",
+    "esbuild": "0.25.12",
+    "onnxruntime-web": "1.31.1",
+    "typescript": "5.6.3",
+    "vite": "6.4.6",
+    "vitest": "4.1.12"
+  },
+  "bin": {
+    "cutroom": "bin/cutroom.mjs"
+  },
+  "homepage": "https://github.com/GOATsann/cutroom",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/GOATsann/cutroom.git"
+  },
+  "bugs": {
+    "url": "https://github.com/GOATsann/cutroom/issues"
+  },
+  "author": {
+    "name": "The Cutroom authors"
+  },
+  "desktopName": "cutroom.desktop"
+}

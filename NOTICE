@@ -1,0 +1,28 @@
+Cutroom
+Copyright 2026 The Cutroom authors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Cutroom ships or downloads third-party software and assets. Each one stays
+under its own license, not under Cutroom's.
+
+- The LICENSES/ folder describes them, with their sources and license texts:
+  the native tools (ffmpeg, whisper.cpp), the speech, background and face
+  models, the fonts and icons, the bundled sound effects, and what a render
+  machine downloads.
+- THIRD-PARTY-NOTICES.txt lists every npm package in the app with its full
+  license text. It is generated for each build ("npm run notices" writes
+  out/THIRD-PARTY-NOTICES.txt) and ships in the app's LICENSES folder.
+
+Three parts need particular notice:
+
+- Remotion, used for animation clips, is source-available under the Remotion
+  License. It is not open source, and its license says that larger for-profit
+  organizations need a Remotion Company License. See LICENSES/remotion.md.
+- The Claude Agent SDK and its "claude" command are Anthropic's proprietary
+  software. They ship unmodified. See LICENSES/claude-agent-sdk.md.
+- The ffmpeg in the macOS app is under the GNU General Public License,
+  version 3 or later. LICENSES/native-tools.md says where its source is.
+
+Cutroom is an independent project. It is not affiliated with or endorsed by
+Anthropic. Claude and Claude Code are trademarks of Anthropic.

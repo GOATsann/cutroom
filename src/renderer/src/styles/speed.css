@@ -1,0 +1,71 @@
+/* Speed sheet: Normal and Curve, the typed speed, curve presets and the curve graph. */
+.speed-input {
+  width: 92px;
+  font-size: 20px;
+  color: var(--fg);
+  text-align: right;
+}
+.speed-input.bad {
+  box-shadow: inset 0 0 0 1px var(--danger);
+}
+.speed-presets {
+  flex-wrap: wrap;
+}
+.curve-presets {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+.curve-presets .btn.on {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.curve-graph {
+  width: 100%;
+  height: 120px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  touch-action: none;
+  overflow: visible;
+}
+.curve-grid {
+  stroke: var(--border);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.curve-grid.one {
+  stroke-dasharray: 3 3;
+}
+.curve-axis {
+  fill: var(--fg-3);
+  font-size: 8px;
+  font-family: var(--font-mono);
+}
+.curve-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+.curve-point {
+  fill: var(--surface-1);
+  stroke: var(--accent);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+  cursor: grab;
+}
+.curve-point.on {
+  fill: var(--accent);
+}
+.curve-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}.speed-type {
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: text;
+}
+.speed-type:hover {
+  text-decoration: underline dotted;
+}

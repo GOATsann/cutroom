@@ -1,0 +1,84 @@
+name: Bug report
+description: Something in Cutroom does not work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting a bug. Please search the open issues first.
+
+        **Do not report security problems here.** Follow [SECURITY.md](https://github.com/GOATsann/cutroom/blob/main/SECURITY.md) and report them privately.
+
+        Before you attach a project file, a screenshot or a log, check that it shows nothing private. Project files and error details contain the full paths of your media files.
+  - type: input
+    id: version
+    attributes:
+      label: Cutroom version
+      description: The logo's menu > About Cutroom shows it. For a source build, give the commit.
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install it?
+      options:
+        - macOS .dmg or .zip
+        - Linux .deb
+        - Linux AppImage
+        - Windows installer
+        - Built from source
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      description: The operating system and its version, and the processor type.
+      placeholder: "macOS 15.2 on Apple silicon, or Ubuntu 24.04 on x64"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The smallest list of steps that shows the problem, starting from a new project if you can.
+      placeholder: |
+        1. New project, 9:16.
+        2. Import a video and drag it to the timeline.
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Error details
+      description: If Cutroom showed a message with "Show details", paste that text here. Remove anything private first.
+      render: text
+  - type: textarea
+    id: media
+    attributes:
+      label: About the media
+      description: If the problem depends on a file, say what it is (for example "iPhone 15 HDR video, HEVC, 4K 60 fps" or "HEIC photo").
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Was an agent involved?
+      options:
+        - "No"
+        - The built-in chat
+        - Another agent over MCP
+    validations:
+      required: true

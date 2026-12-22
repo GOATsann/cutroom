@@ -1,0 +1,66 @@
+# Changelog
+
+All notable changes to Cutroom are listed in this file.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Cutroom uses
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html). While the version is 0.x, project
+files and the agent API can change between minor versions.
+
+## [0.1.0] - Unreleased
+
+The first public version.
+
+### Added
+
+- **Projects.** Home with new project sizes (Auto, 9:16, 16:9, 1:1, 4:5), recent projects and
+  folders as series. A project is one `<Name>.cutroom` file with a `media/` folder beside it, and
+  it saves itself.
+- **Timeline editing.** Video, audio, caption and text tracks. Move, trim, split, ripple delete,
+  slip, duplicate, copy and paste, reorder, snapping, an In/Out range, J/K/L playback and
+  full-screen video.
+- **History.** Undo and redo, with every change recorded under your name or the agent's name.
+- **Adjustments on a range** of a clip (color, volume, opacity) without splitting it.
+- **Clip tools.** Transform, crop, canvas, color filters and Adjust, freeze frame, reverse,
+  replace media, and separate audio that stays linked.
+- **Several timelines** in one project (up to 40), and agent versions of a timeline that you
+  accept or reject.
+- **Keyframes** on position, scale, rotation, crop, opacity, color values, volume and mask
+  values, with four easings and presets (picture in picture, punch in, push in, Ken Burns,
+  scroll).
+- **Speed** from 0.1x to 100x, with speed curves.
+- **Masks and keying.** Six mask shapes, borders, round corners, drop shadows and chroma key.
+- **Remove background**, run on your computer.
+- **Text.** Titles, captions, shapes and counters, with text animations.
+- **Auto captions** from speech, made on your computer with whisper.cpp, with word timing and
+  rules for filler words, censoring and numbers.
+- **Audio.** 26 bundled sound effects, auto ducking, bleeps, Enhance voice, beat and drop
+  detection, Cut to the beat, and loudness normalized at export.
+- **Animation clips.** Motion graphics written as code by the agent and rendered on your
+  computer.
+- **Transitions.** Crossfade, fades, nine effects and a seamless loop.
+- **HDR and HEIC.** HDR clips preview in standard range and export in SDR or HDR. HEIC and HEIF
+  photos are converted for display.
+- **Templates and presets.** Any project can become a template. Caption styles, text animations
+  and export settings can be saved.
+- **Export.** MP4 with a choice of aspect ratio, resolution, frame rate and quality. Captions in
+  the picture, as an `.srt` file, both, or off. Several timelines in one go.
+- **Checks.** Safe zones for Instagram Reels, TikTok and YouTube Shorts, a pacing check, and a
+  check for text or pictures that cover a face.
+- **Comments and markers** on the timeline. Comments follow their clip and can be resolved.
+- **Built-in chat with Claude**, through Anthropic's Claude Agent SDK, with two access levels.
+- **MCP server for other agents**, over HTTP on this computer while the app is open and over
+  stdio from a source checkout. Agents edit with sandboxed scripts against a typed Cutroom API.
+- **Render machines.** Animations, remove background, export and auto captions can run on
+  another computer over SSH, on its GPU when it has an NVIDIA card.
+- **Update notice.** A released build checks for a new version at most once a day and can be told
+  to stop. Nothing is installed automatically.
+- **Packages** for macOS (Apple silicon and Intel), Linux (x64 and arm64, `.deb` and AppImage)
+  and Windows (x64).
+
+### Known limits
+
+- The macOS builds are not signed or notarized by Apple yet.
+- The Windows build has not been tested.
+- See the Limits section of the README for the rest.
+
+[0.1.0]: https://github.com/GOATsann/cutroom/releases/tag/v0.1.0

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Cutroom.app's own entitlements under the hardened runtime (used once the app is signed with a
+  Developer ID; docs/RELEASE.md). Only what Electron needs: V8 compiles JavaScript to machine code.
+  No microphone, camera, Apple Events or location: Cutroom asks for none of them (the page's
+  permission requests are refused in the main process), and the App Sandbox is not used.
+-->
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+</dict>
+</plist>

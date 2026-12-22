@@ -1,0 +1,398 @@
+/* Home: the screen Cutroom starts on. It covers the editor (which stays mounted
+   underneath, empty, so going in and out is instant). Below menus, toasts and dialogs. */
+.home {
+  position: fixed;
+  inset: 0;
+  z-index: 49;
+  display: flex;
+  flex-direction: column;
+  background: var(--desk);
+  color: var(--fg);
+}
+/* While the window asks how to start (a few ms): the desk colour only, so the empty editor never flashes. */
+.home.home-starting {
+  pointer-events: none;
+}
+.home-bar {
+  flex: none;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-3) 0 calc(var(--pane-gap) + var(--space-4));
+  -webkit-app-region: drag;
+}
+.home-bar.mac {
+  padding-left: 84px; /* the inset traffic lights */
+}
+.home-bar .btn {
+  -webkit-app-region: no-drag;
+}
+.home-brand {
+  font-size: var(--text-md);
+  font-weight: var(--weight-medium);
+}
+.home-main {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-6) var(--space-7) var(--space-9);
+}
+.home-main > * {
+  max-width: 1160px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+/* ---- New project, Open…, the drop hint ---- */
+.home-start {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+.home-start-card,
+.home-drop {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: auto auto;
+  column-gap: var(--space-3);
+  align-items: center;
+  min-height: 72px;
+  padding: var(--space-4) var(--space-5);
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: var(--surface-1);
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  transition: background var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+}
+.home-start-card > svg,
+.home-drop > svg {
+  grid-row: span 2;
+  color: var(--fg-2);
+}
+.home-start-card:hover {
+  background: var(--surface-3);
+}
+.home-start-card.primary {
+  background: var(--accent);
+  color: var(--accent-fg);
+  box-shadow: none;
+}
+.home-start-card.primary > svg,
+.home-start-card.primary .home-start-hint {
+  color: var(--accent-fg);
+}
+.home-start-card.primary:hover {
+  filter: brightness(1.06);
+}
+.home-start-card:focus-visible,
+.home-card-open:focus-visible,
+.home-folder:focus-visible,
+.home-tpl:focus-visible,
+.home-size:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--desk), 0 0 0 4px var(--focus);
+}
+.home-start-title {
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold, 600);
+}
+.home-start-hint {
+  font-size: var(--text-xs);
+  color: var(--fg-3);
+}
+.home-drop {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--border);
+  border: 1px dashed transparent;
+}
+.home-drop.on {
+  background: var(--surface-3);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+/* ---- sections ---- */
+.home-section {
+  margin-top: var(--space-7);
+}
+.home-section-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+.home-h {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold, 600);
+}
+.home-crumbs {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.home-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: min(280px, 40vw);
+}
+.home-search > svg {
+  position: absolute;
+  left: 8px;
+  color: var(--fg-3);
+  pointer-events: none;
+}
+.home-search .input {
+  width: 100%;
+  padding-left: 28px;
+}
+
+/* ---- the grid ---- */
+.home-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: var(--space-5) var(--space-4);
+}
+.home-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+}
+.home-card-open {
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: transparent;
+}
+.home-thumb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  background: var(--stage);
+  color: var(--fg-3);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  transition: box-shadow var(--dur-fast) var(--ease-out);
+}
+.home-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+.home-card-open:hover .home-thumb,
+.home-folder:hover .home-thumb {
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.home-card.skeleton .home-thumb {
+  background: var(--surface-1);
+}
+.home-length {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  padding: 1px 5px;
+  border-radius: var(--radius-sm);
+  background: rgba(0, 0, 0, 0.62);
+  color: #f4f4f5;
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums slashed-zero;
+}
+.home-card-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding-right: 28px;
+}
+.home-name {
+  overflow: hidden;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.home-meta {
+  overflow: hidden;
+  font-size: var(--text-xs);
+  color: var(--fg-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.home-card.damaged .home-meta {
+  color: var(--warning);
+}
+.home-more {
+  position: absolute;
+  right: 0;
+  bottom: 2px;
+  opacity: 0;
+}
+.home-card:hover .home-more,
+.home-more:focus-visible,
+.home-more[aria-expanded='true'] {
+  opacity: 1;
+}
+.home-rename {
+  height: 24px;
+  font-size: var(--text-sm);
+}
+.home-folder {
+  cursor: default;
+}
+.home-folder .home-thumb {
+  box-shadow: inset 0 0 0 1px var(--border), 4px -4px 0 -1px var(--surface-3), 4px -4px 0 0 var(--border);
+}
+.home-folder-badge {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background: rgba(0, 0, 0, 0.62);
+  color: #f4f4f5;
+  font-size: var(--text-2xs);
+}
+.home-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-9) 0;
+  color: var(--fg-3);
+  text-align: center;
+}
+.home-empty p {
+  margin: 0;
+}
+.home-empty-title {
+  color: var(--fg);
+  font-size: var(--text-xl);
+  font-weight: var(--weight-semibold, 600);
+}
+.home-none {
+  margin: var(--space-5) 0;
+  font-size: var(--text-sm);
+}
+
+/* ---- templates (another builder's feature; the row shows only when it is there) ---- */
+.home-tpl-row {
+  display: flex;
+  gap: var(--space-4);
+  overflow-x: auto;
+  padding: 2px 2px var(--space-2);
+}
+.home-tpl {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 160px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+}
+.home-thumb.small {
+  aspect-ratio: 16 / 10;
+}
+
+/* ---- the size picker ---- */
+.home-sizes {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+.home-size {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: var(--space-3) var(--space-1);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--fg);
+  font: inherit;
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.home-size:hover {
+  background: var(--surface-3);
+}
+.home-size.on {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.home-size-frame {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+}
+.home-size-shape {
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1.5px var(--fg-2);
+}
+.home-size.on .home-size-shape {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.home-size-shape.auto {
+  box-shadow: none;
+  outline: 1.5px dashed var(--fg-3);
+  outline-offset: -1.5px;
+}
+.home-size-label {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  text-align: center;
+}
+.home-size-hint {
+  font-size: var(--text-2xs);
+  color: var(--fg-3);
+  text-align: center;
+  font-family: var(--font-mono);
+}
+
+/* ---- toasts on Home: the same tray, at the bottom right of the window ---- */
+.home-toast-pane {
+  position: fixed;
+  right: 8px;
+  bottom: 8px;
+  width: min(660px, calc(100vw - 16px));
+  height: 50vh;
+  background: transparent;
+  pointer-events: none;
+}
+.home-toast-pane .toasts {
+  pointer-events: auto;
+}
+
+@media (max-width: 900px) {
+  .home-start {
+    grid-template-columns: 1fr 1fr;
+  }
+  .home-drop {
+    display: none;
+  }
+}

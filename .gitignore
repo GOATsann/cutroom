@@ -1,0 +1,25 @@
+node_modules/
+out/
+out-e2e/
+dist/
+test-results/
+screenshots/
+playwright-report/
+tests/fixtures/*.mp4
+tests/fixtures/*.wav
+tests/e2e/tmp/
+.DS_Store
+*.log
+.app-bundle/
+tests/fixtures/*.png
+tests/fixtures/*.gif
+build/tools/
+
+# Secrets and signing material: never commit these.
+.env*
+*.pem
+*.p12
+*.key
+*.cer
+*.provisionprofile
+*.mobileprovision

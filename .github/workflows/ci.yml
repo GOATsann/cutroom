@@ -1,0 +1,112 @@
+# Checks every pull request and every push to main: the types, the unit tests on Linux and macOS,
+# and one end-to-end test that starts the real app on Linux.
+#
+# Security rules this file keeps (pull requests from forks run it with the contributor's code):
+# - The trigger is pull_request, never pull_request_target, so a fork's code never runs with this
+#   repository's rights.
+# - The token is read-only and no secret is used anywhere.
+# - Every action is pinned to a full commit SHA (Dependabot proposes the updates).
+#
+# The three job names below are the checks to require on main (Settings > Rules):
+#   "Unit tests (Linux)", "Unit tests (macOS)", "App smoke test (Linux)"
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push to a pull request stops the run of the push before it. Runs on main always finish.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NODE_VERSION: '22'
+
+jobs:
+  unit:
+    name: Unit tests (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            runner: ubuntu-24.04
+          - name: macOS
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      # The tests make their own media with ffmpeg and check exports with it. Ubuntu 24.04 ships
+      # ffmpeg 6.1, which cannot read HEIC photos: those cases skip themselves and say so.
+      - name: ffmpeg (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+      # cmake builds the speech-to-text command once (tests/core/sttCache.ts).
+      - name: ffmpeg and cmake (macOS)
+        if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
+        run: |
+          brew install ffmpeg
+          command -v cmake || brew install cmake
+      - run: ffmpeg -version
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      # The run makes its fixtures itself. The speech-to-text tests download the tiny.en model and
+      # the whisper.cpp command they pin by SHA-256 (about 100 MB, from Hugging Face and GitHub);
+      # tests that need other real models skip when the model is not there.
+      - run: npm test
+
+  smoke:
+    name: App smoke test (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - name: ffmpeg and a virtual display
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg xvfb xauth
+      - run: npm ci --no-audit --no-fund
+      # Ubuntu 23.10 and later do not let an ordinary program make the user namespace Chromium's
+      # sandbox wants, so Electron uses its setuid helper, which must belong to root. This is what
+      # the .deb does at install; the app then runs with its sandbox on, as it ships.
+      - name: Chromium sandbox helper
+        run: |
+          sudo chown root:root node_modules/electron/dist/chrome-sandbox
+          sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
+      - run: npm run build
+      - run: npm run build:e2e
+      # One test: the app starts, opens a project and plays (tests/e2e/smoke.spec.ts). The first
+      # step of every end-to-end run downloads the pinned speech-to-text test files (about 100 MB).
+      - name: Smoke test
+        run: xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" npx playwright test tests/e2e/smoke.spec.ts
+      - name: Keep the trace of a failed run
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-test-results
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7

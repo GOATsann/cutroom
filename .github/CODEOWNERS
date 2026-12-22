@@ -1,0 +1,25 @@
+# Files that decide what a release contains or what the app trusts. A change to any of them needs
+# a review by a code owner (with "Require review from Code Owners" on in the rules for main).
+# The last matching line wins.
+
+# Workflows, Dependabot and this file.
+/.github/                       @GOATsann
+
+# What is installed, and what runs at install.
+/package.json                   @GOATsann
+/package-lock.json              @GOATsann
+/.npmrc                         @GOATsann
+
+# Build and release scripts, packaging, signing rights.
+/scripts/                       @GOATsann
+/electron-builder.config.cjs    @GOATsann
+/build/tools.json               @GOATsann
+/build/entitlements*            @GOATsann
+/build/linux/                   @GOATsann
+
+# The update check: where the app asks and which links it may open.
+/src/shared/updates.ts          @GOATsann
+/src/main/updates.ts            @GOATsann
+
+# The security policy.
+/SECURITY.md                    @GOATsann

@@ -1,0 +1,103 @@
+/* The Mask, Border and Chroma key sheets, and the mask's handles in the preview. */
+.mask-shapes {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
+}
+.mask-shape {
+  justify-content: center;
+  gap: 4px;
+}
+.mask-shape.on {
+  background: var(--surface-4);
+  color: var(--fg);
+}
+.effect-swatches {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.effect-swatch {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: none;
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  cursor: pointer;
+  padding: 0;
+}
+.mask-frame {
+  position: absolute;
+  pointer-events: none;
+}
+.mask-frame svg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.mask-outline {
+  fill: none;
+  stroke: var(--selection);
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+}
+.mask-feather-line {
+  fill: none;
+  stroke: var(--selection);
+  stroke-width: 1px;
+  stroke-dasharray: 3 3;
+  opacity: 0.7;
+  vector-effect: non-scaling-stroke;
+}
+.mask-handle {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  transform: translate(-50%, -50%);
+  background: var(--surface-1);
+  border: 1.5px solid var(--selection);
+  border-radius: 2px;
+  pointer-events: auto;
+  touch-action: none;
+}
+.mask-handle.move {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  cursor: move;
+}
+.mask-handle.rotate,
+.mask-handle.feather {
+  border-radius: 50%;
+  background: var(--selection);
+}
+.mask-handle.rotate { cursor: grab; }
+.mask-handle.feather { cursor: ns-resize; }
+.mask-handle.w { cursor: ew-resize; }
+.mask-handle.h { cursor: ns-resize; }
+.mask-handle.wh { cursor: nwse-resize; }
+.stage-editor.picking {
+  cursor: crosshair;
+}
+
+/* The preview's note when the graphics cannot draw masks, borders and keys. */
+.effects-note {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  max-width: 90%;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: rgb(0 0 0 / 0.7);
+  color: #fff;
+  font-size: var(--text-xs, 12px);
+  z-index: 5;
+  pointer-events: none;
+}
+.effects-note[hidden] {
+  display: none;
+}

@@ -1,0 +1,44 @@
+# Dependabot opens pull requests for newer versions once a week, grouped so that a week brings a
+# few pull requests and not dozens. Security fixes come on their own, as soon as they are known
+# (Settings > Advanced Security > Dependabot security updates).
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      # Electron alone: its patch releases carry Chromium's security fixes and deserve their own look.
+      electron:
+        patterns:
+          - electron
+      # Remotion's packages must stay on one version.
+      remotion:
+        patterns:
+          - remotion
+          - '@remotion/*'
+      # What ships in the app, small steps only.
+      app:
+        dependency-type: production
+        update-types:
+          - minor
+          - patch
+      # Build and test tools, small steps only.
+      tools:
+        dependency-type: development
+        update-types:
+          - minor
+          - patch
+    # A new major version comes as its own pull request (no group takes it).
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      actions:
+        patterns:
+          - '*'

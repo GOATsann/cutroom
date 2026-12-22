@@ -1,0 +1,11 @@
+# Cutroom (deb, installed in /opt/Cutroom): allowed to make user namespaces, which Chromium's
+# sandbox needs on Ubuntu 23.10 and later. Unconfined otherwise, like every desktop app. The deb's
+# after-install step puts this in /etc/apparmor.d/cutroom and loads it.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile cutroom /opt/Cutroom/cutroom flags=(unconfined) {
+  userns,
+
+  include if exists <local/cutroom>
+}

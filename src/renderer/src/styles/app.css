@@ -1,0 +1,7275 @@
+/*
+ * Cutroom app styles, built on tokens.css (docs/DESIGN.md).
+ * Components use tokens only; the few app-level values below are tokens too.
+ */
+
+:root {
+  /* ---- Fonts: user choice overrides --font-ui; this is what is left under it ---- */
+  --font-ui-fallback: "Inter", "Inter Variable", system-ui, -apple-system, "Segoe UI Variable", "Segoe UI", Roboto, sans-serif;
+  /* Captions follow the UI font until caption fonts ship (the hook for them). */
+  --font-captions: var(--font-ui);
+
+  /* ---- Footage-side colours: the frame and captions are picture, not chrome,
+     so they do not change with the theme ---- */
+  --frame-bg: #000;
+  --frame-shadow: 0 0 0 1px var(--frame-edge), 0 20px 50px -10px rgba(0, 0, 0, 0.7);
+  --caption-ink: #fff;
+  --caption-shadow: 0 4px 18px rgba(0, 0, 0, 0.8), 0 0 2px rgba(0, 0, 0, 0.9);
+  --clip-scrim: rgba(0, 0, 0, 0.5);
+  --clip-label-ink: #f4f4f6;
+  --clip-dur-ink: rgba(255, 255, 255, 0.78);
+  --handle-grip: rgba(0, 0, 0, 0.45);
+  --backdrop: rgba(0, 0, 0, 0.45);
+
+  /*
+   * ---- Z-order (one list for the whole app) ----
+   * Preview stage (own stacking context):  video 0 < overlay/captions 1
+   * Timeline grid:   clip 1 < agent hatch 3 < selected clip 4 < trim handle 5
+   *                  < comment pin 12 < snap line 19 < sticky track headers 25
+   *                  < ruler row 30 < playhead 32 (its head sits on the ruler) < ruler corner 35
+   * (The playhead hides itself when it scrolls under the track headers.)
+   * Window:          popovers and menus 50 < toasts 60 < dialogs 70
+   */
+  --z-preview-video: 0;
+  --z-preview-overlay: 1;
+  --z-clip: 1;
+  --z-clip-band: 3;
+  --z-clip-selected: 4;
+  --z-handle: 5;
+  --z-pin: 12;
+  --z-snap: 33; /* above the playhead, so a snap to it shows */
+  --z-playhead: 32;
+  --z-full: 48;
+  --z-track-head: 25;
+  --z-ruler: 30;
+  --z-corner: 35;
+  --z-popover: 50;
+  --z-toast: 60;
+  --z-dialog: 70;
+}
+
+/* ================= Base ================= */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+}
+body {
+  background: var(--desk);
+  color: var(--fg);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  line-height: 16px;
+  letter-spacing: var(--tracking-tight);
+  font-feature-settings: 'cv11', 'ss03';
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+  user-select: none;
+}
+::selection {
+  background: var(--accent-soft);
+  color: var(--fg);
+}
+.mono {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums slashed-zero;
+}
+.fg2 {
+  color: var(--fg-2);
+}
+.fg3 {
+  color: var(--fg-3);
+}
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+.ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+:focus {
+  outline: none;
+}
+:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: var(--radius-full);
+  border: 3px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--border-strong);
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* ================= Controls ================= */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  height: var(--control-h);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--fg-2);
+  font: inherit;
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  cursor: default;
+  flex: none;
+  transition:
+    background var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+.btn:hover:not(:disabled) {
+  background: var(--row-hover);
+  color: var(--fg);
+}
+.btn:active:not(:disabled) {
+  background: var(--row-active);
+}
+.btn.icon {
+  width: var(--control-h);
+  padding: 0;
+}
+.btn.sm {
+  height: var(--control-h-sm);
+  padding: 0 var(--space-2);
+  font-size: var(--text-xs);
+}
+.btn.sm.icon {
+  width: var(--control-h-sm);
+  padding: 0;
+}
+.btn.secondary {
+  background: var(--surface-3);
+  color: var(--fg);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.btn.secondary:hover:not(:disabled) {
+  background: var(--surface-4);
+}
+.btn.primary {
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-weight: var(--weight-semibold);
+  padding: 0 var(--space-4);
+}
+.btn.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  color: var(--accent-fg);
+}
+.btn.primary:active:not(:disabled) {
+  background: var(--accent-press);
+}
+.btn.danger {
+  color: var(--danger);
+}
+.btn.danger:hover:not(:disabled) {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+/* Filled danger only inside a confirm step. */
+.btn.danger.filled {
+  background: var(--danger);
+  color: var(--accent-fg);
+  font-weight: var(--weight-semibold);
+}
+.btn.danger.filled:hover:not(:disabled) {
+  background: var(--danger);
+  color: var(--accent-fg);
+  filter: brightness(1.08);
+}
+.btn.on {
+  background: var(--surface-4);
+  color: var(--fg);
+}
+.btn:disabled {
+  color: var(--fg-disabled);
+  background: transparent;
+  box-shadow: none;
+}
+.btn.primary:disabled {
+  background: var(--surface-3);
+}
+/* A locked choice still shows which one is on (the export's choices while it runs). */
+.btn.on:disabled {
+  background: var(--surface-4);
+  color: var(--fg-2);
+}
+.btn:focus-visible {
+  box-shadow: var(--focus-ring);
+  color: var(--fg);
+}
+.kbd {
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  color: var(--fg-3);
+  padding: 0 4px;
+  border-radius: var(--radius-xs);
+  box-shadow: inset 0 0 0 1px var(--border);
+  line-height: 15px;
+  font-style: normal;
+}
+.seg {
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  background: var(--surface-2);
+  border-radius: var(--radius-md);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.seg .btn {
+  height: 22px;
+  padding: 0 var(--space-3);
+  font-size: var(--text-xs);
+  border-radius: var(--radius-sm);
+}
+.vsep {
+  width: 1px;
+  height: 16px;
+  background: var(--border);
+  margin: 0 var(--space-1);
+  flex: none;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--radius-full);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  background: var(--surface-2);
+  color: var(--fg-2);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  white-space: nowrap;
+}
+.agent-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 16px;
+  padding: 0 5px 0 4px;
+  border-radius: var(--radius-sm);
+  background: var(--agent);
+  color: var(--agent-fg);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  flex: none;
+}
+.who {
+  font-weight: var(--weight-semibold);
+  color: var(--fg);
+}
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+}
+.av {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-semibold);
+  flex: none;
+}
+.av.you {
+  background: var(--surface-4);
+  color: var(--fg-2);
+  border-radius: 50%;
+}
+.av.agent {
+  background: var(--agent);
+  color: var(--agent-fg);
+}
+.av.note {
+  background: var(--comment-soft);
+  color: var(--comment-ink);
+  border-radius: 50%;
+}
+.input {
+  height: var(--control-h);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--fg);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  font: inherit;
+  user-select: text;
+  min-width: 0;
+}
+textarea.input {
+  height: auto;
+  padding: 6px var(--space-3);
+  font-size: var(--text-md);
+  line-height: 19px;
+  resize: vertical;
+}
+.input::placeholder {
+  color: var(--fg-3);
+}
+.input:focus {
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.input:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--border-strong), var(--focus-ring);
+}
+.input:disabled {
+  color: var(--fg-disabled);
+}
+
+/* ================= Menus, popovers, dialogs ================= */
+.menu {
+  position: fixed;
+  z-index: var(--z-popover);
+  min-width: 200px;
+  max-width: min(380px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  padding: 4px;
+  background: var(--surface-3);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-3);
+  display: flex;
+  flex-direction: column;
+  animation: rise var(--dur-base) var(--ease-out);
+}
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  height: var(--row-h);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: default;
+}
+.menu-item svg {
+  color: var(--fg-2);
+}
+.menu-item:hover:not(:disabled),
+.menu-item:focus-visible {
+  background: var(--row-hover);
+  box-shadow: none;
+}
+.menu-item:focus-visible {
+  background: var(--row-active);
+}
+.menu-item.danger,
+.menu-item.danger svg {
+  color: var(--danger);
+}
+.menu-item:disabled,
+.menu-item:disabled svg {
+  color: var(--fg-disabled);
+}
+.menu-icon-gap {
+  width: 16px;
+}
+/* Every row is one line: a long label ends in an ellipsis instead of spilling into the next row. */
+.menu-item {
+  flex: none;
+  min-width: 0;
+}
+.menu-item svg {
+  flex: none;
+}
+.menu-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.menu-detail {
+  flex: none;
+  color: var(--fg-3);
+  font-size: var(--text-2xs);
+}
+.menu-item:disabled .menu-detail {
+  color: var(--fg-disabled);
+}
+.menu-sep {
+  flex: none;
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--hairline);
+}
+.menu-section {
+  flex: none;
+  padding: 4px var(--space-3) 2px;
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-semibold);
+  color: var(--fg-3);
+}
+
+/* Our select: a field-like button and a menu-styled list (never the native control). */
+.select {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--control-h);
+  min-width: 0;
+  padding: 0 8px 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: default;
+}
+.select:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.select[aria-expanded='true'] {
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.select:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--border-strong), var(--focus-ring);
+}
+.select:disabled {
+  color: var(--fg-disabled);
+}
+.select .select-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.select svg {
+  flex: none;
+  color: var(--fg-3);
+}
+.select.speed-select {
+  height: var(--control-h-sm);
+  padding: 0 6px 0 8px;
+}
+.select-list {
+  z-index: calc(var(--z-dialog) + 1); /* lists open from inside dialogs too */
+}
+.select-option {
+  gap: var(--space-2);
+}
+.select-option.has-hint {
+  height: auto;
+  min-height: var(--row-h);
+  padding-top: 5px;
+  padding-bottom: 5px;
+  align-items: flex-start;
+}
+.select-option.has-hint > svg,
+.select-option.has-hint > .select-check-gap {
+  margin-top: 1px;
+}
+.select-option[aria-selected='true'] svg {
+  color: var(--accent);
+}
+.select-check-gap {
+  width: 14px;
+  flex: none;
+}
+.select-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.select-hint {
+  color: var(--fg-3);
+  font-size: var(--text-xs);
+  line-height: 15px;
+  white-space: normal;
+}
+.select-option:focus {
+  background: var(--row-active);
+  box-shadow: none;
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+.popover {
+  position: fixed;
+  z-index: var(--z-popover);
+  width: 272px;
+  background: var(--surface-3);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-3);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  animation: rise var(--dur-base) var(--ease-out);
+}
+.popover::after {
+  content: '';
+  position: absolute;
+  bottom: -5px;
+  left: var(--caret-left, 16px);
+  width: 10px;
+  height: 10px;
+  background: var(--surface-3);
+  transform: rotate(45deg);
+  box-shadow: 1px 1px 0 var(--border-strong);
+}
+.popover.below::after {
+  bottom: auto;
+  top: -5px;
+  box-shadow: -1px -1px 0 var(--border-strong);
+}
+.pc-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.pc-text {
+  font-size: var(--text-md);
+  line-height: 19px;
+  color: var(--fg);
+  white-space: pre-wrap;
+  user-select: text;
+  /* Up to four lines, then it scrolls (like the text boxes that write notes). */
+  max-height: calc(19px * 4);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+.pc-foot {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-dialog);
+  background: var(--backdrop);
+  display: grid;
+  place-items: center;
+  animation: fade var(--dur-base) var(--ease-out);
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+/*
+ * A dialog never grows past the window: the head and the footer stay pinned and only the body
+ * scrolls (the export redesign: with many timelines the footer's buttons were cut off).
+ */
+.dialog {
+  max-width: calc(100vw - 48px);
+  max-height: calc(100vh - 48px);
+  overflow: hidden;
+  background: var(--surface-2);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-3);
+  display: flex;
+  flex-direction: column;
+  animation: rise var(--dur-base) var(--ease-out);
+}
+.dialog:focus-visible {
+  box-shadow: var(--shadow-3);
+}
+.dialog-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-5) var(--space-2);
+}
+.dialog-title {
+  margin: 0;
+  font-size: var(--text-lg);
+  line-height: 20px;
+  font-weight: var(--weight-semibold);
+}
+.dialog-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-2) var(--space-5) var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+.dialog-text {
+  margin: 0;
+  font-size: var(--text-md);
+  line-height: 19px;
+  color: var(--fg-2);
+  user-select: text;
+}
+.dialog-actions {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-5) var(--space-5);
+}
+.tone-danger {
+  color: var(--danger);
+}
+.tone-warning {
+  color: var(--warning);
+}
+
+/* Settings fields */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.field-label {
+  font-weight: var(--weight-semibold);
+}
+.field-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.field-hint {
+  color: var(--fg-3);
+  font-size: var(--text-xs);
+  line-height: 14px;
+}
+.field-error {
+  color: var(--danger);
+  font-size: var(--text-xs);
+}
+.choice-list {
+  display: flex;
+  flex-direction: column;
+  padding: 2px;
+  background: var(--surface-1);
+  border-radius: var(--radius-md);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  height: var(--row-h);
+  padding: 0 var(--space-3) 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+}
+.choice:hover {
+  background: var(--row-hover);
+}
+.choice[aria-checked='true'] {
+  background: var(--row-active);
+}
+.choice-check {
+  width: 16px;
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+}
+.choice .fg3 {
+  font-size: var(--text-xs);
+  max-width: 45%;
+}
+
+/* Settings window: a left list of sections and a scrolling page of grouped rows. */
+.dialog.settings-win {
+  width: min(860px, calc(100vw - 48px));
+  height: min(620px, calc(100vh - 48px));
+  display: grid;
+  grid-template-columns: 212px minmax(0, 1fr);
+  overflow: hidden;
+}
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-height: 0;
+  padding: var(--space-5) var(--space-3) var(--space-4);
+  background: var(--surface-1);
+  box-shadow: inset -1px 0 0 var(--hairline);
+}
+.settings-title {
+  margin: 0;
+  padding: var(--space-1) var(--space-3) 0;
+  font-size: var(--text-lg);
+  line-height: 20px;
+  font-weight: var(--weight-semibold);
+}
+.settings-search {
+  position: relative;
+  display: flex;
+  color: var(--fg-3);
+}
+.settings-search svg {
+  position: absolute;
+  left: var(--space-3);
+  top: 7px;
+  pointer-events: none;
+}
+.settings-search .input {
+  width: 100%;
+  padding-left: 28px;
+}
+.settings-search .input::-webkit-search-cancel-button {
+  filter: grayscale(1);
+}
+.settings-tabs,
+.settings-results {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0 calc(-1 * var(--space-1));
+  padding: 0 var(--space-1);
+}
+.settings-tab,
+.settings-result {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  height: 30px;
+  flex: none;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--fg-2);
+  font: inherit;
+  text-align: left;
+  transition:
+    background var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+.settings-tab svg {
+  flex: none;
+  color: var(--fg-3);
+}
+.settings-tab:hover,
+.settings-result:hover {
+  background: var(--row-hover);
+  color: var(--fg);
+}
+.settings-tab[aria-selected='true'] {
+  background: var(--surface-3);
+  color: var(--fg);
+  font-weight: var(--weight-medium);
+}
+.settings-tab[aria-selected='true'] svg {
+  color: var(--fg);
+}
+.settings-tab:focus-visible,
+.settings-result:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.settings-result {
+  justify-content: space-between;
+}
+.settings-result-where {
+  flex: none;
+  max-width: 50%;
+  color: var(--fg-3);
+  font-size: var(--text-xs);
+}
+.settings-empty {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  color: var(--fg-3);
+  font-size: var(--text-xs);
+  line-height: 16px;
+}
+.settings-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.settings-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+  padding: var(--space-6) var(--space-4) var(--space-4) var(--space-8);
+  transition: box-shadow var(--dur-fast) var(--ease-out);
+}
+/* The hairline under the title shows only once the page scrolls under it. */
+.settings-head.scrolled {
+  box-shadow: 0 1px 0 var(--hairline);
+}
+.settings-section-title {
+  margin: 0;
+  font-size: var(--text-lg);
+  line-height: 20px;
+  font-weight: var(--weight-semibold);
+}
+.settings-section-line {
+  margin: var(--space-1) 0 0;
+  color: var(--fg-3);
+  line-height: 16px;
+}
+.settings-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 var(--space-8) var(--space-7);
+  overscroll-behavior: contain;
+}
+.set-group {
+  padding: var(--space-5) 0;
+}
+.set-group:first-child {
+  padding-top: var(--space-1);
+}
+.set-group + .set-group {
+  box-shadow: inset 0 1px 0 var(--hairline);
+}
+.set-group-title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-sm);
+  line-height: 16px;
+  font-weight: var(--weight-semibold);
+  color: var(--fg);
+}
+.set-count {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-regular);
+  color: var(--fg-3);
+  font-variant-numeric: tabular-nums slashed-zero;
+}
+.set-row {
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr);
+  column-gap: var(--space-7);
+  margin: 0 calc(-1 * var(--space-3));
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  scroll-margin: var(--space-7);
+}
+.set-label {
+  color: var(--fg-2);
+  line-height: 16px;
+  padding-top: 6px;
+}
+.set-control,
+.set-control-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.set-control-inner {
+  width: 100%;
+}
+.set-help {
+  max-width: 64ch;
+  color: var(--fg-3);
+  font-size: var(--text-xs);
+  line-height: 16px;
+}
+/* Text that is the row's value (a status, an address), not a control: it sits on the label's line. */
+.set-text {
+  margin: 0;
+  max-width: 64ch;
+  padding-top: 6px;
+  color: var(--fg-2);
+  line-height: 16px;
+  user-select: text;
+}
+/* Help text's light emphasis (renderer/src/marks.tsx): the key words a shade brighter, addresses and keys in mono. */
+.set-help strong,
+.set-text strong {
+  color: var(--fg);
+  font-weight: 600;
+}
+.set-help code,
+.set-text code {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  padding: 0 4px;
+  border-radius: var(--radius-xs);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.set-text + .set-help,
+.set-text + .btn,
+.set-text + .field-error {
+  margin-top: var(--space-1);
+}
+.set-text.set-empty {
+  padding-top: 0;
+  color: var(--fg-3);
+}
+.set-wide {
+  align-self: stretch;
+}
+.set-inline {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.set-select {
+  min-width: 240px;
+}
+.set-path {
+  height: var(--control-h);
+  line-height: var(--control-h);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  color: var(--fg-2);
+  font-size: var(--text-xs);
+  user-select: text;
+}
+.set-list {
+  display: flex;
+  flex-direction: column;
+  padding: 2px var(--space-1) 2px var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.set-list .preset-row + .preset-row {
+  box-shadow: 0 -1px 0 var(--hairline);
+}
+/* Dangerous actions sit last in their section, under a red heading, and ask before they act. */
+.set-group.danger .set-group-title {
+  color: var(--danger);
+}
+.set-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--danger-soft);
+}
+.set-confirm .set-text {
+  padding-top: 0;
+  color: var(--fg);
+}
+/* A row reached by search or a link flashes once. */
+.set-row.flash {
+  animation: set-flash 1.4s var(--ease-out);
+}
+@keyframes set-flash {
+  0%,
+  30% {
+    background: var(--accent-soft);
+  }
+  100% {
+    background: transparent;
+  }
+}
+
+/* ================= Window layout ================= */
+.app {
+  height: 100vh;
+  display: grid;
+  grid-template-rows: var(--titlebar-h) 1fr;
+}
+.work {
+  display: grid;
+  /* Upper row, the splitter, the clip bar (always there), a gap, the timeline. */
+  grid-template-rows: minmax(200px, 1fr) var(--pane-gap) 60px var(--pane-gap) var(--timeline-h, 286px);
+  padding: 0 var(--pane-gap) var(--pane-gap);
+  min-height: 0;
+  min-width: 0;
+}
+.upper {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--media-w, 248px) minmax(0, 1fr);
+  gap: var(--pane-gap);
+  min-height: 0;
+}
+.upper.with-panel {
+  grid-template-columns: var(--media-w, 248px) minmax(0, 1fr) var(--panel-w, 284px);
+}
+.pane {
+  background: var(--surface-1);
+  border-radius: var(--radius-lg);
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
+}
+.pane-head {
+  height: var(--pane-head-h);
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-2) 0 var(--space-4);
+}
+.pane-title {
+  font-weight: var(--weight-semibold);
+  color: var(--fg);
+}
+.pane-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+}
+/* The gap between preview row and timeline is the splitter: 8px hit area, grip on hover. */
+.splitter {
+  position: relative;
+  cursor: row-resize;
+}
+.splitter::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -2px;
+  bottom: -2px;
+}
+.splitter::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 1px;
+  width: 28px;
+  height: 2px;
+  margin-left: -14px;
+  border-radius: 2px;
+  background: var(--border-strong);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+.splitter:hover::after {
+  opacity: 1;
+}
+.splitter:active::after {
+  opacity: 1;
+  background: var(--fg-2);
+}
+/* Every divider that resizes a pane (PaneDivider.tsx): a bar on hover, while dragged and
+   when focused from the keyboard, like the Media / tool sheet divider (.pane-split). */
+.pane-divider {
+  touch-action: none;
+  outline: none;
+}
+.pane-divider:hover::after,
+.pane-divider.dragging::after,
+.pane-divider:focus-visible::after {
+  opacity: 1;
+}
+.pane-divider.dragging::after {
+  background: var(--fg-2);
+}
+.pane-divider.rows:focus-visible::after {
+  width: 40px;
+  margin-left: -20px;
+  background: var(--focus);
+}
+/* The dividers between columns sit in the gap between two panes (no width of their own in the
+   grid) and take the pointer over 8px. Media's is on its right edge, the panel's and the chat's on
+   their left edge. */
+.pane-divider.cols {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: var(--pane-gap);
+  cursor: col-resize;
+  z-index: 25;
+}
+.pane-divider.cols::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -2px;
+  right: -2px;
+}
+.pane-divider.cols::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 1px;
+  width: 2px;
+  height: 28px;
+  margin-top: -14px;
+  border-radius: 2px;
+  background: var(--border-strong);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+.pane-divider.cols:focus-visible::after {
+  height: 40px;
+  margin-top: -20px;
+  background: var(--focus);
+}
+.media-split {
+  left: var(--media-w);
+}
+.panel-split {
+  right: var(--panel-w);
+}
+.pane-divider.chat-split {
+  right: calc(36px + var(--chat-w));
+  bottom: var(--pane-gap);
+}
+
+/* ================= Titlebar ================= */
+/* The titlebar's content lines up with the panes' content below it (the Media title), on every
+   system. Only while the macOS window buttons show does it start after them; in full screen they
+   are hidden, so it lines up again. */
+.titlebar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-3) 0 calc(var(--pane-gap) + var(--space-4));
+  -webkit-app-region: drag;
+}
+.titlebar.mac.window-buttons {
+  padding-left: 84px; /* room for the inset traffic lights */
+}
+.titlebar .btn,
+.no-drag {
+  -webkit-app-region: no-drag;
+}
+.brand {
+  width: 20px;
+  height: 20px;
+  color: var(--accent);
+  flex: none;
+}
+/* The master mark's own colours are the dark theme's; these keep it in the current theme's. */
+.brand .mark-plate {
+  fill: currentColor;
+}
+.brand .mark-cut {
+  stroke: var(--desk);
+}
+/* The logo is the Cutroom menu; a small dot on it when a newer version is out. */
+.brand-button {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: inherit;
+  cursor: default;
+  -webkit-app-region: no-drag;
+}
+.brand-button:hover .brand {
+  filter: brightness(1.12);
+}
+.brand-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.brand-dot {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--desk);
+}
+/* The one-time line under the logo: one quiet row, never a dialog. */
+.update-notice {
+  position: fixed;
+  z-index: var(--z-popover);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: calc(100vw - 16px);
+  padding: 4px 4px 4px var(--space-3);
+  background: var(--surface-3);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-3);
+  color: var(--fg);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  animation: rise var(--dur-base) var(--ease-out);
+}
+.update-notice-sep {
+  color: var(--fg-3);
+}
+.update-notice .link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+.update-notice .link-button.quiet {
+  color: var(--fg-2);
+}
+.update-notice .link-button:hover {
+  text-decoration: underline;
+}
+.update-notice .link-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+.about {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.about .brand {
+  width: 36px;
+  height: 36px;
+}
+.about-name {
+  font-weight: 600;
+}
+.about-line {
+  margin: var(--space-3) 0 0;
+}
+/* The project name (click to rename) and the chevron that opens the project menu. */
+.project {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  min-width: 0;
+  height: var(--control-h);
+  border-radius: var(--radius-md);
+}
+.project-name,
+.project-chevron {
+  height: var(--control-h);
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  cursor: default;
+}
+.project-name {
+  max-width: 320px;
+  overflow: hidden;
+  padding: 0 6px;
+  border-radius: var(--radius-md) 0 0 var(--radius-md);
+  font-size: var(--text-md);
+  font-weight: var(--weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: text;
+}
+.project-chevron {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  padding: 0;
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  color: var(--fg-3);
+}
+.project-name:hover,
+.project-chevron:hover,
+.project-chevron[aria-expanded='true'] {
+  background: var(--row-hover);
+  color: var(--fg);
+}
+.project-name:focus-visible,
+.project-chevron:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.project-name-input {
+  height: 24px;
+  margin: 0 2px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--text-md);
+  font-weight: var(--weight-medium);
+  outline: none;
+}
+.project-name-input:focus {
+  box-shadow: inset 0 0 0 1px var(--focus);
+}
+/* Measures the typed name, so the field grows with it. */
+.project-name-measure {
+  position: absolute;
+  visibility: hidden;
+  white-space: pre;
+  font-size: var(--text-md);
+  font-weight: var(--weight-medium);
+  pointer-events: none;
+}
+/* Autosave's state: quiet "Saving…" only while a write is slow; a problem in --danger with its icon and fix. */
+.save-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--fg-3);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+.save-state.error {
+  color: var(--danger);
+}
+.save-state-text {
+  min-width: 0;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.save-state .save-fix {
+  color: var(--fg);
+}
+.save-state-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  margin-right: var(--space-2);
+}
+/* The whole status, measured to decide whether it fits (never seen). */
+.save-measure {
+  position: absolute;
+  top: 0;
+  right: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.save-measure .save-state-text {
+  max-width: none;
+}
+.btn.save-state.save-compact,
+.btn.save-state.save-compact:hover {
+  color: var(--danger);
+}
+/* The full message and its fix, under the compact status. */
+.save-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  width: max-content;
+  max-width: 320px;
+  padding: var(--space-4);
+  border-radius: var(--radius-lg, 10px);
+  background: var(--surface-3);
+  box-shadow: var(--shadow-3);
+  color: var(--fg);
+  font-size: var(--text-sm);
+  white-space: normal;
+}
+.tb-center {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 2px;
+}
+
+/* ================= Media bin ================= */
+.list {
+  padding: 0 var(--space-2);
+  display: flex;
+  flex-direction: column;
+}
+.bin .list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.media-row {
+  height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 var(--space-1) 0 var(--space-2);
+  border-radius: var(--radius-md);
+  flex: none;
+}
+.media-row:hover {
+  background: var(--row-hover);
+}
+/* "Show in media bin": the row flashes with the focus ring for a moment. */
+.media-row.flash {
+  background: var(--row-active);
+  box-shadow: var(--focus-ring);
+  transition: box-shadow var(--dur-slow) var(--ease-out);
+}
+.media-row .meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+  flex: 1;
+}
+.media-row .name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--fg);
+}
+.media-row .sub {
+  color: var(--fg-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.thumb {
+  width: 20px;
+  height: 34px;
+  border-radius: var(--radius-xs);
+  flex: none;
+  display: grid;
+  place-items: center;
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.thumb.vid {
+  background: var(--video-fill);
+  color: var(--video);
+}
+.thumb.aud {
+  background: var(--audio-fill);
+  color: var(--audio);
+}
+.used {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--fg-3);
+  flex: none;
+  opacity: 0.7;
+}
+.sdr-ring {
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+.sdr-ring .track {
+  stroke: var(--hairline-strong, var(--hairline));
+}
+.sdr-ring .arc {
+  stroke: var(--accent);
+  transition: stroke-dasharray var(--dur-slow) linear;
+}
+/* One quiet line under the media list for all the preview copies being made. */
+.bin-status {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-top: 1px solid var(--hairline);
+  color: var(--fg-3);
+  font-size: var(--text-xs);
+}
+.bin-status .line {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.row-action {
+  opacity: 0;
+}
+.media-row:hover .row-action,
+.row-action:focus-visible {
+  opacity: 1;
+}
+.problem {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--warning);
+  font-family: var(--font-ui);
+  font-weight: var(--weight-medium);
+}
+.k-video {
+  color: var(--video);
+}
+.k-audio {
+  color: var(--audio);
+}
+.k-cap,
+.k-captions {
+  color: var(--captions);
+}
+
+/* Empty states teach the next action. */
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--space-2);
+  padding: var(--space-7) var(--space-4);
+}
+.empty-title {
+  font-size: var(--text-md);
+  font-weight: var(--weight-medium);
+  color: var(--fg);
+}
+.empty-line {
+  color: var(--fg-3);
+  line-height: 16px;
+}
+.empty .btn {
+  margin-top: var(--space-2);
+}
+
+/* ================= Preview ================= */
+.preview {
+  background: var(--stage);
+}
+/* J/K/L speed while it is not 1x. */
+.rate-badge {
+  margin-left: var(--space-2);
+  padding: 0 6px;
+  height: 18px;
+  line-height: 18px;
+  border-radius: var(--radius-xs);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-semibold);
+}
+/* Editing on screen: the selected item's box, corner handles for scale, snap guides. */
+.stage-editor {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+}
+.stage-sel {
+  position: absolute;
+  outline: 1.5px solid var(--selection);
+  box-shadow: 0 0 0 2.5px var(--selection-edge);
+  pointer-events: none;
+  cursor: move;
+}
+.stage-handle {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  transform: translate(-50%, -50%);
+  background: var(--surface-1);
+  border: 1.5px solid var(--selection);
+  border-radius: 2px;
+  pointer-events: auto;
+}
+.stage-handle.nw { left: 0; top: 0; cursor: nwse-resize; }
+.stage-handle.ne { left: 100%; top: 0; cursor: nesw-resize; }
+.stage-handle.sw { left: 0; top: 100%; cursor: nesw-resize; }
+.stage-handle.se { left: 100%; top: 100%; cursor: nwse-resize; }
+/* The Crop tool: a box on the clip's whole picture, with corner and edge handles; outside it is dimmed. */
+.stage-editor.cropping {
+  cursor: crosshair;
+}
+.crop-frame {
+  position: absolute;
+  cursor: crosshair;
+  touch-action: none;
+}
+/* It takes the focus on a drag (so Enter applies the box); the box itself shows where it is. */
+.crop-frame:focus {
+  outline: none;
+}
+.crop-dim {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.crop-hole {
+  position: absolute;
+  box-shadow: 0 0 0 9999px rgb(0 0 0 / 0.58);
+}
+.crop-box {
+  position: absolute;
+  outline: 1.5px solid var(--selection);
+  box-shadow: 0 0 0 2.5px var(--selection-edge);
+  cursor: move;
+}
+.crop-third {
+  position: absolute;
+  background: rgb(255 255 255 / 0.3);
+  pointer-events: none;
+}
+.crop-third.v1, .crop-third.v2 { top: 0; bottom: 0; width: 1px; }
+.crop-third.h1, .crop-third.h2 { left: 0; right: 0; height: 1px; }
+.crop-third.v1 { left: 33.333%; }
+.crop-third.v2 { left: 66.667%; }
+.crop-third.h1 { top: 33.333%; }
+.crop-third.h2 { top: 66.667%; }
+.crop-handle {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  transform: translate(-50%, -50%);
+  background: var(--selection);
+  box-shadow: 0 0 0 1px var(--selection-edge);
+  border-radius: 2px;
+}
+.crop-handle.n, .crop-handle.s { width: 20px; height: 6px; left: 50%; }
+.crop-handle.e, .crop-handle.w { width: 6px; height: 20px; top: 50%; }
+.crop-handle.nw { left: 0; top: 0; cursor: nwse-resize; }
+.crop-handle.ne { left: 100%; top: 0; cursor: nesw-resize; }
+.crop-handle.sw { left: 0; top: 100%; cursor: nesw-resize; }
+.crop-handle.se { left: 100%; top: 100%; cursor: nwse-resize; }
+.crop-handle.n { top: 0; cursor: ns-resize; }
+.crop-handle.s { top: 100%; cursor: ns-resize; }
+.crop-handle.w { left: 0; cursor: ew-resize; }
+.crop-handle.e { left: 100%; cursor: ew-resize; }
+/* A bigger hit area than the drawn handle. */
+.crop-handle::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+.stage-guide {
+  position: absolute;
+  background: var(--accent);
+  pointer-events: none;
+}
+.stage-guide.v { width: 1px; }
+.stage-guide.h { height: 1px; }
+/*
+ * Safe zones: where the platform's app covers the video, as soft shaded boxes over the
+ * frame. They sit on the picture, so their colors do not follow the theme (a dark veil, white words).
+ * Under the on-screen editing layer, and clicks go through.
+ */
+.safe-zones {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  overflow: hidden;
+}
+.safe-zone {
+  position: absolute;
+  background: rgba(10, 10, 12, 0.38);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 4px;
+}
+.safe-zone.buttons {
+  background: rgba(10, 10, 12, 0.48);
+  align-items: center;
+}
+.safe-zone.bottom {
+  align-items: flex-end;
+}
+.safe-zone-label {
+  max-width: 100%;
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: var(--text-2xs);
+  line-height: 1.4;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.safe-zone.buttons .safe-zone-label {
+  writing-mode: vertical-rl;
+  max-width: none;
+  white-space: nowrap;
+  padding: 6px 1px;
+}
+/* "Preparing reverse": a small note at the top of the preview. */
+.stage-note {
+  position: absolute;
+  left: 50%;
+  top: var(--space-3);
+  transform: translateX(-50%);
+  z-index: 3;
+  padding: 4px 10px;
+  border-radius: var(--radius-md);
+  background: var(--surface-3);
+  color: var(--fg-2);
+  font-size: var(--text-xs);
+  box-shadow: var(--shadow-2);
+  pointer-events: none;
+}
+/* A note with one action ("Try again"): the button takes clicks, the note around it still does not. */
+.stage-note.with-action {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.stage-note .note-action,
+.bin-status .note-action {
+  pointer-events: auto;
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--surface-4);
+  color: var(--fg);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.stage-note .note-action:hover,
+.bin-status .note-action:hover {
+  background: var(--row-hover);
+}
+.stage-note .note-action:focus-visible,
+.bin-status .note-action:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--surface-3), 0 0 0 4px var(--focus);
+}
+/*
+ * The focus ring sits above the frame's veil (an outline on .stage would be under it), and shows
+ * only for keyboard focus: a press on a picture focuses the preview from script, which Chromium
+ * may count as visible focus, so that focus is marked (data-pointer-focus) and draws no ring.
+ */
+.stage:focus-visible {
+  outline: none;
+}
+.stage:focus-visible:not([data-pointer-focus])::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  border: 2px solid var(--focus);
+  pointer-events: none;
+}
+.stage {
+  flex: 1;
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--pasteboard);
+}
+/*
+ * The project's frame: a 1 px edge, and outside it a veil of the pasteboard grey at
+ * 70%. At rest nothing shows outside the frame, so the veil only keeps the grey even; while a
+ * picture is dragged, scaled or cropped the frame stops cutting it off (.show-outside) and its
+ * parts outside show through the veil at about 30%. The export is unchanged.
+ */
+.stage-frame {
+  position: absolute;
+  pointer-events: none;
+  box-shadow: 0 0 0 100vmax var(--pasteboard-veil);
+  outline: 1px solid var(--frame-edge);
+}
+.stage.show-outside .preview-stage {
+  overflow: visible;
+}
+/* The frame sits inset on the stage, like a monitor on a neutral surround. */
+.stage-inner {
+  position: absolute;
+  inset: var(--space-5) var(--space-6);
+}
+.preview-stage {
+  background: var(--frame-bg);
+  /* Square: the frame is the video's true outline. */
+  overflow: hidden;
+  box-shadow: var(--frame-shadow);
+}
+.preview-video-layer,
+.preview-overlay-layer {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+}
+.preview-video-layer {
+  z-index: var(--z-preview-video);
+}
+/* An HDR clip whose SDR copy is not ready: its filmstrip frame, dimmed, with a
+   small spinner and "Preparing preview 40%". The HDR picture itself is never drawn. */
+.preview-hdr-wait {
+  background: #0b0b0d;
+  overflow: hidden;
+}
+.preview-hdr-wait-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  filter: brightness(0.45) blur(6px);
+  transform: scale(1.04);
+}
+.preview-hdr-wait-note {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  /* The stage is scaled to fit the window: the note keeps its size on screen. */
+  transform: translate(-50%, -50%) scale(calc(1 / var(--preview-scale, 1)));
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: rgba(12, 12, 14, 0.72);
+  color: #f2f2f3;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+}
+.preview-hdr-wait-spinner {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.28);
+  border-top-color: #fff;
+  animation: spin 0.9s linear infinite;
+}
+.preview-hdr-wait[data-status='failed'] .preview-hdr-wait-spinner {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .preview-hdr-wait-spinner {
+    animation: none;
+  }
+}
+.preview-overlay-layer {
+  z-index: var(--z-preview-overlay);
+  /* Text now draws in the picture layer (track order is stacking order); this host stays for later overlays. */
+  pointer-events: none;
+}
+.preview-text {
+  /* Drawn by the shared text renderer (preview/textRender.ts): a canvas, placed by textPlacement. */
+  position: absolute;
+  transform-origin: center;
+}
+.preview-text > canvas {
+  display: block;
+}
+/* The text itself, for screen readers and hit-testing; the canvas shows it. */
+.preview-text-label {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  color: transparent;
+  font-size: 1px;
+  pointer-events: none;
+}
+.stage-empty {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  pointer-events: none;
+}
+/* The stage stays dark in both themes, so its text uses the dark-theme greys. */
+.stage-empty .empty-title {
+  color: var(--clip-label-ink);
+}
+.stage-empty .empty-line {
+  color: var(--clip-dur-ink);
+}
+.transport {
+  height: 44px;
+  flex: none;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  padding: 0 var(--space-2) 0 var(--space-4);
+  background: var(--surface-1);
+}
+.tp-left {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+.tc {
+  font-family: var(--font-mono);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-medium);
+  font-variant-numeric: tabular-nums slashed-zero;
+  letter-spacing: 0;
+}
+.tp-mid {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.play {
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--fg);
+  color: var(--surface-1);
+  display: grid;
+  place-items: center;
+  margin: 0 6px;
+  transition: transform var(--dur-instant) var(--ease-out);
+}
+.play svg {
+  margin-left: 1px;
+}
+.play[data-playing='true'] svg {
+  margin-left: 0;
+}
+.play:active:not(:disabled) {
+  transform: scale(0.95);
+}
+.play:disabled {
+  background: var(--surface-3);
+  color: var(--fg-disabled);
+}
+.tp-right {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 2px;
+}
+
+/* ================= Comments and History ================= */
+.tabs {
+  display: flex;
+  gap: 2px;
+  margin-left: calc(-1 * var(--space-2));
+}
+.tab {
+  height: 26px;
+  padding: 0 var(--space-3);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--fg-3);
+  font: inherit;
+  font-weight: var(--weight-medium);
+}
+.tab:hover {
+  color: var(--fg);
+}
+.tab.on {
+  color: var(--fg);
+  background: var(--surface-3);
+}
+.tab .n {
+  font-size: var(--text-2xs);
+  color: var(--fg-3);
+  font-family: var(--font-mono);
+}
+.subbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-3) var(--space-2);
+}
+.group-label {
+  padding: 10px var(--space-4) 4px;
+  font-size: var(--text-xs);
+  color: var(--fg-3);
+  font-weight: var(--weight-medium);
+}
+.comment-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 0 var(--space-3) var(--space-3);
+}
+.comment-form .target {
+  color: var(--fg-3);
+  font-size: var(--text-xs);
+  line-height: 14px;
+}
+.comment-form .target b {
+  color: var(--fg-2);
+  font-weight: var(--weight-medium);
+}
+.comment-form .row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.range-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--fg-3);
+  font-size: var(--text-xs);
+}
+.range-field .input {
+  width: 56px;
+  height: var(--control-h-sm);
+}
+.comment-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px var(--space-2);
+  border-radius: var(--radius-md);
+}
+.comment-card:hover {
+  background: var(--row-hover);
+}
+.comment-card.sel {
+  background: var(--comment-soft);
+}
+.cc-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.cc-clip {
+  font-size: var(--text-xs);
+  max-width: 40%;
+}
+.cc-text {
+  font-size: var(--text-md);
+  line-height: 19px;
+  color: var(--fg);
+  padding-left: 28px;
+  white-space: pre-wrap;
+  user-select: text;
+}
+.cc-actions {
+  display: flex;
+  gap: 2px;
+  padding-left: 22px;
+}
+.h-row {
+  display: grid;
+  grid-template-columns: 20px 1fr auto;
+  column-gap: 10px;
+  padding: 7px var(--space-2);
+  border-radius: var(--radius-md);
+}
+.h-row:hover {
+  background: var(--row-hover);
+}
+.h-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.h-text {
+  color: var(--fg);
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+.h-text.quote {
+  color: var(--fg-2);
+}
+.h-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  color: var(--fg-3);
+  font-size: var(--text-xs);
+}
+.h-meta .who {
+  font-weight: var(--weight-medium);
+  color: var(--fg-3);
+}
+.h-row .when {
+  color: var(--fg-3);
+  padding-top: 1px;
+}
+.h-row.undone .h-text {
+  color: var(--fg-3);
+  text-decoration: line-through;
+  text-decoration-color: var(--fg-3);
+}
+.reason {
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: var(--radius-xs);
+  background: var(--surface-3);
+  color: var(--fg-2);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-medium);
+}
+
+/* ================= Timeline ================= */
+.tl-bar {
+  height: 36px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 var(--space-2);
+}
+.slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 84px;
+  height: 16px;
+  margin: 0 4px;
+  background: transparent;
+}
+.slider::-webkit-slider-runnable-track {
+  height: 2px;
+  border-radius: 2px;
+  background: var(--border-strong);
+}
+.slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: var(--fg);
+  box-shadow: var(--shadow-1);
+}
+.slider:focus-visible {
+  box-shadow: none;
+}
+.slider:focus-visible::-webkit-slider-thumb {
+  box-shadow: var(--focus-ring);
+}
+.tl-scroll {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+
+}
+.tl-grid {
+  position: relative;
+  min-height: 100%;
+}
+.ruler-row,
+.track {
+  display: flex;
+}
+.ruler-row {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-ruler);
+  height: var(--ruler-h);
+  background: var(--surface-1);
+}
+.corner {
+  position: sticky;
+  left: 0;
+  z-index: var(--z-corner);
+  width: var(--track-head-w);
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding: 0 var(--space-3);
+  color: var(--fg-3);
+  font-size: var(--text-2xs);
+  background: var(--surface-1);
+}
+.ruler {
+  position: relative;
+  flex: none;
+  height: var(--ruler-h);
+  overflow: hidden; /* the last label never widens the scroll area */
+  box-shadow: inset 0 -1px 0 var(--hairline);
+}
+.tick {
+  position: absolute;
+  bottom: 0;
+  width: 1px;
+  height: 4px;
+  background: var(--border-strong);
+  pointer-events: none;
+}
+.tick.major {
+  height: 8px;
+  background: var(--fg-3);
+}
+.tick-label {
+  position: absolute;
+  top: 4px;
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  line-height: 12px;
+  color: var(--fg-3);
+  transform: translateX(9px); /* clear of the playhead head, even at 00:00 */
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.track {
+  position: relative;
+}
+.track + .track {
+  box-shadow: inset 0 1px 0 var(--hairline);
+}
+.thead {
+  position: sticky;
+  left: 0;
+  z-index: var(--z-track-head);
+  width: var(--track-head-w);
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 var(--space-1) 0 var(--space-3);
+  background: var(--surface-1);
+}
+.thead .tn {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.thead .tn b {
+  font-weight: var(--weight-medium);
+  color: var(--fg);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.thead .tid {
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  line-height: 12px;
+  color: var(--fg-3);
+}
+.thead .rename {
+  height: 22px;
+  padding: 0 6px;
+}
+.thead .tools {
+  color: var(--fg-3);
+  opacity: 0.6;
+}
+.thead:hover .tools,
+.thead .tools[aria-expanded='true'],
+.thead .tools:focus-visible {
+  opacity: 1;
+}
+.lane {
+  position: relative;
+  flex: none;
+  background: var(--lane);
+}
+/* While media is dragged from the bin, only tracks that take it light up; the one under the pointer most. */
+.lane.drop-ok {
+  background: color-mix(in srgb, var(--accent-soft) 45%, var(--lane));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.lane.drop {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+/* Range tool on: the ruler and lanes pick a range. */
+.timeline.range-mode .ruler,
+.timeline.range-mode .lane,
+.timeline.range-mode .clip {
+  cursor: crosshair;
+}
+
+.clip {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  z-index: var(--z-clip);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  color: var(--fg-on-clip);
+  cursor: grab;
+  min-width: 2px;
+}
+/* The clip's name, then its badges after it (never over it): the name keeps its width, the badges
+   get what is left and are the ones cut off when the clip is short of room. */
+.clip .clip-head {
+  position: absolute;
+  left: 4px;
+  top: 4px;
+  max-width: calc(100% - 8px);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow: hidden;
+  z-index: 3;
+  pointer-events: none;
+}
+/* HDR footage whose preview copy is waiting or being made: a thin bar along the
+   clip's foot; "Waiting" while it is in the queue (never a stuck 0%). */
+.clip .sdr-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--clip-scrim);
+  z-index: 3;
+  pointer-events: none;
+}
+.clip .sdr-progress .fill {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width var(--dur-slow) linear;
+}
+.clip .sdr-progress[data-state='waiting'] {
+  background: repeating-linear-gradient(90deg, var(--clip-scrim) 0 4px, transparent 4px 8px);
+}
+.clip .sdr-progress .word {
+  position: absolute;
+  right: 4px;
+  bottom: 5px;
+  padding: 0 4px;
+  border-radius: var(--radius-xs);
+  background: var(--clip-scrim);
+  color: var(--clip-label-ink);
+  font-size: var(--text-2xs);
+  line-height: 14px;
+  white-space: nowrap;
+}
+.clip .clip-head .lbl {
+  position: static;
+  flex: 0 0 auto;
+  max-width: 100%;
+}
+.clip .clip-head .edit-badges {
+  position: static;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+.clip .clip-head.text {
+  position: static;
+  max-width: none;
+  height: 100%;
+  padding-right: 6px;
+}
+.clip .clip-head.text .ctext {
+  flex: 0 1 auto;
+  min-width: 24px;
+}
+.clip .lbl {
+  position: absolute;
+  left: 4px;
+  top: 4px;
+  max-width: calc(100% - 8px);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: var(--radius-xs);
+  background: var(--clip-scrim);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--clip-label-ink);
+  z-index: 2;
+  pointer-events: none;
+}
+.clip .dur {
+  position: absolute;
+  right: 5px;
+  bottom: 4px;
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  /* Plain fill until filmstrips land, so chrome text colours (not on-footage ink). */
+  color: var(--fg-2);
+  z-index: 2;
+  pointer-events: none;
+}
+.clip.v {
+  background: var(--video-fill);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--video) 35%, transparent);
+}
+.clip.a {
+  background: var(--audio-fill);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--audio) 30%, transparent);
+}
+.clip.a .lbl {
+  background: transparent;
+  color: var(--fg);
+  padding: 0 2px;
+}
+.clip.a .lbl svg {
+  color: var(--audio);
+}
+.clip.c {
+  background: var(--captions-fill);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--captions) 32%, transparent);
+}
+.clip.c .ctext {
+  display: block;
+  line-height: calc(var(--track-h-captions) - 8px);
+  padding: 0 8px;
+  font-size: var(--text-xs);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--fg);
+  pointer-events: none;
+}
+.clip.c.live {
+  background: var(--captions-fill-hi);
+}
+/* Agent-edited: iris edge, hatch band on top, named chip. */
+.clip.agent {
+  box-shadow: inset 0 0 0 1px var(--agent);
+}
+.clip.agent::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 4px;
+  z-index: var(--z-clip-band);
+  background: repeating-linear-gradient(135deg, var(--agent) 0 3px, transparent 3px 6px);
+  pointer-events: none;
+}
+.clip .agent-tag {
+  position: absolute;
+  right: 4px;
+  top: 8px;
+  z-index: 3;
+  pointer-events: none;
+}
+.clip.c .agent-tag {
+  top: 50%;
+  margin-top: -6px;
+}
+/* Missing or untrusted media: a warning chip and a hatched fill instead of footage. */
+.clip.problem-clip {
+  background-image: repeating-linear-gradient(135deg, var(--row-active) 0 4px, transparent 4px 10px);
+}
+/* Audio clips are shorter: the chip sits tighter under the name. */
+.clip.a .clip-problem {
+  top: 20px;
+  height: 14px;
+}
+/* Under the name, near the top. */
+.clip .clip-problem {
+  position: absolute;
+  left: 4px;
+  top: 22px;
+  z-index: 3;
+  display: inline-flex;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: var(--radius-xs);
+  background: var(--surface-1);
+  font-size: var(--text-2xs);
+  pointer-events: none;
+}
+.clip.sel {
+  box-shadow:
+    0 0 0 1.5px var(--selection),
+    0 0 0 2.5px var(--selection-edge);
+  overflow: visible;
+  z-index: var(--z-clip-selected);
+}
+.clip.sel.agent {
+  box-shadow:
+    inset 0 0 0 1px var(--agent),
+    0 0 0 1.5px var(--selection),
+    0 0 0 2.5px var(--selection-edge);
+}
+.clip.dragging {
+  opacity: 0.85;
+  z-index: var(--z-clip-selected);
+  cursor: grabbing;
+}
+/* Picked up: it rises a little above the lane while it follows the pointer. */
+.clip.lifted {
+  box-shadow:
+    var(--shadow-2),
+    0 0 0 1.5px var(--selection);
+  transform: translateY(-1px);
+}
+.clip[data-returning='true'] {
+  z-index: var(--z-clip-selected);
+}
+/* Where a moved clip came from: a faint reflection it snaps back to. */
+.clip-ghost {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  border-radius: var(--radius-sm);
+  border: 1px dashed color-mix(in srgb, var(--fg) 35%, transparent);
+  opacity: 0.45;
+  pointer-events: none;
+  z-index: var(--z-clip);
+}
+.clip-ghost.v {
+  background: var(--video-fill);
+}
+.clip-ghost.a {
+  background: var(--audio-fill);
+}
+.clip-ghost.c {
+  background: var(--captions-fill);
+}
+.clip.invalid {
+  box-shadow: 0 0 0 1.5px var(--danger);
+}
+/* Trim handles: always there as a hit area; drawn on the selected clip and on hover. */
+.clip .handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 7px;
+  z-index: var(--z-handle);
+  display: grid;
+  place-items: center;
+  cursor: ew-resize;
+}
+.clip .handle.l {
+  left: 0;
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+}
+.clip .handle.r {
+  right: 0;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+/* Narrow clips get thin handles so most of the clip is still a move zone. */
+.clip.narrow .handle {
+  width: 4px;
+}
+.clip.narrow .handle::after {
+  display: none;
+}
+/* Keyboard focus: the accent ring outside the clip (and outside the selection ring). */
+.clip:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+/* Keep the duration and agent chip clear of the drawn trim handles. */
+.clip.sel .dur,
+.clip.sel .agent-tag {
+  right: 12px;
+}
+.clip.sel .handle,
+.clip .handle:hover {
+  background: var(--selection);
+}
+.clip.sel .handle::after,
+.clip .handle:hover::after {
+  content: '';
+  width: 1px;
+  height: 14px;
+  background: var(--handle-grip);
+  box-shadow: 2px 0 0 var(--handle-grip);
+  margin-left: -2px;
+}
+
+/* Comment pins: yellow speech bubbles on the clip's top edge. They stay
+   inside their lane, so the ruler (or the track above) never covers them;
+   clip names shift right to keep clear of them. */
+.pin {
+  position: absolute;
+  top: 4px;
+  z-index: var(--z-pin);
+  width: 0;
+  height: 0;
+}
+.pin-head {
+  position: absolute;
+  left: -2px;
+  top: -4px;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px 8px 8px 2px;
+  background: var(--comment);
+  color: var(--comment-fg);
+  display: grid;
+  place-items: center;
+  box-shadow:
+    var(--shadow-1),
+    0 0 0 1.5px var(--surface-1);
+  cursor: pointer;
+}
+.pin .range {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 3px;
+  background: var(--comment);
+  border-radius: 0 2px 2px 0;
+  opacity: 0.9;
+  pointer-events: none;
+}
+.pin.open .pin-head {
+  box-shadow:
+    0 0 0 1.5px var(--surface-1),
+    0 0 0 3.5px var(--comment);
+}
+.pin-head:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
+/* Playhead: above clips and pins, below popovers; no easing. */
+.playhead {
+  position: absolute;
+  top: 0;
+  width: 1px;
+  background: var(--playhead);
+  z-index: var(--z-playhead);
+  pointer-events: none;
+}
+/* The playhead takes the pointer at its handle on the ruler; a drag there scrubs. Its line is
+   grabbed over a track or a clip's body, within 2px (Timeline.tsx, nearPlayheadLine): the strip
+   below only marks that place, and the timeline shows the left-right cursor there. Trim handles,
+   strips, keyframes and pins under the playhead keep their own presses. */
+.playhead-grab {
+  position: absolute;
+  touch-action: none;
+}
+/* The head and its handle: sticky at the top of the scrolling timeline, so they stay on the
+   (sticky) ruler row when the tracks are scrolled down, above it in z-order like the whole playhead.
+   The playhead spans the ruler and every track, so the head never runs out of room to stick. */
+.playhead-top {
+  position: sticky;
+  top: 0;
+  width: 0;
+}
+.playhead-grab.head {
+  top: 0;
+  left: -8px;
+  width: 17px;
+  pointer-events: auto;
+  cursor: ew-resize;
+}
+.playhead-grab.line {
+  bottom: 0;
+  left: -2px;
+  width: 5px;
+  pointer-events: none;
+}
+.tl-grid.near-playhead .lane,
+.tl-grid.near-playhead .lane * {
+  cursor: ew-resize;
+}
+.playhead.scrubbing {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--playhead) 45%, transparent);
+}
+.playhead-head {
+  position: absolute;
+  top: 0;
+  left: -6px;
+  width: 13px;
+  height: 16px;
+  fill: var(--playhead);
+}
+/* Snapped to the playhead: the playhead itself lights up (a line on top of it would hide it). */
+.playhead.snapped {
+  width: 3px;
+  margin-left: -1px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--fg) 55%, transparent);
+}
+.snap-line {
+  position: absolute;
+  top: 0;
+  width: 1px;
+  background: var(--fg);
+  opacity: 0.6;
+  z-index: var(--z-snap);
+  pointer-events: none;
+}
+/* A reorder: where clips dragged onto another clip will land (before or after it). */
+.insert-line {
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  width: 3px;
+  margin-left: -1px;
+  border-radius: 2px;
+  background: var(--accent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--lane) 70%, transparent);
+  z-index: var(--z-snap);
+  pointer-events: none;
+}
+.tl-empty {
+  position: absolute;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  margin: 4px 0 0 4px;
+  border-radius: var(--radius-sm);
+  outline: 1px dashed var(--border-strong);
+  outline-offset: -4px;
+  color: var(--fg-3);
+  pointer-events: none;
+  z-index: var(--z-clip);
+}
+/* A range being commented on (ruler and clip), and the selected range comment on the ruler. */
+.ruler-range {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--comment-soft);
+  box-shadow:
+    inset 0 -3px 0 var(--comment),
+    inset 1px 0 0 var(--comment),
+    inset -1px 0 0 var(--comment);
+  pointer-events: none;
+}
+/* In and out marks (I and O) on the ruler: a band and a bracket at each end. */
+.ruler-marks {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: color-mix(in srgb, var(--range-line) 16%, transparent);
+  box-shadow: inset 0 -2px 0 var(--range-line);
+  pointer-events: none;
+}
+.mark-in,
+.mark-out {
+  position: absolute;
+  top: 2px;
+  bottom: 0;
+  width: 5px;
+  border: 2px solid var(--range-line);
+  pointer-events: none;
+}
+.mark-in {
+  border-right: 0;
+}
+.mark-out {
+  margin-left: -5px;
+  border-left: 0;
+}
+.range-band {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  z-index: var(--z-pin);
+  border-radius: var(--radius-xs);
+  background: var(--comment-soft);
+  box-shadow: inset 0 0 0 1.5px var(--comment);
+  pointer-events: none;
+}
+.range-pop .text-input {
+  width: 100%;
+  margin-top: var(--space-2);
+  resize: none;
+}
+.range-pop .range-icon {
+  color: var(--comment-ink);
+  flex: none;
+}
+.range-pop .pc-foot {
+  justify-content: flex-end;
+}
+/* A range's "start → end" on its own line, in comment-yellow ink, never wrapped apart. */
+.pc-range,
+.cc-range {
+  margin-top: 4px;
+  font-size: var(--text-xs);
+  color: var(--comment-ink);
+  white-space: nowrap;
+}
+.cc-range {
+  margin: 2px 0 0 28px;
+}
+.pc-note {
+  margin-top: 4px;
+  font-size: var(--text-xs);
+}
+/* Drag a track header's bottom edge to resize the track. */
+.thead-resize {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 5px;
+  cursor: row-resize;
+  z-index: 1;
+}
+.thead-resize:hover {
+  background: color-mix(in srgb, var(--border-strong) 60%, transparent);
+}
+/* Audio clips: the waveform fills the clip under its name. */
+.clip .wave {
+  /* Peaks stand on the bottom edge; a full-scale peak reaches the top of the track. */
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+/* A sound clip's length sits in its name row, off the waveform. */
+.clip.a .dur {
+  z-index: 3;
+  top: 3px;
+  bottom: auto;
+  line-height: 13px;
+}
+.clip .wave path {
+  fill: var(--audio-wave);
+  opacity: 0.85;
+}
+/* Sound fades: a shaded ramp at each end, and a round handle on the top corner to drag it. */
+.clip .fade-ramp {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--surface-1) 55%, transparent);
+}
+.clip .fade-ramp.in {
+  left: 0;
+  clip-path: polygon(0 0, 0 100%, 100% 0);
+}
+.clip .fade-ramp.out {
+  right: 0;
+  clip-path: polygon(100% 0, 100% 100%, 0 0);
+}
+.clip .fade-handle {
+  position: absolute;
+  top: 1px;
+  z-index: calc(var(--z-handle) + 1);
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--surface-1);
+  box-shadow: 0 0 0 1.5px var(--fg-2);
+  cursor: ew-resize;
+}
+.clip .fade-handle:hover {
+  box-shadow: 0 0 0 1.5px var(--fg);
+}
+/* Mute and solo in track headers: compact, quiet until hovered or on, so the name keeps its room. */
+.thead .tools {
+  width: 20px;
+  min-width: 20px;
+  padding: 0;
+  margin-left: -6px;
+}
+.thead .tools.sound.on {
+  opacity: 1;
+  color: var(--accent);
+}
+.speed-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.tb-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+/*
+ * The Export button while an export runs: quiet, with "Exporting 42%" and a 2 px
+ * accent bar along its foot. A click opens the dialog with the live progress and Cancel.
+ */
+.btn.export-running {
+  position: relative;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+  min-width: 128px;
+  justify-content: flex-start;
+}
+.export-running-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--accent-soft);
+}
+.export-running-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.2s linear;
+}
+@media (prefers-reduced-motion: reduce) {
+  .export-running-bar > span {
+    transition: none;
+  }
+}
+/* The export's choices: locked while it runs (they are what it runs with). Laid out in exportDialog.css. */
+.export-options {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.export-busy {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--fg-2);
+}
+.spinner {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border-radius: 50%;
+  border: 2px solid var(--surface-3);
+  border-top-color: var(--accent);
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 2.4s;
+  }
+}
+.export-error {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  color: var(--danger);
+}
+.export-error svg {
+  flex: none;
+  margin-top: 2px;
+}
+.export-details-toggle {
+  align-self: flex-start;
+}
+.export-details {
+  max-height: 140px;
+  overflow: auto;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: 6px;
+  background: var(--surface-3);
+  color: var(--fg-2);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.export-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+.export-bar > div {
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.2s linear;
+}
+.field .check {
+  display: flex;
+  margin-top: var(--space-1);
+}
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--text-xs);
+}
+.color-input {
+  width: 28px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.speed-select {
+  flex: 1;
+  min-width: 0;
+  height: var(--control-h-sm);
+  padding: 0 6px;
+}
+.sound-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+}
+.sound-row .slider {
+  flex: 1;
+  min-width: 48px;
+  margin: 0;
+}
+.sound-row .mono {
+  white-space: nowrap;
+  font-size: var(--text-2xs);
+}
+/* Speed, reverse and freeze badge, at the clip's bottom left. */
+.clip .speed-tag {
+  position: absolute;
+  left: 4px;
+  bottom: 3px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 14px;
+  padding: 0 4px;
+  border-radius: var(--radius-xs);
+  background: var(--clip-scrim);
+  color: var(--clip-label-ink);
+  font-size: var(--text-2xs);
+  pointer-events: none;
+}
+/* Transitions: striped bars on clip edges; the outer end drags to change the length. */
+.transition-bar {
+  position: absolute;
+  top: 2px;
+  height: 12px;
+  z-index: calc(var(--z-handle) + 2);
+  border-radius: 3px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--fg) 40%, transparent);
+  pointer-events: none;
+}
+.transition-bar.cross {
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--fg) 55%, transparent) 0 3px, transparent 3px 6px), var(--surface-3);
+}
+.transition-bar.black {
+  background: linear-gradient(90deg, #000, color-mix(in srgb, var(--fg) 40%, transparent));
+}
+.transition-bar.black.out {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--fg) 40%, transparent), #000);
+}
+.transition-handle {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 7px;
+  border-radius: 3px;
+  background: var(--fg);
+  cursor: ew-resize;
+  pointer-events: auto;
+}
+.transition-handle.start {
+  left: -3px;
+}
+.transition-handle.end {
+  right: -3px;
+}
+/* While slipping: how far, and where the footage now starts. */
+.clip .slip-tag {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 4;
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
+  background: var(--surface-3);
+  color: var(--fg);
+  font-size: var(--text-2xs);
+  white-space: nowrap;
+  box-shadow: var(--shadow-2);
+  pointer-events: none;
+}
+/* Drag on empty lane space: a box that selects the clips it touches. */
+.marquee {
+  position: absolute;
+  z-index: var(--z-snap);
+  border: 1px solid var(--selection);
+  background: color-mix(in srgb, var(--selection) 12%, transparent);
+  border-radius: 2px;
+  pointer-events: none;
+}
+.addrow {
+  position: sticky;
+  left: 0;
+  width: max-content;
+  height: var(--row-h);
+  display: flex;
+  align-items: center;
+  padding: 0 var(--space-2);
+  z-index: var(--z-track-head);
+}
+
+/* ================= Toasts ================= */
+/* A tray at the bottom of the timeline pane that takes its own room (the lanes
+   shrink above it), right-aligned and stacked: it never covers clips, chips,
+   the preview's transport or the comment cards. */
+/* The tray floats over the bottom right of the timeline pane (the lanes keep their height and
+   get as much room below them, so no track is ever out of reach), at most 40% of the pane tall. */
+.tl-footer {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: var(--z-toast);
+  width: min(660px, 100%);
+  max-height: 40%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+/* The "+N more" pill sits to the left of the newest toast, so three toasts fit the tray's 40%. */
+.toasts {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: row;
+  align-items: flex-end;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 0 var(--space-2) var(--space-2);
+}
+.toast-list {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  /* Never cut: the page shows only as many as fit (and counts the rest in "+N more"). */
+  justify-content: flex-start;
+  gap: 4px;
+  overflow: hidden;
+}
+/* Opened "+N more": the list scrolls inside the tray (never past 40% of the pane). */
+.toasts.expanded .toast-list {
+  justify-content: flex-start;
+  overflow-y: auto;
+  pointer-events: auto;
+}
+.toasts .toast {
+  max-width: min(520px, 100%);
+}
+.toast {
+  /* Never squeezed: a long message makes the toast taller, its text never runs past the box. */
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-height: 30px;
+  padding: 5px 4px 5px 10px;
+  /* Translucent, so the lanes under it still show through. */
+  background: color-mix(in srgb, var(--surface-3) 90%, transparent);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-3);
+  font-weight: var(--weight-medium);
+  font-size: var(--text-sm);
+  line-height: 18px;
+  pointer-events: auto;
+  animation: rise var(--dur-slow) var(--ease-out);
+}
+.toast-text {
+  flex: 1;
+  min-width: 0;
+  padding: 1px 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.toast .toast-icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--fg-2);
+}
+.toast .toast-close {
+  flex: none;
+  margin: -2px 0;
+}
+/* One action on a toast ("Show in folder"). */
+.toast .toast-action {
+  flex: none;
+  margin: -2px 0;
+  color: var(--fg);
+}
+.toast-more {
+  flex: none;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px 0 10px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--surface-3);
+  box-shadow: var(--shadow-2);
+  color: var(--fg-2);
+  font: inherit;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+}
+.toast-more:hover {
+  color: var(--fg);
+}
+.toast-more svg.flip {
+  transform: rotate(180deg);
+}
+.toast.error .toast-icon {
+  color: var(--danger);
+}
+.toast.agent .toast-icon {
+  color: var(--agent);
+}
+.toast.warning .toast-icon {
+  color: var(--warning);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* Settings > Agents */
+.agent-token {
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  user-select: all;
+}
+.agent-snippet {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  line-height: 1.5;
+  color: var(--fg-2);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+/* ================= Chat panel (right column) ================= */
+.chat-pane {
+  margin: 0 0 var(--pane-gap) 0;
+}
+.chat-head {
+  height: 44px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-2) 0 var(--space-3);
+}
+.chat-av {
+  width: 24px;
+  height: 24px;
+}
+/* The chat's name is the header's title (15 px semibold, one line). */
+.chat-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  display: flex;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+  line-height: 20px;
+}
+.status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: var(--radius-full);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  color: var(--fg-3);
+  background: var(--surface-3);
+}
+.status-chip .status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.status-chip.working {
+  color: var(--agent);
+  background: var(--agent-soft);
+}
+.status-chip.working .status-dot {
+  animation: chat-pulse 1.6s var(--ease-in-out) infinite;
+}
+@keyframes chat-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 var(--agent-soft);
+  }
+  50% {
+    box-shadow: 0 0 0 3px var(--agent-hatch);
+  }
+}
+.chat-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  font-size: var(--text-md);
+  line-height: 19px;
+}
+.chat-empty {
+  margin: auto 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  text-align: center;
+  align-items: center;
+}
+.starters {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  width: 100%;
+  margin-top: var(--space-2);
+}
+.starter {
+  border: 0;
+  font: inherit;
+  text-align: left;
+  padding: 7px 10px;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  color: var(--fg-2);
+  font-size: var(--text-sm);
+}
+.starter:hover {
+  color: var(--fg);
+  background: var(--surface-3);
+}
+.msg-user {
+  align-self: flex-end;
+  max-width: 88%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+.msg-user .bubble {
+  max-width: 100%;
+  min-width: 0;
+  background: var(--surface-3);
+  border-radius: 12px 12px 4px 12px;
+  padding: 7px 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.msg-agent {
+  max-width: 100%;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--fg);
+}
+.ctx-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.ctx-chip {
+  font-size: var(--text-2xs);
+  line-height: 16px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  color: var(--fg-3);
+}
+.tool-card {
+  background: var(--surface-2);
+  border-radius: var(--radius-lg);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  font-size: var(--text-sm);
+  line-height: 16px;
+  overflow: hidden;
+}
+.tool-head {
+  height: 32px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-3);
+}
+.tool-label {
+  flex: 1;
+  min-width: 0;
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tool-meta {
+  font-size: var(--text-2xs);
+}
+.tool-icon.done {
+  color: var(--success);
+}
+.tool-icon.running {
+  color: var(--agent);
+}
+.tool-icon.failed {
+  color: var(--danger);
+}
+.tool-desc,
+.tool-error {
+  padding: 0 var(--space-3) var(--space-2);
+  color: var(--fg-2);
+}
+.tool-error {
+  color: var(--danger);
+}
+.tool-changes {
+  margin: 0;
+  padding: 0 var(--space-3) var(--space-2) 26px;
+  color: var(--fg-2);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.tool-actions {
+  display: flex;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2) var(--space-2);
+  border-top: 1px solid var(--hairline);
+}
+.undone-chip {
+  font-size: var(--text-2xs);
+}
+.chat-error {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--danger);
+  color: var(--fg);
+  font-size: var(--text-sm);
+  line-height: 18px;
+}
+.chat-error svg {
+  color: var(--danger);
+  flex: none;
+  margin-top: 2px;
+}
+/* A setup error's button to the API key in Settings. */
+.chat-error .btn {
+  flex: none;
+}
+.chat-error .btn svg {
+  color: inherit;
+  margin-top: 0;
+}
+/* Settings > Agents: the link to the Claude Console under the key field. */
+.api-key-get {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.chat-foot {
+  flex: none;
+  /* Room above the composer so its focus ring and the chips never touch what is above. */
+  padding: var(--space-4) var(--space-3) var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  align-items: flex-start;
+}
+.composer {
+  width: 100%;
+  background: var(--surface-2);
+  border-radius: var(--radius-xl);
+  box-shadow: inset 0 0 0 1px var(--border);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.composer:focus-within {
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.composer-input {
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--text-md);
+  line-height: 19px;
+  max-height: 160px;
+}
+.composer-input::placeholder {
+  color: var(--fg-3);
+}
+.composer-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.composer-note {
+  flex: 1;
+  font-size: var(--text-xs);
+}
+.send-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--accent);
+  color: var(--accent-fg);
+  flex: none;
+}
+/* Nothing to send: only a muted arrow (a grey disc read as a meter or ring around the button). */
+.send-btn:disabled {
+  background: transparent;
+  color: var(--fg-disabled);
+}
+.send-btn.stop {
+  background: var(--fg);
+  color: var(--surface-1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .status-chip.working .status-dot {
+    animation: none;
+  }
+}
+.check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--fg-2);
+  cursor: pointer;
+}
+.check-row input {
+  margin-top: 2px;
+  accent-color: var(--accent);
+}
+/* The composer shows focus on its own frame, not as a ring around the text box inside it. */
+.composer-input:focus,
+.composer-input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.composer:focus-within {
+  box-shadow: inset 0 0 0 1px var(--border-strong), 0 0 0 2px var(--surface-1), 0 0 0 4px var(--focus);
+}
+.chat-scroll > * {
+  flex-shrink: 0;
+}
+
+.tool-thumbs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 0 var(--space-3) var(--space-2);
+}
+.tool-thumbs img {
+  width: 100%;
+  border-radius: var(--radius-sm);
+  background: var(--stage);
+}
+.confirm-bar {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+  color: var(--fg-2);
+}
+.check-row.disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.agent-chip .ext {
+  opacity: 0.8;
+  font-weight: var(--weight-medium);
+}
+
+/* ================= Chat messages, filmstrips on clips and other small pieces ================= */
+
+/* "Do open comments": a note from a person, so it wears the comment yellow (DESIGN.md: yellow is a note from a person). */
+.btn.comment-action {
+  background: var(--comment-soft);
+  color: var(--comment-ink);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--comment) 55%, transparent);
+  font-weight: var(--weight-semibold);
+}
+.btn.comment-action svg {
+  color: var(--comment-ink);
+}
+.btn.comment-action:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--comment) 26%, transparent);
+  color: var(--comment-ink);
+}
+.btn.comment-action:disabled {
+  background: transparent;
+  color: var(--fg-disabled);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.btn.comment-action:disabled svg {
+  color: var(--fg-disabled);
+}
+
+/* The send button: a 28px circle with the 16px arrow exactly in its middle. */
+.send-btn {
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  line-height: 0;
+}
+.send-btn svg {
+  display: block;
+}
+.composer-row {
+  justify-content: flex-end;
+}
+
+/* Markdown in chat messages (yours and Claude's). */
+.md {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  min-width: 0;
+}
+/* Wide code and tables scroll inside the message; the message never grows past the panel. */
+.md pre,
+.md table {
+  max-width: 100%;
+}
+.msg-user .bubble.md {
+  white-space: normal;
+}
+.md > :first-child {
+  margin-top: 0;
+}
+.md > :last-child {
+  margin-bottom: 0;
+}
+.md p,
+.md ul,
+.md ol,
+.md pre,
+.md blockquote,
+.md table {
+  margin: 0 0 8px;
+}
+.md h1,
+.md h2,
+.md h3,
+.md h4,
+.md h5,
+.md h6 {
+  margin: 12px 0 6px;
+  font-size: var(--text-md);
+  line-height: 19px;
+  font-weight: var(--weight-semibold);
+}
+.md h1 {
+  font-size: var(--text-lg);
+  line-height: 20px;
+}
+.md ul,
+.md ol {
+  padding-left: 20px;
+}
+.md li + li {
+  margin-top: 2px;
+}
+.md strong {
+  font-weight: var(--weight-semibold);
+}
+.md code {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  padding: 1px 4px;
+  border-radius: var(--radius-xs);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.msg-user .md code {
+  background: var(--surface-4);
+}
+.md pre {
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  overflow-x: auto;
+  white-space: pre;
+  overflow-wrap: normal;
+}
+.md pre code {
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  font-size: var(--text-xs);
+  line-height: 16px;
+}
+.md blockquote {
+  padding-left: 10px;
+  border-left: 2px solid var(--border-strong);
+  color: var(--fg-2);
+}
+.md table {
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+  display: block;
+  overflow-x: auto;
+  max-width: 100%;
+}
+.md th,
+.md td {
+  /* Words stay whole in cells: a wide table scrolls instead of stacking letters. */
+  overflow-wrap: normal;
+  word-break: normal;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  text-align: left;
+}
+.md th {
+  font-weight: var(--weight-semibold);
+  background: var(--surface-2);
+}
+.md hr {
+  border: 0;
+  height: 1px;
+  background: var(--border);
+  margin: 10px 0;
+}
+.md a {
+  color: var(--fg);
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.md a:hover {
+  text-decoration-color: var(--fg-2);
+}
+
+/* Filmstrip and sound band on video clips. */
+.clip .filmstrip {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.clip .filmstrip img {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  object-fit: cover;
+  box-shadow: 1px 0 0 rgba(0, 0, 0, 0.55);
+  user-select: none;
+}
+/* A scrim at the top so the name chip reads on any picture. */
+.clip .filmstrip::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 40%;
+  background: linear-gradient(rgba(0, 0, 0, 0.4), transparent);
+}
+.clip .sound-band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1;
+  background: var(--audio-fill);
+  box-shadow: inset 0 1px 0 rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+.clip .wave.band {
+  top: 0;
+  bottom: 0;
+  height: 100%;
+}
+/* Before pictures or peaks arrive: the fill with a soft shimmer, never an empty grey box. */
+.clip .filmstrip.loading,
+.clip .sound-band.loading {
+  background-image: linear-gradient(90deg, transparent 0, rgba(255, 255, 255, 0.06) 50%, transparent 100%);
+  background-size: 200% 100%;
+  animation: clip-shimmer 1.2s linear infinite;
+}
+@keyframes clip-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+.clip.v .dur {
+  color: var(--clip-dur-ink);
+  text-shadow: 0 0 3px rgba(0, 0, 0, 0.8);
+}
+.clip.v:has(.sound-band) .dur {
+  bottom: calc(14px + 3px);
+}
+.clip .wave path {
+  opacity: 1;
+}
+
+/* Comments in History: a click goes back to where they were; resolved ones say so with a check. */
+button.h-row {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: default;
+}
+.reason.resolved {
+  gap: 3px;
+  background: color-mix(in srgb, var(--success) 16%, transparent);
+  color: var(--success);
+}
+
+/* A link whose text names another site: the real site, quietly next to it. */
+.md .md-host {
+  color: var(--fg-3);
+  font-size: var(--text-xs);
+}
+/* A quiet line in the conversation (earlier messages not shown). */
+.chat-notice {
+  align-self: center;
+  color: var(--fg-3);
+  font-size: var(--text-xs);
+}
+/* The quiet line under the chat's header when opening a project reopened its last chat. */
+.chat-continued {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-1) var(--space-3);
+  color: var(--fg-3);
+  font-size: var(--text-xs);
+  border-bottom: 1px solid var(--border);
+}
+.chat-continued .link {
+  flex: none;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+.chat-continued .link:hover {
+  text-decoration: underline;
+}
+.chat-continued .link:disabled {
+  color: var(--fg-3);
+  cursor: default;
+  text-decoration: none;
+}
+
+/* ================= The body grid, the rail, panels next to the chat ================= */
+.body {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 36px;
+  min-height: 0;
+}
+.body.with-chat {
+  grid-template-columns: minmax(0, 1fr) var(--chat-w) 36px;
+}
+.body > .work {
+  min-width: 0;
+}
+/* The chat over the editor in very narrow windows (it starts closed there). */
+.chat-pane.overlay {
+  position: absolute;
+  right: 36px;
+  top: 0;
+  bottom: var(--pane-gap);
+  width: var(--chat-w);
+  z-index: var(--z-popover);
+  box-shadow: var(--shadow-3);
+}
+/* Comments or History over the right side of the preview (narrow windows). */
+.pane.side.overlay {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: var(--panel-w);
+  z-index: 30;
+  box-shadow: var(--shadow-3);
+}
+.pane.side:not(.overlay) {
+  animation: panel-in var(--dur-base) var(--ease-out);
+}
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+}
+.subbar-note {
+  font-size: var(--text-2xs);
+  /* With three filters (Open, Markers, Resolved) a narrow panel gives the note what is left. */
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.panel-hint {
+  margin-top: auto;
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--text-xs);
+  line-height: 16px;
+}
+.cc-clip {
+  font-size: var(--text-xs);
+  margin-top: 2px;
+}
+/* The quiet line on a range whose end clip was deleted or whose clips were reordered. */
+.cc-span-note {
+  font-size: var(--text-xs);
+  font-style: italic;
+  margin-top: 2px;
+}
+.cc-actions .grow {
+  flex: 1;
+}
+
+.rail {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  padding: 2px 0 var(--space-2);
+  min-height: 0;
+  background: var(--desk);
+}
+.rail .grow {
+  flex: 1;
+}
+/* Icon-only tabs: the name lives in the tooltip and the aria-label. */
+.rail-tab {
+  --rail-bg: var(--desk);
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 40px;
+  min-width: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 0 9px 9px 0;
+  background: transparent;
+  color: var(--fg-3);
+  font: inherit;
+  cursor: pointer;
+}
+.rail-tab:hover {
+  color: var(--fg-2);
+  background: var(--row-hover);
+}
+.rail-tab.on {
+  --rail-bg: var(--surface-1);
+  background: var(--surface-1);
+  color: var(--fg);
+}
+/* The open tab: a short bar on its outer edge, so the state reads without a label. */
+.rail-tab.on::before {
+  content: '';
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  right: 0;
+  width: 2px;
+  border-radius: 1px;
+  background: currentColor;
+}
+/* Chat is Claude's: its icon is always iris. */
+.rail-tab.claude,
+.rail-tab.claude:hover,
+.rail-tab.claude.on {
+  color: var(--agent);
+}
+.rail-icon {
+  display: grid;
+  place-items: center;
+}
+/* Once on boot, and once when Claude finishes a reply while the chat is closed. */
+.rail-icon.twinkle {
+  animation: rail-twinkle 800ms var(--ease-out) 1 both;
+}
+@keyframes rail-twinkle {
+  0% {
+    transform: scale(1) rotate(0);
+    filter: drop-shadow(0 0 0 transparent);
+  }
+  35% {
+    transform: scale(1.3) rotate(15deg);
+    filter: drop-shadow(0 0 5px var(--agent));
+  }
+  100% {
+    transform: scale(1) rotate(0);
+    filter: drop-shadow(0 0 0 transparent);
+  }
+}
+/* Counts sit on the icon's top-right corner, ringed in the tab's own background. */
+.rail-count {
+  position: absolute;
+  top: 5px;
+  right: 3px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 7px;
+  font-size: var(--text-2xs);
+  line-height: 14px;
+  font-family: var(--font-mono);
+  text-align: center;
+  box-shadow: 0 0 0 2px var(--rail-bg);
+}
+.rail-count.comment {
+  background: linear-gradient(var(--comment-soft), var(--comment-soft)), var(--rail-bg);
+  color: var(--comment-ink);
+}
+.rail-count.agent {
+  background: linear-gradient(var(--agent-soft), var(--agent-soft)), var(--rail-bg);
+  color: var(--agent);
+}
+.rail-count:not(.comment):not(.agent) {
+  background: var(--surface-4);
+  color: var(--fg);
+}
+.rail-pulse {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--agent);
+  animation: pulse 1.4s var(--ease-in-out) infinite;
+}
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+.rail-foot {
+  align-self: center;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--fg-3);
+  cursor: pointer;
+}
+.rail-foot:hover,
+.rail-foot.on {
+  background: var(--row-hover);
+  color: var(--fg);
+}
+
+/* ================= The left column and tool sheets ================= */
+.left-col {
+  /* The one height every tool sheet takes (less when the column is short). */
+  --sheet-h: 360px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--pane-gap);
+  min-height: 0;
+  min-width: 0;
+}
+.left-col > .bin {
+  flex: 1 1 auto;
+  min-height: 96px;
+}
+/* Every tool sheet is the same height, whatever the tool (its content scrolls inside); Media keeps
+   at least its minimum above it. */
+.sheet {
+  flex: none;
+  height: min(var(--sheet-h), calc(100% - 96px - var(--pane-gap)));
+  min-height: 0;
+}
+/* The column also holds the Media / Sound effects tabs, so in a short window the sheet
+   gives way (Media keeps its minimum) instead of running under the clip bar. */
+.left-col > .sheet {
+  flex: 0 1 auto;
+}
+/* The divider between Media and the tool sheet (SheetSplit.tsx). It sits in the column's
+   gap (its negative margins cancel the extra gap it would add), takes the pointer over 8px, and
+   shows a short bar on hover, while dragged and when focused from the keyboard. */
+.pane-split {
+  position: relative;
+  flex: none;
+  height: var(--pane-gap);
+  margin: calc(-1 * var(--pane-gap)) 0;
+  cursor: row-resize;
+  touch-action: none;
+  outline: none;
+}
+.pane-split::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -2px;
+  bottom: -2px;
+}
+.pane-split::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 1px;
+  width: 28px;
+  height: 2px;
+  margin-left: -14px;
+  border-radius: 2px;
+  background: var(--border-strong);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+.pane-split:hover::after,
+.pane-split.dragging::after,
+.pane-split:focus-visible::after {
+  opacity: 1;
+}
+.pane-split.dragging::after {
+  background: var(--fg-2);
+}
+.pane-split:focus-visible::after {
+  width: 40px;
+  margin-left: -20px;
+  background: var(--focus);
+}
+.sheet-head {
+  height: 36px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-2) 0 var(--space-2);
+}
+/* One quiet, outlined Reset at the top left; disabled while the edit is not on the clip. */
+.btn.sheet-reset {
+  height: 24px;
+  padding: 0 8px;
+  background: transparent;
+  color: var(--fg-2);
+  box-shadow: inset 0 0 0 1px var(--border);
+  flex: none;
+}
+.btn.sheet-reset:hover:not(:disabled) {
+  background: var(--row-hover);
+  color: var(--fg);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.btn.sheet-reset:disabled {
+  color: var(--fg-disabled);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  background: transparent;
+  cursor: default;
+}
+.sheet-title {
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+.sheet {
+  container-type: inline-size;
+}
+/* A narrow sheet shows only the tool's name ("Speed"); the group stays in its accessible name. */
+@container (max-width: 300px) {
+  .sheet-group {
+    display: none;
+  }
+}
+.sheet-head .grow {
+  flex: 1;
+}
+.sheet-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: var(--space-2) var(--sheet-pad) var(--space-5);
+  display: flex;
+  flex-direction: column;
+  font-size: var(--text-xs);
+}
+/* A sheet's pages (SheetPages): the first page, and sub-pages that open over it. */
+.sheet-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sheet-gap);
+  min-width: 0;
+}
+.sheet-page[hidden],
+.sheet-pages-slot:empty {
+  display: none;
+}
+.sheet-page.sub {
+  animation: sheet-page-in var(--dur-base) var(--ease-out);
+}
+@keyframes sheet-page-in {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+}
+.sheet-page-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 calc(var(--space-1) - var(--sheet-gap)) calc(-1 * var(--space-2));
+}
+.btn.sheet-back {
+  width: 24px;
+  padding: 0;
+  justify-content: center;
+}
+.sheet-page-title {
+  font-weight: var(--weight-semibold);
+  color: var(--fg);
+}
+.sheet-page-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sheet-gap);
+}
+/* A row that opens a sub-page: its name, its value, a chevron. */
+.sheet-link {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  height: 32px;
+  padding: 0 var(--space-2) 0 var(--space-3);
+  margin: 0 calc(-1 * var(--space-3));
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.sheet-link:hover:not(:disabled) {
+  background: var(--row-hover);
+}
+.sheet-link:disabled {
+  color: var(--fg-3);
+  cursor: default;
+}
+.sheet-link:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.sheet-link-title {
+  flex: 1;
+  min-width: 0;
+}
+.sheet-link-value {
+  color: var(--fg-3);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 60%;
+}
+.swatches {
+  display: inline-flex;
+  gap: 3px;
+}
+.swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.sheet-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+/* One line a person needs to act ("Frame at 0:03", an empty state): the sheet's whole width, up
+   to a comfortable line length. */
+.sheet-line {
+  margin: 0;
+  color: var(--fg-2);
+  line-height: 16px;
+  max-width: 68ch;
+}
+.btn.sheet-action {
+  align-self: flex-start;
+}
+/* A short single choice: its options share the row (wrapping under the label when the sheet is narrow). */
+.sheet-seg {
+  display: flex;
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.sheet-seg .btn {
+  flex: 1 1 0;
+  min-width: 0;
+  justify-content: center;
+  padding-inline: 6px;
+  white-space: nowrap;
+}
+.sheet-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: var(--control-h);
+  flex-wrap: wrap;
+}
+.sheet-label {
+  width: var(--sheet-label-w);
+  flex: none;
+  color: var(--fg-3);
+}
+.sheet-row .slider {
+  flex: 1;
+  min-width: 60px;
+}
+.sheet-value {
+  min-width: 44px;
+  text-align: right;
+  color: var(--fg-2);
+}
+/* A slider row: label, slider, value on one line. In a narrow sheet (the chat open on a laptop) the
+   value goes up beside the label and the slider takes the whole line under them, so a long value
+   ("100% · +0.0 dB") never wraps under the label. */
+.sheet-row.slider-row {
+  display: grid;
+  grid-template-columns: var(--sheet-label-w) minmax(60px, 1fr) auto;
+  column-gap: var(--space-3);
+}
+@container (max-width: 300px) {
+  .sheet-row.slider-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'label value' 'slider slider';
+    row-gap: var(--space-1);
+  }
+  .slider-row .sheet-label {
+    grid-area: label;
+    width: auto;
+  }
+  .slider-row .slider {
+    grid-area: slider;
+    width: 100%;
+  }
+  /* A row with no label (Mute) lines up with the sliders, which start at the left here too. */
+  .sheet-row > .sheet-label:empty {
+    display: none;
+  }
+  .slider-row .sheet-value {
+    grid-area: value;
+    white-space: nowrap;
+  }
+  /* Long choices (Weight) in two columns instead of one squeezed row. */
+  .sheet-seg.long {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    flex: 1 1 100%;
+  }
+}
+.sheet-note {
+  margin: 0;
+  color: var(--fg-3);
+  line-height: 16px;
+}
+.sheet-error {
+  margin: 0;
+  color: var(--warning);
+  line-height: 16px;
+}
+.sheet-sub {
+  margin-top: 4px;
+  color: var(--fg-3);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+}
+.sheet-tabs {
+  align-self: flex-start;
+}
+.sheet-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sheet-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--fg-2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.sheet-choice:hover {
+  background: var(--row-hover);
+}
+.sheet-choice.on {
+  color: var(--fg);
+  background: var(--row-active);
+}
+.sheet-choice:disabled {
+  color: var(--fg-disabled);
+  cursor: default;
+}
+.radio-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--border-strong);
+  flex: none;
+}
+.sheet-choice.on .radio-dot {
+  box-shadow: inset 0 0 0 4px var(--accent);
+}
+.speed-big {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.speed-value {
+  font-size: 22px;
+  color: var(--fg);
+}
+.slider.wide {
+  width: 100%;
+}
+.speed-sheet,
+.replace-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sheet-gap);
+}
+/* (In a column, the segmented control's 200px basis would be its height: Normal / Curve stood 200px tall.) */
+.speed-sheet > .sheet-seg {
+  flex: none;
+}
+.speed-ticks {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--text-2xs);
+  /* The ticks belong to the slider above them. */
+  margin-top: calc(var(--space-1) - var(--sheet-gap));
+}
+.seg.presets .btn {
+  font-family: var(--font-mono);
+}
+.replace-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.replace-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 8px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.replace-row:hover {
+  background: var(--row-hover);
+}
+.replace-gap {
+  grid-column: 1 / -1;
+  font-size: var(--text-2xs);
+}
+.look-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(58px, 1fr));
+  gap: 8px;
+}
+.look-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--fg-2);
+  font: inherit;
+  font-size: var(--text-2xs);
+  cursor: pointer;
+}
+/* The chosen look is neutral (a light ring and a bold name); keyboard focus keeps the accent
+   focus ring outside the cell, so the two never look alike. */
+.look-cell.on {
+  color: var(--fg);
+  font-weight: var(--weight-semibold);
+  box-shadow: inset 0 0 0 1.5px var(--fg);
+}
+.look-cell:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.look-cell.on:focus-visible {
+  box-shadow: inset 0 0 0 1.5px var(--fg), var(--focus-ring);
+}
+.look-thumb {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: var(--radius-sm);
+  background: var(--stage);
+}
+.look-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.look-chip {
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  color: var(--fg-2);
+  font: inherit;
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+.look-chip.on {
+  color: var(--fg);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.color-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* ================= The clip bar ================= */
+.clip-bar {
+  flex-direction: row;
+  align-items: center;
+  gap: 0;
+  padding: 0 var(--space-2) 0 var(--space-3);
+  overflow: hidden;
+}
+.clip-id {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 184px;
+  flex: none;
+  height: 44px;
+  padding: 0 8px 0 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+}
+button.clip-id {
+  cursor: pointer;
+  padding-left: 4px;
+}
+button.clip-id:hover {
+  background: var(--row-hover);
+}
+.clip-id .poster {
+  width: 24px;
+  height: 40px;
+  object-fit: cover;
+  border-radius: var(--radius-xs);
+  flex: none;
+}
+.thumb.cap {
+  background: var(--captions-fill);
+  color: var(--captions);
+}
+.clip-id-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+.clip-id-name {
+  font-weight: var(--weight-medium);
+}
+.clip-id-meta {
+  color: var(--fg-3);
+  font-size: var(--text-xs);
+}
+/* The groups scroll sideways in one row when they don't fit (the name and Delete stay put). The
+   scrollbar is hidden: a fade and an arrow show at each side that has more tools. */
+.cb-strip {
+  position: relative;
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  flex: 1;
+  min-width: 0;
+}
+.cb-groups {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.cb-groups::-webkit-scrollbar {
+  display: none;
+}
+.cb-edge {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+}
+.cb-edge.left {
+  left: 0;
+}
+.cb-edge.right {
+  right: 0;
+  flex-direction: row-reverse;
+}
+.cb-fade {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 56px;
+  background: linear-gradient(to right, var(--surface-1) 24px, transparent);
+}
+.cb-edge.right .cb-fade {
+  inset: 0 0 0 auto;
+  background: linear-gradient(to left, var(--surface-1) 24px, transparent);
+}
+.cb-scroll {
+  position: relative;
+  width: 24px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--fg-2);
+  cursor: pointer;
+  pointer-events: auto;
+}
+.cb-scroll:hover {
+  background: var(--row-hover);
+  color: var(--fg);
+}
+.cb-group {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0 4px;
+  border-left: 1px solid var(--hairline);
+  flex: none;
+}
+.cb-group-name {
+  font-size: 10px;
+  line-height: 12px;
+  color: var(--fg-3);
+  padding-left: 4px;
+  white-space: nowrap;
+}
+.cb-group-tools {
+  display: flex;
+  gap: 2px;
+}
+/* Safe zones: "Covered by Instagram's caption area", next to the clip's name. */
+.cb-safe-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 320px;
+  height: 28px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--warning);
+  font-size: var(--text-xs);
+}
+.cb-safe-note svg {
+  flex: none;
+}
+.cb-group-note {
+  font-size: 10px;
+  color: var(--fg-3);
+  padding-left: 4px;
+}
+.cb-tool {
+  height: 40px;
+  min-width: 36px;
+  padding: 3px 4px 2px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--fg-2);
+  font: inherit;
+  cursor: pointer;
+}
+.cb-tool .cb-label {
+  font-size: var(--text-xs);
+  line-height: 13px;
+  white-space: nowrap;
+}
+.cb-tool:hover {
+  background: var(--row-hover);
+  color: var(--fg);
+}
+.cb-tool.on {
+  background: var(--surface-4);
+  color: var(--fg);
+}
+.cb-tool.changed {
+  color: var(--fg);
+}
+.cb-tool.changed .cb-label {
+  font-weight: var(--weight-semibold);
+}
+.cb-tool:disabled {
+  color: var(--fg-disabled);
+  cursor: default;
+  background: transparent;
+}
+.cb-tool:focus-visible,
+.clip-id:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.cb-tool.danger {
+  margin-left: auto;
+  flex: none;
+}
+.cb-tool.danger:hover {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+.clip-info {
+  width: 260px;
+}
+.clip-info::after {
+  display: none;
+}
+.clip-info dl {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 70px minmax(0, 1fr);
+  gap: 5px 10px;
+  font-size: var(--text-xs);
+}
+.clip-info dt {
+  color: var(--fg-3);
+}
+.clip-info dd {
+  margin: 0;
+  min-width: 0;
+}
+
+/* ================= Timeline toolbar, inline composer, cuts ================= */
+.tool-seg .btn.icon {
+  width: 28px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+.timeline.blade-mode .clip {
+  cursor: crosshair;
+}
+.pin.ghost .pin-head {
+  background: transparent;
+  color: var(--comment-ink);
+  box-shadow: none;
+  outline: 1.5px dashed var(--comment);
+  outline-offset: -1.5px;
+  cursor: default;
+}
+.comment-composer {
+  width: 340px;
+}
+.comment-composer .target-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 200px;
+  height: 22px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+.comment-composer .target-chip:disabled {
+  cursor: default;
+  color: var(--fg);
+}
+.comment-composer .comment-icon,
+.comment-composer .range-icon {
+  color: var(--comment-ink);
+  flex: none;
+}
+.cc-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.cc-row .text-input {
+  flex: 1;
+  min-height: 30px;
+  resize: none;
+  line-height: 18px;
+}
+.comment-composer .link {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.cut-btn {
+  position: absolute;
+  top: -2px;
+  z-index: calc(var(--z-pin) + 1);
+  width: 18px;
+  height: 18px;
+  margin-left: -9px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--surface-4);
+  color: var(--fg);
+  box-shadow: var(--shadow-1), 0 0 0 1.5px var(--surface-1);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
+  cursor: pointer;
+}
+.lane:hover .cut-btn,
+.cut-btn:focus-visible {
+  opacity: 1;
+}
+.cut-btn:hover {
+  background: var(--agent-soft);
+  color: var(--agent);
+}
+.ctx-chip.comment-ref {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  background: var(--comment-soft);
+  color: var(--comment-ink);
+  box-shadow: inset 0 0 0 1px var(--comment);
+}
+.chip-x {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pane.side:not(.overlay) {
+    animation: none;
+  }
+  .rail-pulse,
+  .rail-icon.twinkle {
+    animation: none;
+  }
+}
+
+/* ================= Edits on the clip ================= */
+.edit-badges {
+  position: absolute;
+  left: 4px;
+  display: flex;
+  gap: 2px;
+  z-index: 2;
+  pointer-events: auto;
+}
+.edit-badge {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--surface-1) 85%, transparent);
+  color: var(--fg-2);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.edit-badge.agent,
+.speed-tag.agent {
+  background: var(--agent-soft);
+  color: var(--agent);
+  box-shadow: inset 0 0 0 1px var(--agent);
+}
+.cb-tool {
+  position: relative;
+}
+/* The edit mark: one spot for every tool. It hangs off the icon's
+   top-right corner (2px right of the glyph box, 2px above it), so it never covers a glyph and
+   never moves with the button's width. */
+.cb-icon {
+  position: relative;
+  display: block;
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.cb-icon > svg {
+  display: block;
+}
+.cb-dot {
+  position: absolute;
+  top: -2px;
+  left: 18px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  pointer-events: none;
+}
+.cb-tool.by-agent .cb-dot {
+  background: var(--agent);
+}
+.cb-tool.by-agent {
+  color: var(--agent);
+}
+.edit-badges .speed-tag {
+  position: static;
+}
+
+/* The agent is working but nothing new has arrived: its sparkle breathes (none with reduced motion). */
+.chat-av.thinking svg {
+  animation: sparkle-breathe 1.6s var(--ease-in-out) infinite;
+}
+@keyframes sparkle-breathe {
+  0%,
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(0.78) rotate(45deg);
+    opacity: 0.65;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-av.thinking svg {
+    animation: none;
+  }
+}
+
+/* ================= The Agents page, the agent picker, the setup card ================= */
+.work[hidden] {
+  display: none;
+}
+.agents-work {
+  grid-template-rows: minmax(0, 1fr);
+}
+.agents-page {
+  overflow: hidden;
+}
+.agents-head {
+  height: 48px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-4) 0 var(--space-2);
+  border-bottom: 1px solid var(--hairline);
+}
+.agents-head .grow {
+  flex: 1;
+}
+.agents-title {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+}
+.agents-cols {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  overflow: auto;
+}
+.agents-col {
+  padding: var(--space-5) var(--space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.agents-col + .agents-col {
+  border-left: 1px solid var(--hairline);
+}
+.agents-col h2 {
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+}
+.agents-col > p {
+  margin: 0;
+  line-height: 18px;
+}
+.agents-box {
+  border-radius: var(--radius-lg);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+}
+.agents-box > * + * {
+  border-top: 1px solid var(--hairline);
+}
+.agent-row,
+.agents-box .check-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 10px var(--space-3);
+  min-height: 40px;
+}
+.agents-box .check-row .grow,
+.agent-main {
+  flex: 1;
+  min-width: 0;
+}
+.agent-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.agent-main .fg3,
+.agent-status {
+  font-size: var(--text-xs);
+}
+.agent-av {
+  width: 28px;
+  height: 28px;
+}
+.agent-letters {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-md);
+  display: grid;
+  place-items: center;
+  background: var(--agent-soft);
+  color: var(--agent);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+}
+.agent-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--text-xs);
+  color: var(--warning);
+}
+.agent-state.ok,
+.check-row .ok,
+.connect-status.ok {
+  color: var(--success);
+}
+.check-row .warn {
+  color: var(--warning);
+}
+.agent-status {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+.status-dot-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--fg-3);
+}
+.status-dot-row .dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--fg-3);
+}
+.status-dot-row.on {
+  color: var(--fg);
+}
+.status-dot-row.on .dot {
+  background: var(--success);
+}
+.agents-note {
+  display: flex;
+  gap: 8px;
+  padding: var(--space-3);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+  color: var(--fg-3);
+  font-size: var(--text-xs);
+  line-height: 16px;
+}
+.agents-note svg {
+  flex: none;
+  margin-top: 1px;
+}
+.agents-tabs {
+  align-self: flex-start;
+}
+.agents-steps {
+  margin: var(--space-2) 0 0;
+  padding: 0 0 0 20px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.agents-steps li {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.agents-steps li.later {
+  opacity: 0.55;
+}
+.agents-steps p {
+  margin: 0;
+  line-height: 18px;
+}
+.agents-warn {
+  color: var(--warning);
+}
+.snippet {
+  position: relative;
+  border-radius: var(--radius-md);
+  background: var(--code-bg);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.snippet pre {
+  margin: 0;
+  padding: 0 var(--space-3) var(--space-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: 18px;
+  color: var(--code-fg);
+  white-space: pre-wrap;
+  /* Words wrap at spaces; only a token too long for the line (a URL, a key) breaks inside. */
+  overflow-wrap: anywhere;
+}
+/* The actions sit in their own row above the code, so they never cover it. */
+.snippet-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: 6px 6px 2px;
+}
+.connect-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--fg-3);
+}
+.spinner {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1.5px solid var(--fg-3);
+  border-top-color: transparent;
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.agents-foot {
+  margin-top: var(--space-3);
+  font-size: var(--text-xs);
+  line-height: 16px;
+}
+/* The agent and model picker sits in the composer's bottom bar, after the paperclip. */
+.agent-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--fg-2);
+  font: inherit;
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.agent-picker svg {
+  flex: none;
+  color: var(--fg-3);
+}
+.agent-picker:hover,
+.agent-picker[aria-expanded='true'] {
+  background: var(--row-hover);
+  color: var(--fg);
+}
+.setup-card .check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--warning);
+}
+.setup-card .check-row.ok {
+  color: var(--success);
+}
+.setup-card .link,
+.agents-page .link {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
+  }
+}
+
+/* ================= Chat attachments ================= */
+.chat-pane {
+  position: relative;
+}
+.drop-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--surface-1) 88%, transparent);
+  box-shadow: inset 0 0 0 2px var(--accent);
+  color: var(--fg);
+  font-weight: var(--weight-medium);
+  pointer-events: none;
+}
+.attach-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.attach-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  max-width: 100%;
+  padding: 0 4px 0 4px;
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.attach-thumb {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  color: var(--fg-3);
+}
+.attach-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.attach-dur {
+  position: absolute;
+  left: 1px;
+  bottom: 1px;
+  padding: 0 2px;
+  border-radius: 2px;
+  font-size: 9px;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+}
+.attach-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 180px;
+  font-size: var(--text-xs);
+  line-height: 15px;
+}
+.attach-status {
+  color: var(--agent);
+  font-size: var(--text-2xs);
+}
+.attach-chip.pending .attach-status {
+  color: var(--fg-3);
+}
+.attach-note {
+  font-size: var(--text-2xs);
+}
+
+/* The clip bar's tighter fits, and edit marks in menus. */
+.clip-bar.compact .clip-id {
+  width: 128px;
+}
+.clip-bar.compact .clip-id-meta {
+  display: none;
+}
+.cb-group-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 220px;
+}
+.menu-item.marked .menu-label {
+  color: var(--fg);
+  font-weight: var(--weight-semibold);
+}
+.menu-item.marked.agent .menu-label {
+  color: var(--agent);
+}
+.menu-item.agent .cb-dot {
+  background: var(--agent);
+}
+/* Comment cards never scroll sideways; edit badges stand out over pictures. */
+.pane.side .pane-scroll {
+  overflow-x: hidden;
+}
+.comment-card {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.comment-card .cc-top {
+  flex-wrap: wrap;
+  row-gap: 2px;
+  min-width: 0;
+}
+.comment-card .cc-range {
+  white-space: normal;
+}
+.cc-actions {
+  flex-wrap: wrap;
+}
+.edit-badge {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  background: var(--surface-1);
+  color: var(--fg);
+  box-shadow: 0 0 0 1px var(--border-strong), var(--shadow-1);
+  cursor: default;
+}
+.edit-badge.agent,
+.speed-tag.agent {
+  background: var(--agent);
+  color: var(--agent-fg);
+  box-shadow: 0 0 0 1px var(--surface-1), var(--shadow-1);
+}
+.edit-badges {
+  gap: 3px;
+}
+.agents-work {
+  position: relative;
+}
+
+/* ---- Editing part of a clip ---- */
+/* The marked part runs down every track (under the clips' own marks, over the lanes). */
+.part-column {
+  position: absolute;
+  z-index: var(--z-pin);
+  background: var(--range-fill);
+  box-shadow:
+    inset 1px 0 0 color-mix(in srgb, var(--range-line) 45%, transparent),
+    inset -1px 0 0 color-mix(in srgb, var(--range-line) 45%, transparent);
+  pointer-events: none;
+}
+/* On a selected clip the marked part is lit (a selection ring) and the rest of the clip dims. */
+.part-dim {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 2;
+  background: var(--part-dim);
+  pointer-events: none;
+}
+.part-lit {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 4;
+  border-radius: var(--radius-xs);
+  box-shadow:
+    inset 0 0 0 1.5px var(--selection),
+    inset 0 0 0 2.5px var(--selection-edge);
+  pointer-events: none;
+}
+/* An edit on part of a clip: a faint tint over that part (it never takes clicks), and a slim strip
+   at the top of the clip with its icon and word (one row per overlapping edit). The strip is what
+   you click, Tab to and drag the ends of; the clip's body still selects and moves the clip. */
+.part-tint {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 1;
+  background: var(--part-fill);
+  pointer-events: none;
+}
+.part-tint.agent {
+  background: color-mix(in srgb, var(--agent) 18%, transparent);
+}
+.part-tint.on {
+  box-shadow:
+    inset 1.5px 0 0 var(--selection),
+    inset -1.5px 0 0 var(--selection);
+}
+.part-band {
+  position: absolute;
+  z-index: 5;
+  height: 12px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 3px;
+  overflow: hidden;
+  border-radius: var(--radius-xs);
+  background: var(--part-strip);
+  color: var(--part-strip-fg);
+  font-size: var(--text-2xs);
+  line-height: 12px;
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 0 0 1px var(--selection-edge);
+}
+.part-band.agent {
+  background: var(--agent);
+  color: var(--agent-fg);
+}
+.part-band:hover {
+  filter: brightness(1.08);
+}
+.part-band:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.part-band.on {
+  overflow: visible;
+  box-shadow:
+    0 0 0 1.5px var(--selection),
+    0 0 0 2.5px var(--selection-edge);
+}
+.part-word {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The clip's name (with its badges) and agent chip sit under its strips. */
+.clip .clip-head:not(.text),
+.clip .agent-tag {
+  top: calc(4px + var(--strips, 0) * 13px);
+}
+.part-handle {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 7px;
+  background: var(--selection);
+  box-shadow: 0 0 0 1px var(--selection-edge);
+  cursor: ew-resize;
+  z-index: 6;
+}
+.part-handle::before {
+  /* A bigger grip than it looks (12 by 24 px), like the trim handles. */
+  content: '';
+  position: absolute;
+  inset: -6px -3px;
+}
+.part-handle.l {
+  left: 0;
+  border-radius: var(--radius-xs) 0 0 var(--radius-xs);
+}
+.part-handle.r {
+  right: 0;
+  border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
+}
+/* First time: a one-line hint on the ruler, above the selected clip. */
+.part-hint {
+  margin-left: var(--space-3);
+  height: 20px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 8px 0 6px;
+  border-radius: var(--radius-full);
+  background: var(--surface-3);
+  color: var(--fg-2);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+  box-shadow: var(--shadow-2);
+  pointer-events: none;
+}
+/* The clip bar while part of the video is marked: room for "Editing 0:04–0:09 of talk.mp4". */
+.clip-bar.editing-part .clip-id {
+  width: 236px;
+}
+.clip-bar.editing-part.compact .clip-id {
+  width: 200px;
+}
+.clip-id-meta.part {
+  color: var(--fg-2);
+}
+/* A sheet working on part of the video says which part. */
+.sheet-part {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--fg-2);
+}
+
+/* The name line keeps "Editing 0:04–0:09" whole and shortens only the clip's name. */
+.clip-id-name.part-name {
+  display: flex;
+  min-width: 0;
+  white-space: pre;
+}
+.part-lead {
+  flex: none;
+}
+.part-rest {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A part edit across a cut: its pieces join (square ends where it continues into the next clip). */
+.part-band.from-left {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  margin-left: -1px;
+  padding-left: 4px;
+}
+.part-band.to-right {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  margin-right: -1px;
+}
+
+/* A narrow clip bar wraps the part's title onto two lines ("Editing 0:02–0:04.3" / "across 2 clips")
+   instead of cutting it; only a long file name is shortened. */
+.clip-bar.compact .clip-id-name.part-name {
+  display: block;
+  white-space: normal;
+  line-height: 16px;
+}
+.clip-bar.compact .part-lead,
+.clip-bar.compact .part-rest {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
+  white-space: nowrap;
+}
+.clip-bar.compact .part-rest {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ================= The format chip and other small additions ================= */
+/* The titlebar's size and frame-rate chip opens the project popover. */
+.format-chip {
+  border: 0;
+  font-family: var(--font-mono);
+  cursor: pointer;
+}
+.format-chip:hover,
+.format-chip[aria-expanded='true'] {
+  background: var(--surface-3);
+  color: var(--fg);
+}
+.format-chip:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.popover.project-popover {
+  width: 300px;
+  gap: var(--space-4);
+  padding: var(--space-4);
+}
+.pp-title {
+  font-weight: var(--weight-semibold);
+  color: var(--fg);
+}
+.pp-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.pp-label {
+  font-size: var(--text-xs);
+  color: var(--fg-3);
+}
+.pp-seg {
+  align-self: stretch;
+  display: flex;
+}
+.pp-seg .btn {
+  flex: 1;
+  justify-content: center;
+}
+.pp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+.pp-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  align-items: center;
+  height: 28px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--text-xs);
+  text-align: left;
+  cursor: pointer;
+}
+.pp-row:hover {
+  background: var(--row-hover);
+}
+.pp-custom {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.pp-custom .input {
+  width: 72px;
+  text-align: right;
+}
+/* The shape the size makes ("9:19.5"), at the end of the size row. */
+.pp-ratio {
+  margin-left: auto;
+}
+/* The Agents page: Cursor's local server under its HTTP setup. */
+.agents-alt {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+.agents-alt p {
+  margin: 0;
+}
+
+/* ---------------------------------------------------------------- Keyframes
+   Keyframes are neutral, like the I and O marks: a value pinned at a moment is not an action (orange),
+   an agent (iris) or a kind of track. The diamond's fill says where the keyframe is: filled on the
+   playhead, hollow elsewhere, faint when the property has none. */
+.sheet-row.slider-row.keyed-row {
+  grid-template-columns: var(--sheet-label-w) minmax(60px, 1fr) auto auto;
+}
+@container (max-width: 300px) {
+  .sheet-row.slider-row.keyed-row {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas: 'label value keys' 'slider slider slider';
+  }
+  .keyed-row .key-controls {
+    grid-area: keys;
+  }
+  .crop-keys > span:empty {
+    display: none;
+  }
+}
+.key-controls {
+  display: inline-flex;
+  align-items: center;
+  margin-right: -4px;
+}
+.key-arrow,
+.key-diamond {
+  display: grid;
+  place-items: center;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--fg-3);
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.key-arrow {
+  width: 16px;
+}
+.key-diamond {
+  width: 24px;
+}
+.key-arrow:hover:not(:disabled),
+.key-diamond:hover:not(:disabled) {
+  background: var(--row-hover);
+  color: var(--fg);
+}
+.key-arrow:disabled,
+.key-diamond:disabled {
+  color: var(--fg-disabled);
+}
+.diamond-glyph {
+  width: 8px;
+  height: 8px;
+  border-radius: 1.5px;
+  transform: rotate(45deg);
+  box-shadow: inset 0 0 0 1.5px currentColor;
+}
+.key-diamond.none .diamond-glyph {
+  opacity: 0.6;
+}
+.key-diamond.elsewhere {
+  color: var(--fg-2);
+}
+.key-diamond.on {
+  color: var(--fg);
+}
+.key-diamond.on .diamond-glyph {
+  background: currentColor;
+}
+.corner-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-1);
+}
+.corner-grid .btn {
+  justify-content: center;
+}
+.btn.preset-button {
+  width: 100%;
+  justify-content: center;
+}
+
+/* The diamonds on a clip: a 12 px row along its bottom (over the pictures, above the sound band). */
+.key-lane {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 12px;
+  z-index: 3;
+  cursor: crosshair;
+}
+.key-dot {
+  position: absolute;
+  top: 1px;
+  width: 9px;
+  height: 9px;
+  margin-left: -4.5px;
+  padding: 0;
+  border: 0;
+  border-radius: 1.5px;
+  transform: rotate(45deg);
+  background: var(--clip-scrim, rgba(0, 0, 0, 0.55));
+  box-shadow: inset 0 0 0 1.5px var(--selection);
+  cursor: grab;
+}
+.key-dot:hover {
+  background: rgba(255, 255, 255, 0.35);
+}
+.key-dot.here {
+  box-shadow: inset 0 0 0 1.5px var(--selection), 0 0 0 1px var(--selection-edge);
+}
+.key-dot.sel {
+  background: var(--selection);
+  box-shadow: 0 0 0 1px var(--selection-edge);
+}
+.key-dot.moving {
+  cursor: grabbing;
+}
+.key-dot:focus-visible {
+  box-shadow: inset 0 0 0 1.5px var(--selection), 0 0 0 2px var(--focus);
+}
+.key-box {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--range-fill, rgba(255, 255, 255, 0.16));
+  box-shadow: inset 0 0 0 1px var(--range-line, rgba(255, 255, 255, 0.45));
+  pointer-events: none;
+}
+
+/* The audio's keyframes in the audio colour on the audio band; typed values; resets. */
+.key-lane.audio .key-dot {
+  box-shadow: inset 0 0 0 1.5px var(--audio-wave);
+}
+.key-lane.audio .key-dot.sel {
+  background: var(--audio-wave);
+  box-shadow: 0 0 0 1px var(--selection-edge);
+}
+.key-lane.audio .key-dot.here {
+  box-shadow: inset 0 0 0 1.5px var(--audio-wave), 0 0 0 1px var(--selection-edge);
+}
+.sheet-value-cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  min-width: 0;
+}
+.value-button {
+  padding: 0 2px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font: inherit;
+  cursor: text;
+}
+.value-button:hover {
+  background: var(--row-hover);
+  color: var(--fg);
+}
+.value-field {
+  width: 72px;
+  height: 22px;
+  padding: 0 6px;
+  text-align: right;
+}
+.value-reset {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--fg-3);
+}
+.value-reset:hover {
+  background: var(--row-hover);
+  color: var(--fg);
+}
+.key-diamond.sheet-key {
+  margin-right: 2px;
+}
+@container (max-width: 300px) {
+  .slider-row .sheet-value-cell {
+    grid-area: value;
+    white-space: nowrap;
+  }
+}
+
+/* ================= Auto captions ================= */
+/* Generated from: a clip sits under its track, indented, with its start and length. */
+.sheet-choice.auto-source-clip {
+  padding-left: 28px;
+}
+.sheet-choice .sheet-link-value {
+  margin-left: auto;
+  max-width: 45%;
+  font-size: var(--text-xs);
+}
+.keyword-add {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.keyword-add .input {
+  min-width: 0;
+}
+.keyword-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.keyword-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 24px;
+  max-width: 100%;
+  padding: 0 4px 0 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  color: var(--fg);
+  font-size: var(--text-xs);
+}
+.keyword-chip .chip-x {
+  color: var(--fg-3);
+}
+.keyword-chip .chip-x:hover {
+  color: var(--fg);
+  background: var(--row-hover);
+}
+.keyword-chip .chip-x:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.rule-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rule-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 0 8px;
+  margin: 0 -8px;
+  border-radius: var(--radius-md);
+  color: var(--fg);
+  cursor: pointer;
+}
+.rule-row:hover {
+  background: var(--row-hover);
+}
+.rule-row input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+.rule-row.disabled {
+  color: var(--fg-3);
+  cursor: default;
+}
+.rule-row.disabled:hover {
+  background: transparent;
+}
+/* "Needs Claude": a quiet tag (neutral: it is a state of this computer, not something an agent did). */
+.needs-claude {
+  flex: none;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 9px;
+  background: var(--surface-3);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--fg-2);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.auto-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.auto-progress-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--fg-2);
+  font-variant-numeric: tabular-nums;
+}
+.auto-bar {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--accent-soft);
+  overflow: hidden;
+}
+.auto-bar > div {
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+  transition: width var(--dur-base) linear;
+}
+.auto-bar > div.indeterminate {
+  animation: auto-pulse 1.4s var(--ease-in-out) infinite;
+}
+@keyframes auto-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.8;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .auto-bar > div.indeterminate {
+    animation: none;
+    opacity: 0.6;
+  }
+}
+.auto-setup {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+/* ---- Full-screen video mode: the preview covers the window, on
+   black, with a bar to scrub with and the play controls. Under popovers, toasts and dialogs. ---- */
+.pane.preview.full {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-full);
+  background: #000;
+  border: 0;
+  border-radius: 0;
+  display: flex;
+  flex-direction: column;
+}
+.pane.preview.full .stage {
+  background: #000;
+  cursor: pointer;
+}
+.pane.preview.full .preview-stage {
+  box-shadow: none;
+}
+.pane.preview.full .transport {
+  background: #0b0b0d;
+  color: #e9e9ec;
+}
+.full-scrub {
+  flex: none;
+  display: block;
+  width: calc(100% - 2 * var(--space-4));
+  margin: var(--space-2) var(--space-4) 0;
+  height: 14px;
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+.full-scrub::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--playhead) var(--done, 0%), rgba(255, 255, 255, 0.22) var(--done, 0%));
+}
+.full-scrub::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+  border-radius: 50%;
+  background: #fff;
+}
+.full-scrub:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* ---- The keyboard shortcuts list (read-only). ---- */
+.shortcuts-intro {
+  margin: 0 0 var(--space-3);
+}
+.shortcuts {
+  max-height: min(62vh, 560px);
+  overflow-y: auto;
+  padding-right: var(--space-2);
+}
+.shortcuts-group + .shortcuts-group {
+  margin-top: var(--space-4);
+}
+.shortcuts-area {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--fg-3);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.shortcuts dl {
+  margin: 0;
+}
+.shortcuts-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: 5px 0;
+  box-shadow: inset 0 -1px 0 var(--hairline);
+}
+.shortcuts-row dt {
+  flex: 1;
+  min-width: 0;
+}
+.shortcuts-row dd {
+  margin: 0;
+  flex: none;
+  max-width: 46%;
+  text-align: right;
+  color: var(--fg-2);
+}
+
+/* ================= Audio kit ================= */
+/* The left column's tabs: Media and Sound effects. */
+.left-col .left-tabs {
+  margin: 0;
+  padding: var(--space-1) var(--space-2) 0;
+  flex: none;
+}
+.bin.sfx .sfx-search {
+  flex: 1;
+  min-width: 0;
+}
+.bin.sfx .sfx-row .btn.sm {
+  flex: none;
+}
+/* No sound effect matches: the line starts where the rows' names do, with room above it (it sat
+   against the column's edge, under the search field). */
+.bin.sfx .list > .empty-line {
+  padding: var(--space-3) var(--space-2);
+}
+/* Beats: thin ticks across the clip; bleeps: a band along its foot (tone) or a hatched one (silence). */
+.clip .beat-mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  z-index: 3;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--fg-on-clip) 55%, transparent);
+}
+/* Drops: a wider tick in the drop colour, so they stand out from the beats. */
+.clip .beat-mark.drop {
+  width: 3px;
+  margin-left: -1px;
+  background: var(--warning);
+  box-shadow: 0 0 0 1px var(--selection-edge);
+}
+/* The marker strip, only on the clip whose Beats tool is open: under the adjustment strips,
+   with the clip's name moved down under it. Click to add a beat (Shift: a drop); handles switch kind. */
+.clip .marker-lane {
+  position: absolute;
+  top: calc(2px + var(--strips, 0) * 13px);
+  left: 0;
+  right: 0;
+  height: 11px;
+  z-index: 4;
+  cursor: copy;
+  background: color-mix(in srgb, var(--fg-on-clip) 14%, transparent);
+}
+.clip.marker-lane-on .clip-head:not(.text),
+.clip.marker-lane-on .agent-tag {
+  top: calc(4px + 12px + var(--strips, 0) * 13px);
+}
+.clip .marker-lane .marker-handle {
+  position: absolute;
+  top: 2px;
+  width: 7px;
+  height: 7px;
+  margin-left: -3.5px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+  background: var(--fg-on-clip);
+  opacity: 0.85;
+}
+.clip .marker-lane .marker-handle.drop {
+  top: 0;
+  width: 11px;
+  height: 11px;
+  margin-left: -5.5px;
+  border-radius: 2px;
+  transform: rotate(45deg) scale(0.8);
+  background: var(--warning);
+  opacity: 1;
+}
+.clip .marker-lane .marker-handle:hover,
+.clip .marker-lane .marker-handle:focus-visible {
+  outline: 1px solid var(--selection-edge);
+  opacity: 1;
+}
+.clip .marker-lane .marker-handle.sel {
+  opacity: 1;
+  box-shadow:
+    0 0 0 1.5px var(--selection),
+    0 0 0 2.5px var(--selection-edge);
+}
+.clip .bleep-mark {
+  position: absolute;
+  bottom: 0;
+  height: 6px;
+  z-index: 3;
+  pointer-events: none;
+  border-radius: var(--radius-xs);
+  background: var(--danger);
+}
+.clip .bleep-mark.silence {
+  background: repeating-linear-gradient(135deg, var(--danger) 0 3px, transparent 3px 6px);
+}
+.bleep-words {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  padding: var(--space-1) 0;
+}
+.bleep-words .chip {
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-xs);
+}
+.bleep-words .chip.on {
+  background: var(--danger-soft);
+  color: var(--danger);
+  box-shadow: inset 0 0 0 1px var(--danger);
+}
+.bleep-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+/* ---------------------------------------------------------------- Animation clips and Tasks */
+
+/* A placeholder clip: the animation is rendering (iris: an agent's work), no picture yet. A stripe
+   along its body shows the render's progress; red with Retry when it failed. */
+.clip.anim-placeholder {
+  background: repeating-linear-gradient(135deg, var(--agent-soft) 0 6px, transparent 6px 12px), var(--video-fill);
+  box-shadow: inset 0 0 0 1px var(--agent);
+}
+.clip .anim-stripe {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  top: 18px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-2);
+  z-index: 3;
+  overflow: hidden;
+  pointer-events: none;
+}
+.clip .anim-stripe .fill {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--agent);
+  transition: width var(--dur-slow) linear;
+}
+.clip .anim-stripe .word {
+  padding: 0 4px;
+  border-radius: var(--radius-xs);
+  background: var(--clip-scrim);
+  color: var(--clip-label-ink);
+  font-size: var(--text-2xs);
+  line-height: 14px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.clip .anim-stripe.failed {
+  background: color-mix(in srgb, var(--danger) 22%, transparent);
+  box-shadow: inset 0 0 0 1px var(--danger);
+}
+.clip .anim-retry {
+  pointer-events: auto;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--radius-xs);
+  border: 0;
+  background: var(--surface-3);
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--text-2xs);
+  cursor: pointer;
+}
+.clip .anim-retry:hover {
+  background: var(--surface-4);
+}
+.clip .anim-retry:focus-visible {
+  box-shadow: var(--focus-ring, 0 0 0 2px var(--surface-1), 0 0 0 4px var(--focus));
+  outline: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .clip .anim-stripe .fill {
+    transition: none;
+  }
+}
+
+/* The clip bar's Animation group. */
+.clip-bar .anim-tools {
+  flex: none;
+}
+.clip-bar .anim-tools .cb-tool.danger {
+  color: var(--danger);
+}
+
+/* Edit animation */
+.anim-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.anim-form .field span {
+  font-weight: var(--weight-semibold);
+}
+.anim-form .anim-error {
+  color: var(--danger);
+  font-size: var(--text-xs);
+}
+
+/* The Tasks panel: one row per heavy job, like History's rows. */
+.tasks-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-2);
+}
+.task-row {
+  display: grid;
+  grid-template-columns: 20px 1fr auto;
+  column-gap: 10px;
+  align-items: start;
+  padding: 7px var(--space-2);
+  border-radius: var(--radius-md);
+}
+.task-row:hover {
+  background: var(--row-hover);
+}
+.task-icon {
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  background: var(--surface-4);
+  color: var(--fg-2);
+}
+.task-icon.agent {
+  background: var(--agent);
+  color: var(--agent-fg, #fff);
+}
+.task-row.done .task-icon {
+  color: var(--success);
+}
+.task-row.failed .task-icon {
+  color: var(--danger);
+}
+.task-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.task-title {
+  color: var(--fg);
+  line-height: 16px;
+}
+.task-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--fg-3);
+  font-size: var(--text-xs);
+}
+.task-meta .task-failed {
+  color: var(--danger);
+}
+.task-bar {
+  position: relative;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--surface-4);
+  overflow: hidden;
+}
+.task-bar .fill {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width var(--dur-slow) linear;
+}
+.task-bar.agent .fill {
+  background: var(--agent);
+}
+.task-bar.busy .fill {
+  width: 30% !important;
+  animation: task-busy 1.4s var(--ease-in-out) infinite;
+}
+@keyframes task-busy {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+.task-error {
+  color: var(--danger);
+  font-size: var(--text-xs);
+  line-height: 15px;
+  overflow-wrap: anywhere;
+}
+.task-actions {
+  display: flex;
+  gap: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .task-bar .fill {
+    transition: none;
+  }
+  .task-bar.busy .fill {
+    animation: none;
+  }
+}
+
+/* The chat's name in the header; a click renames it in place (a pencil on hover or focus). */
+.chat-name-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  margin-left: -6px;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: text;
+}
+.chat-name-btn.static {
+  cursor: default;
+}
+.chat-name-pencil {
+  flex: none;
+  color: var(--fg-3);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+.chat-name-btn:not(.static):hover,
+.chat-name-btn:focus-visible {
+  background: var(--row-hover);
+}
+.chat-name-btn:hover .chat-name-pencil,
+.chat-name-btn:focus-visible .chat-name-pencil {
+  opacity: 1;
+}
+.chat-name-input {
+  width: 100%;
+  min-width: 0;
+  margin-left: -6px;
+  padding: 1px 5px;
+  font: inherit;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--fg);
+}
+
+/* The Animation sheet (TextAnimSheet.tsx). */
+.anim-part + .anim-part {
+  border-top: 1px solid var(--hairline);
+  padding-top: var(--space-2);
+}
+.num-input {
+  width: 9em;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--fg);
+}
+
+/* Templates (the Templates page, the Notes for Claude dialog, the Keep in template badge). */
+.templates-list {
+  list-style: none;
+  margin: 0;
+  padding: 2px;
+  display: flex;
+  flex-direction: column;
+  max-height: 360px;
+  overflow-y: auto;
+  background: var(--surface-1);
+  border-radius: var(--radius-md);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.templates-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 40px;
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
+  border-radius: var(--radius-sm);
+}
+.templates-row:hover {
+  background: var(--row-hover);
+}
+.templates-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.templates-title {
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.templates-meta {
+  color: var(--fg-3);
+  font-size: var(--text-xs);
+}
+.templates-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.templates-empty-title {
+  font-size: var(--text-md);
+  font-weight: var(--weight-medium);
+}
+.templates-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.notes-field {
+  min-height: 120px;
+  resize: vertical;
+}
+.keep-badge {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: color-mix(in srgb, var(--surface-1) 85%, transparent);
+  color: var(--fg);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.preset-save {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.preset-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.preset-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.preset-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--row-h);
+}
+.preset-name {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.templates-thumb {
+  width: 24px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: 3px;
+  object-fit: cover;
+  background: var(--surface-3);
+}
+
+/* ---- The chat's list, scrolling, grouped cards, approval cards and the mode picker ---- */
+.chat-pane {
+  position: relative;
+}
+.chat-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.chat-list > * {
+  flex-shrink: 0;
+}
+/* What was said can be highlighted and copied (the app turns that off elsewhere, for dragging). */
+.chat-list {
+  user-select: text;
+  cursor: auto;
+}
+.chat-list button,
+.chat-list .ctx-chips {
+  user-select: none;
+}
+.chat-list .msg-user,
+.chat-list .msg-agent,
+.chat-list .chat-error,
+.chat-list .chat-notice {
+  cursor: text;
+}
+/* Content added above the view never pushes what you are reading. */
+.chat-scroll {
+  overflow-anchor: none;
+}
+.new-messages {
+  position: absolute;
+  left: 50%;
+  bottom: 128px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface-3);
+  box-shadow: var(--shadow-2);
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  z-index: 2;
+}
+.new-messages:hover {
+  background: var(--surface-4);
+}
+/* Preview frames sit in boxes of the project's shape (set inline), so loading pictures never shift the view. */
+.tool-thumbs .thumb-box {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--stage);
+}
+.tool-thumbs .thumb-box img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.tool-thumbs.compact {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow: hidden;
+  gap: 3px;
+}
+.tool-thumbs.compact .thumb-box {
+  flex: none;
+  width: auto;
+  height: 36px;
+}
+.tool-group .group-head {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tool-group .group-head:hover {
+  background: var(--row-hover);
+}
+.tool-group .group-head svg:last-child {
+  color: var(--fg-3);
+}
+.tool-group .group-items {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0 var(--space-2) var(--space-2);
+}
+.approval-card {
+  background: var(--surface-2);
+  border-radius: var(--radius-lg);
+  box-shadow: inset 0 0 0 1px var(--border);
+  font-size: var(--text-sm);
+  line-height: 16px;
+  padding: var(--space-2) var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.approval-card.waiting {
+  box-shadow: inset 0 0 0 1px var(--agent);
+}
+.approval-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.approval-head svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--agent);
+}
+.approval-title {
+  font-weight: var(--weight-medium);
+  overflow-wrap: anywhere;
+}
+/* The whole command or file content: never cut, scrolls inside the card. */
+.approval-detail {
+  margin: 0;
+  max-height: 240px;
+  overflow: auto;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  font-size: var(--text-xs);
+  line-height: 15px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.approval-state {
+  font-size: var(--text-xs);
+}
+.mode-picker {
+  flex: none;
+}
+.mode-picker .seg .btn {
+  height: 22px;
+  padding: 0 7px;
+  font-size: var(--text-xs);
+}
+.ctx-chip.mode-chip {
+  color: var(--fg-2);
+}
+.ctx-chip.mode-chip.auto {
+  color: var(--agent);
+}
+.ctx-chip.mode-chip.plan {
+  color: var(--fg);
+}
+
+/* ---- Markers on the ruler, and in the Comments panel ---- */
+.ruler .marker-flag {
+  position: absolute;
+  top: 2px;
+  height: 14px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 4px 0 3px;
+  max-width: 120px;
+  border: 0;
+  border-radius: 2px 3px 3px 0;
+  background: var(--marker-color, var(--comment));
+  color: #111;
+  font: inherit;
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  line-height: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  z-index: 3;
+}
+.ruler .marker-flag::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: -8px;
+  width: 1.5px;
+  background: var(--marker-color, var(--comment));
+}
+.ruler .marker-flag:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--surface-1), 0 0 0 4px var(--focus);
+}
+.marker-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--marker-color, var(--comment));
+  flex: none;
+}
+.comment-card.marker .cc-text {
+  font-weight: var(--weight-medium);
+}
+.marker-name-input {
+  width: 100%;
+  height: 24px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  color: var(--fg);
+  font: inherit;
+}
+/* Marker colors (the same in both themes: a flag is read against the ruler). */
+[data-marker-color='yellow'] { --marker-color: #ffd34d; }
+[data-marker-color='red'] { --marker-color: #ff6b6b; }
+[data-marker-color='orange'] { --marker-color: #ffa94d; }
+[data-marker-color='green'] { --marker-color: #69db7c; }
+[data-marker-color='blue'] { --marker-color: #74c0fc; }
+[data-marker-color='purple'] { --marker-color: #b197fc; }
+
+/* ---- A downloaded file's credit in Media ---- */
+.media-row .credit {
+  display: block;
+  color: var(--fg-3);
+  font-size: var(--text-2xs);
+  line-height: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.approval-reason {
+  color: var(--warning);
+  font-size: var(--text-xs);
+}
+.approval-paths {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-xs);
+  line-height: 15px;
+  color: var(--fg-2);
+  overflow-wrap: anywhere;
+}
+/* Words only a screen reader reads (the chat's live announcements). */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+.new-messages.waiting {
+  color: var(--agent);
+  box-shadow: var(--shadow-2), inset 0 0 0 1px var(--agent);
+}
+.approval-lines {
+  margin-left: auto;
+  flex: none;
+  font-size: var(--text-2xs);
+}
+.comment-group-label {
+  padding: 8px 12px 2px;
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  color: var(--fg-3);
+}
+
+/* Render machines (Settings, the Tasks row's machine, the clip bar's Render on). */
+.task-machine {
+  color: var(--fg-2);
+}
+.task-note {
+  color: var(--fg-3);
+  font-size: var(--text-xs);
+  line-height: 15px;
+  overflow-wrap: anywhere;
+}
+.machine-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+/* Settings > Render machines: one line per job type's order, and what waits now. */
+.machine-orders {
+  display: grid;
+  gap: var(--space-2);
+}
+.machine-waiting {
+  list-style: none;
+  padding: 0;
+}
+.machine-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--surface-3);
+}
+.machine-row .machine-name {
+  font-weight: 600;
+}
+.machine-row .machine-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 2px;
+}
+.machine-row .machine-prerun,
+.machine-row [data-testid='machine-test-status'] {
+  flex-basis: 100%;
+}
+.machine-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--fg-3);
+}
+.machine-dot.online {
+  background: var(--accent);
+}
+.machine-dot.busy {
+  background: var(--agent);
+}
+.machine-dot.offline {
+  background: var(--danger);
+}
+.machine-form {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--surface-3);
+}
+.machine-field .field-hint {
+  min-width: 140px;
+}
+.machine-order {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.machine-order-name {
+  min-width: 120px;
+}
+.machine-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.machine-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 10px;
+  background: var(--surface-4);
+  font-size: var(--text-xs);
+  cursor: grab;
+}
+.machine-chip.dragging {
+  opacity: 0.5;
+}
+.machine-chip .chip-x {
+  display: inline-flex;
+  border: 0;
+  background: transparent;
+  color: var(--fg-3);
+  padding: 0;
+  cursor: pointer;
+}
+.machine-add-to {
+  width: auto;
+  padding: 0 6px;
+  height: 22px;
+}
+.machine-check {
+  gap: 6px;
+}
+.cb-select {
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid var(--surface-4);
+  background: var(--surface-2);
+  color: var(--fg);
+  font-size: var(--text-xs);
+  padding: 0 6px;
+}
+.machine-row .machine-bytype,
+.machine-row .machine-caps,
+.machine-row .machine-note {
+  flex-basis: 100%;
+}
+.machine-fix {
+  white-space: pre-wrap;
+  user-select: text;
+  font-size: var(--text-xs);
+  background: var(--surface-2);
+  padding: 6px;
+  border-radius: 4px;
+}
+.machine-offer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+}
+
+/* ================= Panel Filter menus and timeline tags ================= */
+/* One icon-only Filter button per panel (its tooltip says what is on); a 5px accent dot when off the defaults. */
+.filter-btn {
+  position: relative;
+}
+.filter-dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 1.5px var(--surface-1);
+  pointer-events: none;
+}
+/* One quiet line under the filter row: where the rest is, or how undo works across timelines. */
+.scope-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  padding: 0 var(--space-4) var(--space-2);
+  font-size: var(--text-xs);
+  line-height: 16px;
+}
+.link-btn {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--fg-3);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.link-btn:hover {
+  text-decoration-color: var(--fg);
+}
+.link-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+/* A row's timeline (All timelines): the History tag; Claude's version in iris. */
+.place-tag {
+  max-width: 160px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  display: inline-block;
+  line-height: 16px;
+}
+.place-tag.version {
+  background: var(--agent-soft);
+  color: var(--agent);
+}
+/* A note on another timeline: read and go there (its actions are on its own timeline). */
+.comment-card.elsewhere {
+  cursor: pointer;
+}
+.comment-card.elsewhere .cc-text {
+  color: var(--fg-2);
+}
+button.h-row.go {
+  cursor: pointer;
+}
+.task-meta .place-tag {
+  flex: none;
+}
+
+/* ---- Editing a note you wrote (Comments panel) ---- */
+.comment-card .cc-edit {
+  opacity: 0;
+  transition: opacity var(--dur-fast, 120ms) ease;
+}
+.comment-card:hover .cc-edit,
+.comment-card .cc-edit:focus-visible {
+  opacity: 1;
+}
+.cc-edited {
+  margin-left: 6px;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-regular, 400);
+  white-space: nowrap;
+}
+.note-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-left: 28px;
+}
+.note-editor-colors {
+  display: flex;
+  gap: 6px;
+}
+.note-color {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: var(--marker-color);
+  cursor: pointer;
+}
+.note-color.on {
+  box-shadow: 0 0 0 2px var(--surface-1), 0 0 0 3.5px var(--fg);
+}
+.note-color:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--surface-1), 0 0 0 4px var(--focus);
+}
+.note-editor-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-xs);
+}

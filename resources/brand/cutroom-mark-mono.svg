@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="20" height="20" role="img" aria-label="Cutroom">
+  <!-- One colour (currentColor, black where there is none): the cut is see-through, for menu bars, tray icons and one-colour print. -->
+  <mask id="cut">
+    <rect width="20" height="20" fill="#fff"/>
+    <path d="M6 14.5 13.5 5.5" fill="none" stroke="#000" stroke-width="2.2" stroke-linecap="round"/>
+  </mask>
+  <rect x="1" y="1" width="18" height="18" rx="5" fill="currentColor" mask="url(#cut)"/>
+</svg>

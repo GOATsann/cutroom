@@ -1,0 +1,17 @@
+# Cutroom's AppImage on Ubuntu 23.10 and later: allowed to make user namespaces, which Chromium's
+# sandbox needs. An AppImage runs from a folder it mounts at start, /tmp/.mount_Cutroo<6 random
+# characters>/ (the first six letters of the file's name), or, started with
+# --appimage-extract-and-run (no FUSE), from /tmp/appimage_extracted_<hash>/; the profile names
+# both. Cutroom's launcher in the AppImage starts it with its sandbox only when this file is in
+# /etc/apparmor.d. Install once (docs/INSTALL.md):
+#   sudo cp cutroom-appimage.apparmor /etc/apparmor.d/cutroom-appimage
+#   sudo apparmor_parser --replace /etc/apparmor.d/cutroom-appimage
+# Keep the AppImage's file name starting with "Cutroom", and do not set TMPDIR when you start it.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile cutroom-appimage /tmp/{.mount_Cutroo*,appimage_extracted_*}/cutroom flags=(unconfined) {
+  userns,
+
+  include if exists <local/cutroom-appimage>
+}

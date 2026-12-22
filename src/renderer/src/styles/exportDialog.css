@@ -1,0 +1,305 @@
+/*
+ * The Export dialog (the export redesign). Settings sit in an aligned grid (label left, control right,
+ * its hint under it). With several timelines the dialog has two columns: the settings, and the
+ * Timelines panel at the settings' height (its list scrolls on its own). The footer is pinned (see
+ * .dialog in app.css) and shows how far the export is. Below 900px wide it stacks, Timelines first,
+ * folded into one line until Change opens the list.
+ */
+.export-layout {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+.export-layout.two {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 296px;
+  column-gap: var(--space-7);
+}
+.export-layout.two > .export-options {
+  grid-column: 1;
+  grid-row: 1;
+}
+/* The panel takes the settings' height: it adds none of its own to the row, and fills it. */
+.export-layout.two > .export-timelines {
+  grid-column: 2;
+  grid-row: 1;
+  position: relative;
+  min-height: 264px;
+}
+.export-layout.two .export-tl-panel {
+  position: absolute;
+  inset: 0;
+}
+
+/* Settings */
+.export-options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.export-row {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  column-gap: var(--space-5);
+  align-items: start;
+}
+.export-row-label {
+  font-size: var(--text-sm);
+  line-height: 28px;
+  font-weight: var(--weight-medium);
+  color: var(--fg-2);
+}
+.export-options:disabled .export-row-label {
+  color: var(--fg-3);
+}
+.export-row-control {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.export-row-control > .field-row {
+  flex-wrap: wrap;
+}
+.export-row-control > .field-hint {
+  max-width: 48ch;
+}
+
+/* Timelines panel */
+.export-tl-panel {
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-1);
+  border-radius: var(--radius-lg);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  overflow: hidden;
+}
+.export-tl-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-0);
+  height: 36px;
+  padding: 0 var(--space-1) 0 var(--space-4);
+  box-shadow: inset 0 -1px 0 var(--hairline);
+}
+.export-tl-title {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--fg);
+}
+.export-tl-count {
+  margin: 0 auto 0 var(--space-3);
+  font-size: var(--text-xs);
+  color: var(--fg-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.export-timeline-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-1);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.export-tl-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-height: 28px;
+  padding: 6px var(--space-3);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+  line-height: 16px;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out);
+}
+.export-tl-row:hover {
+  background: var(--row-hover);
+}
+.export-tl-row.locked {
+  cursor: default;
+}
+.export-tl-row.locked:hover {
+  background: none;
+}
+.export-tl-row input {
+  flex: none;
+  margin: 1px 0 0;
+  accent-color: var(--accent);
+}
+.export-tl-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.export-timeline-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg);
+}
+.export-tl-reason {
+  font-size: var(--text-xs);
+  line-height: 14px;
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+.export-tl-meta {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-xs);
+  color: var(--fg-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.export-tl-length {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums slashed-zero;
+}
+.export-tl-meta.exporting {
+  color: var(--fg);
+}
+.export-tl-meta.done {
+  color: var(--success);
+}
+.export-tl-meta.failed {
+  color: var(--danger);
+}
+.export-tl-foot {
+  flex: none;
+  padding: var(--space-3) var(--space-4);
+  box-shadow: inset 0 1px 0 var(--hairline);
+}
+.spinner.small {
+  width: 10px;
+  height: 10px;
+  border-width: 1.5px;
+}
+/* The folded line (stacked dialog only). */
+.export-tl-summary {
+  display: none;
+}
+
+/* How the last export ended, under the settings. */
+.export-result {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-top: var(--space-4);
+  box-shadow: inset 0 1px 0 var(--hairline);
+}
+.export-result-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--fg);
+}
+.tone-success {
+  color: var(--success);
+}
+
+/* The pinned footer: progress on the left, the buttons on the right. */
+.export-dialog .dialog-actions {
+  align-items: center;
+  padding-top: var(--space-4);
+  box-shadow: inset 0 1px 0 var(--hairline);
+}
+.export-foot-status {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-right: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.export-foot-progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.export-foot-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.export-foot-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-sm);
+  color: var(--fg-2);
+  font-variant-numeric: tabular-nums;
+}
+.export-foot-status .export-bar {
+  height: 4px;
+  border-radius: 2px;
+}
+
+@media (max-width: 899px) {
+  .dialog.export-dialog.two {
+    width: 560px !important;
+  }
+  .export-layout.two {
+    display: flex;
+    flex-direction: column;
+  }
+  .export-layout.two > .export-timelines {
+    position: static;
+    min-height: 0;
+  }
+  .export-layout.two .export-tl-panel {
+    position: static;
+  }
+  .export-tl-summary {
+    display: grid;
+    grid-template-columns: 104px minmax(0, 1fr) auto;
+    column-gap: var(--space-5);
+    align-items: center;
+    min-height: 28px;
+  }
+  .export-tl-summary-label {
+    font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
+    color: var(--fg-2);
+  }
+  .export-tl-summary-names {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--fg);
+  }
+  .export-timelines:not(.open) .export-tl-panel {
+    display: none;
+  }
+  .export-timelines.open .export-tl-panel {
+    margin-top: var(--space-2);
+  }
+  .export-timelines .export-timeline-list {
+    max-height: 220px;
+  }
+}
+
+/* The upscale confirm (components/UpscaleConfirm.tsx): two stacked buttons, the best fit first. */
+.upscale-confirm-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.upscale-confirm-actions .btn {
+  width: 100%;
+  justify-content: center;
+}
+.upscale-confirm-actions .btn.primary {
+  font-weight: var(--weight-semibold);
+}

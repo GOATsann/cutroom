@@ -1,0 +1,20 @@
+#!/bin/sh
+# Shipped next to Cutroom in the AppImage (electron-builder.config.cjs: linux.extraFiles).
+#
+# electron-builder's AppImage launcher (AppRun) runs "unshare -Ur true" to guess whether Chromium's
+# sandbox can work, and starts the app with --no-sandbox when that fails. On Ubuntu 23.10 and later
+# it always fails, because AppArmor refuses user namespaces to /usr/bin/unshare, even when
+# Cutroom's own AppArmor profile (cutroom-appimage.apparmor, docs/INSTALL.md) lets Cutroom itself
+# make them. AppRun puts the AppImage's folder first on PATH, so it asks this script instead, which
+# answers for Cutroom:
+# - user namespaces work for every program here: yes;
+# - Cutroom's AppImage profile is installed: yes (Chromium then uses its namespace sandbox);
+# - otherwise: no. AppRun then adds --no-sandbox, and Cutroom refuses to start that way (it says
+#   how to install the profile) unless the person chose to with CUTROOM_NO_SANDBOX=1.
+# Any other use is passed to the system's unshare.
+if [ "$#" -ne 2 ] || [ "$1" != "-Ur" ] || [ "$2" != "true" ]; then
+  exec /usr/bin/unshare "$@"
+fi
+/usr/bin/unshare -Ur true 2> /dev/null && exit 0
+[ -f /etc/apparmor.d/cutroom-appimage ] && exit 0
+exit 1

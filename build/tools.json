@@ -1,0 +1,12 @@
+{
+  "about": "The macOS native tools a release ships, pinned by SHA-256 (docs/RELEASE.md). The build-tools workflow builds them, publishes them as assets of a tools-N release of this repository and prints this file with the real values in its summary: commit it here. release.yml refuses to package a Mac build until it is filled in.",
+  "repo": "GOATsann/cutroom",
+  "tag": "tools-1",
+  "files": {
+    "ffmpeg-mac-arm64.tar.gz": "6d1c17e06b51d25d3ddc2ee492e54399924dfeacf164f0eef298e028a2463d1b",
+    "ffmpeg-mac-x64.tar.gz": "f543aeb1bf3b2d89984af18125b5e6c5a75a02e05706a83916b584670e89a87c",
+    "sdrcopy-mac-universal.tar.gz": "ddf137eced73d70d4dbf5d59f70cfb77298540bcbf1926f6222046ac0e520daa",
+    "whisper-mac-arm64.tar.gz": "d8a62704ea0763e1b6e6413882dc4391f1095e2fdb317acaac2699fb96ceee3c",
+    "whisper-mac-x64.tar.gz": "33ba9a7bf282e6b9dd715ed8e6c63532dc166088bcc830c5ca2e03d04da4c636"
+  }
+}

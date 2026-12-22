@@ -1,0 +1,294 @@
+# Packages Cutroom with electron-builder on each system and, for a version tag (v0.1.0), creates a
+# DRAFT GitHub Release with the files and notes (docs/RELEASE.md). Nothing is published until a
+# maintainer presses Publish on the draft.
+#
+# - Tag push (git tag v0.1.0 && git push origin v0.1.0): every system, then the draft.
+# - Run by hand (Actions > Release > Run workflow, or gh workflow run release.yml --ref <branch>):
+#   the same builds, uploaded as workflow artifacts only (no release, no tag). Use it to test.
+#
+# macOS needs the native tools pinned in build/tools.json (the build-tools workflow makes them).
+# Signing is off until the secrets exist; the jobs pick them up by themselves:
+#   macOS:   CSC_LINK (base64 of a Developer ID Application .p12), CSC_KEY_PASSWORD,
+#            APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID (notarization)
+#   Windows: WIN_CSC_LINK, WIN_CSC_KEY_PASSWORD (a code-signing certificate), when there is one
+#
+# Security rules this file keeps:
+# - The token is read-only everywhere except the draft job, which is the only one that writes.
+# - A secret is given only to the step that uses it, never to a whole job, so npm install scripts
+#   and the build never see a signing key.
+# - Every action is pinned to a full commit SHA (Dependabot proposes the updates).
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      mac:
+        description: Build for macOS
+        type: boolean
+        default: true
+      linux:
+        description: Build for Linux
+        type: boolean
+        default: true
+      windows:
+        description: Build for Windows (untested)
+        type: boolean
+        default: true
+      linux_arm64:
+        description: Also Linux arm64 in a private repository (a public one always builds it)
+        type: boolean
+        default: false
+
+# Read-only by default. The draft job asks for more.
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: '22'
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      linux: ${{ steps.v.outputs.linux }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - id: v
+        name: Read the version (and check the tag)
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          # A test tag (v0.1.0-test.1) makes the same draft, to be deleted after the check (docs/RELEASE.md).
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            case "$GITHUB_REF_NAME" in
+              "v$VERSION" | "v$VERSION"-test.[0-9] | "v$VERSION"-test.[0-9][0-9]) ;;
+              *)
+                echo "The tag $GITHUB_REF_NAME does not match package.json's version $VERSION (it must be v$VERSION, or v$VERSION-test.N for a test)."
+                exit 1
+                ;;
+            esac
+          fi
+          # Linux arm64 runners (ubuntu-24.04-arm) are free for public repositories, so a public
+          # repository always builds arm64. A private one would pay for them: it builds x64 alone
+          # unless the run asks for arm64 (linux_arm64).
+          if [ "$PRIVATE" = false ] || [ "$WANT_ARM" = true ]; then
+            echo 'linux=[{"arch":"x64","runner":"ubuntu-24.04"},{"arch":"arm64","runner":"ubuntu-24.04-arm"}]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'linux=[{"arch":"x64","runner":"ubuntu-24.04"}]' >> "$GITHUB_OUTPUT"
+            echo "Private repository: Linux arm64 is left out (needs a paid runner)."
+          fi
+        env:
+          PRIVATE: ${{ github.event.repository.private }}
+          WANT_ARM: ${{ inputs.linux_arm64 }}
+
+  mac:
+    name: macOS ${{ matrix.arch }}
+    needs: version
+    if: github.event_name == 'push' || inputs.mac
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+          - arch: x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - name: Download the pinned tools
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=$(node -p "require('./build/tools.json').tag || ''")
+          if [ -z "$TAG" ]; then
+            echo "build/tools.json pins no tools release yet: run the build-tools workflow and commit its tools.json (docs/RELEASE.md)."
+            exit 1
+          fi
+          gh release download "$TAG" -D build/tools/dl \
+            -p "ffmpeg-mac-${{ matrix.arch }}.tar.gz" -p "whisper-mac-${{ matrix.arch }}.tar.gz" -p "sdrcopy-mac-universal.tar.gz"
+      - name: Signing keychain (only with the CSC_LINK secret)
+        env:
+          # Empty until the secrets exist (docs/RELEASE.md). Only this step and Package get them.
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          if [ -z "$CSC_LINK" ]; then
+            echo "No CSC_LINK secret: the app is signed ad hoc."
+            exit 0
+          fi
+          KC="$RUNNER_TEMP/tools-signing.keychain-db"
+          echo "$CSC_LINK" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KC"
+          security set-keychain-settings -lut 3600 "$KC"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KC"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KC" -P "$CSC_KEY_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KC" > /dev/null
+          security list-keychains -d user -s "$KC" login.keychain
+          rm -f "$RUNNER_TEMP/cert.p12"
+          ID=$(security find-identity -v -p codesigning "$KC" | awk '/Developer ID Application/ { print $2; exit }')
+          [ -n "$ID" ] || { echo "No Developer ID Application identity in CSC_LINK"; exit 1; }
+          echo "SIGN_ID=$ID" >> "$GITHUB_ENV"
+      - name: Stage the tools (hash-checked against build/tools.json)
+        run: node scripts/stage-mac-tools.mjs --arch "${{ matrix.arch }}" --from build/tools/dl --sign "${SIGN_ID:--}"
+      - name: Package (dmg + zip)
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          # A secret that is not set arrives as an empty variable, and electron-builder takes an empty
+          # CSC_LINK for a certificate path (the project folder: "not a file"). Unset, it signs ad hoc.
+          [ -n "$CSC_LINK" ] || unset CSC_LINK CSC_KEY_PASSWORD
+          [ -n "$APPLE_ID" ] || unset APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
+          npx electron-builder --config electron-builder.config.cjs --mac --${{ matrix.arch }} --publish never
+      - name: Check the app bundle
+        run: |
+          APP=$(find dist -maxdepth 2 -name Cutroom.app -type d | head -1)
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign -dv "$APP" 2>&1 | grep -E '^(Identifier|Signature|TeamIdentifier|Runtime)' || true
+          ls "$APP/Contents/Resources/ffmpeg" "$APP/Contents/Resources/sdrcopy" "$APP/Contents/Resources/whisper"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cutroom-mac-${{ matrix.arch }}
+          path: |
+            dist/*.dmg
+            dist/*.zip
+          if-no-files-found: error
+
+  linux:
+    name: Linux ${{ matrix.arch }}
+    needs: version
+    if: github.event_name == 'push' || inputs.linux
+    strategy:
+      fail-fast: false
+      matrix:
+        # x64 on ubuntu-24.04; arm64 on ubuntu-24.04-arm only when the version job includes it
+        # (public repository, or linux_arm64 asked for).
+        include: ${{ fromJSON(needs.version.outputs.linux) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - name: fpm for the deb (electron-builder's own fpm is x86-64 only)
+        if: matrix.arch == 'arm64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ruby ruby-dev build-essential
+          sudo gem install fpm -v 1.18.0 --no-document
+          echo "USE_SYSTEM_FPM=true" >> "$GITHUB_ENV"
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - name: Package (deb + AppImage)
+        run: npx electron-builder --config electron-builder.config.cjs --linux deb AppImage --${{ matrix.arch }} --publish never
+      - name: Check the deb
+        run: |
+          DEB=$(find dist -maxdepth 1 -name '*.deb' | head -1)
+          dpkg-deb --info "$DEB"
+          mkdir -p "$RUNNER_TEMP/deb" && dpkg-deb --control "$DEB" "$RUNNER_TEMP/deb"
+          grep -q 'chmod 4755' "$RUNNER_TEMP/deb/postinst"
+          dpkg-deb --contents "$DEB" | grep -E 'opt/Cutroom/(chrome-sandbox|resources/apparmor/cutroom)$'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cutroom-linux-${{ matrix.arch }}
+          path: |
+            dist/*.deb
+            dist/*.AppImage
+          if-no-files-found: error
+
+  windows:
+    name: Windows x64 (untested)
+    needs: version
+    if: github.event_name == 'push' || inputs.windows
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - name: Package (NSIS installer)
+        env:
+          # Empty until there is a certificate. Only this step gets them.
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+        run: npx electron-builder --config electron-builder.config.cjs --win nsis --x64 --publish never
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cutroom-windows-x64
+          path: dist/*.exe
+          if-no-files-found: error
+
+  draft:
+    name: Draft release
+    needs: [version, mac, linux, windows]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # The only job that writes: the draft release, and the build provenance of its files.
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: release
+          pattern: cutroom-*
+          merge-multiple: true
+      - name: Files and hashes
+        run: |
+          cp build/linux/cutroom-appimage.apparmor release/
+          cd release && sha256sum -- * | tee SHA256SUMS
+      # A signed statement, kept by GitHub outside the release, that these exact files were built by
+      # this workflow from this commit. Anyone can check a download with
+      #   gh attestation verify <file> --repo GOATsann/cutroom
+      # Attestations are free for public repositories; a private one skips the step.
+      - name: Build provenance
+        if: ${{ !github.event.repository.private }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release/*
+      - name: Notes
+        run: |
+          # The release before this one, for the "all changes" link (none for a first release; test
+          # tags are never named).
+          PREV=$(git describe --tags --abbrev=0 --match 'v*' --exclude 'v*-test.*' "$GITHUB_REF_NAME^" 2>/dev/null || true)
+          node scripts/release-notes.mjs "$VERSION" ${PREV:+"$PREV"} > notes.md
+          cat notes.md
+      - name: Create the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Cutroom $VERSION" --notes-file notes.md release/*
