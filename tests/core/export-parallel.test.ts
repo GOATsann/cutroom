@@ -43,8 +43,10 @@ describe.skipIf(!ffmpeg || !ffprobe)('a parallel export equals the serial one', 
     dir = mkdtempSync(join(tmpdir(), 'cutroom-export-parallel-'));
     a = join(dir, 'a.mp4');
     b = join(dir, 'b.mp4');
+    // No noise substitution in the AAC sound (an older ffmpeg's encoder uses it): the decoder fills such
+    // bands with random noise that depends on where decoding starts, so no two cuts would give equal samples.
     const make = (out: string, picture: string, tone: number, sec: number) => {
-      const r = spawnSync(ffmpeg!, ['-v', 'error', '-y', '-f', 'lavfi', '-i', `${picture}=s=${W}x${H}:r=30:d=${sec}`, '-f', 'lavfi', '-i', `sine=f=${tone}:r=48000:d=${sec}`, '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '14', '-g', '30', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', out], { timeout: 120_000 });
+      const r = spawnSync(ffmpeg!, ['-v', 'error', '-y', '-f', 'lavfi', '-i', `${picture}=s=${W}x${H}:r=30:d=${sec}`, '-f', 'lavfi', '-i', `sine=f=${tone}:r=48000:d=${sec}`, '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '14', '-g', '30', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-aac_pns', '0', '-shortest', out], { timeout: 120_000 });
       if (r.status !== 0) throw new Error(String(r.stderr));
     };
     make(a, 'testsrc2', 330, 14);
