@@ -5,14 +5,14 @@ import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { downloadVerified, ensureBinary, ensureModel, installedBinary, SttSetupError } from '../../src/main/stt/setup';
+import { downloadVerified, ensureModel, installedBinary, SttSetupError } from '../../src/main/stt/setup';
 import { parseWhisperJson, transcribe } from '../../src/main/stt/run';
 import { SttService } from '../../src/main/stt/service';
 import { readSpeed } from '../../src/main/stt/progress';
 import { JobQueue } from '../../src/main/jobQueue';
 import { sttPathIsSafe } from '../../src/main/sttCheck';
 import { findTool } from '../../src/main/ffprobe';
-import { sttTestDir } from './sttCache';
+import { sttTestBinary, sttTestDir } from './sttCache';
 
 /**
  * Speech-to-text on this computer with a real whisper.cpp and the tiny.en model (downloaded once
@@ -42,7 +42,7 @@ beforeAll(async () => {
   work = mkdtempSync(join(tmpdir(), 'cutroom-stt-'));
   wav = join(work, 'speech.wav');
   dir = sttTestDir();
-  await ensureBinary(dir);
+  await sttTestBinary();
   await ensureModel(dir, 'tiny.en');
   // "Hello world. This is a test of automatic captions. We have twenty five apples in the kitchen today."
   expect(speech('hello', wav)).toBe(true);

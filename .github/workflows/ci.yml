@@ -4,7 +4,7 @@
 # Security rules this file keeps (pull requests from forks run it with the contributor's code):
 # - The trigger is pull_request, never pull_request_target, so a fork's code never runs with this
 #   repository's rights.
-# - The token is read-only and no secret is used anywhere.
+# - The token is read-only and no other secret is used anywhere.
 # - Every action is pinned to a full commit SHA (Dependabot proposes the updates).
 #
 # The three job names below are the checks to require on main (Settings > Rules):
@@ -55,14 +55,20 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg
-      # cmake builds the speech-to-text command once (tests/core/sttCache.ts).
-      - name: ffmpeg and cmake (macOS)
+      # The ffmpeg, the Apple helper and the speech-to-text command a macOS release ships, checked
+      # against build/tools.json. Homebrew's ffmpeg has neither libplacebo nor zscale, which the HDR
+      # and HEIC tests need. cmake builds the speech-to-text command once (tests/core/sttCache.ts).
+      - name: The app's own ffmpeg, and cmake (macOS)
         if: runner.os == 'macOS'
         env:
+          GH_TOKEN: ${{ github.token }} # read-only: raises the limit for downloading a public release
           HOMEBREW_NO_AUTO_UPDATE: '1'
           HOMEBREW_NO_INSTALL_CLEANUP: '1'
         run: |
-          brew install ffmpeg
+          TAG=$(node -p "require('./build/tools.json').tag")
+          gh release download "$TAG" -D build/tools/dl -p "ffmpeg-mac-arm64.tar.gz" -p "whisper-mac-arm64.tar.gz" -p "sdrcopy-mac-universal.tar.gz"
+          node scripts/stage-mac-tools.mjs --arch arm64 --from build/tools/dl --sign -
+          echo "$PWD/build/tools/mac-arm64/ffmpeg" >> "$GITHUB_PATH"
           command -v cmake || brew install cmake
       - run: ffmpeg -version
       - run: npm ci --no-audit --no-fund
