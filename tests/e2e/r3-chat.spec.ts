@@ -74,6 +74,14 @@ test('access in Settings, Claude Code’s permission modes, and its questions as
   // Every SDK mode is in the menu, by Claude Code's names.
   await picker.click();
   for (const id of ['default', 'acceptEdits', 'plan', 'auto', 'dontAsk', 'bypassPermissions']) await expect(page.getByTestId(`mode-${id}`)).toBeVisible();
+  // Every row shows its whole name, and nothing runs past the menu's edge.
+  const clipped = await page.locator('.menu').evaluate((menu) => [
+    ...(menu.scrollWidth > menu.clientWidth ? ['the menu'] : []),
+    ...[...menu.querySelectorAll('.menu-label, .menu-hint, .menu-detail')].filter((el) => el.clientWidth === 0 || el.scrollWidth > el.clientWidth).map((el) => el.textContent),
+  ]);
+  expect(clipped).toEqual([]);
+  await expect(page.getByTestId('mode-plan')).toHaveAttribute('aria-checked', 'true');
+  await shot(page, 'r3-mode-menu');
   await page.getByTestId('mode-default').click();
   await expect(picker).toHaveAttribute('data-mode', 'default');
 

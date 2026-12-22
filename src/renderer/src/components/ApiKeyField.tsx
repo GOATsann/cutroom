@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ExternalLink, Trash2 } from 'lucide-react';
-import { CONSOLE_KEYS_URL, type ChatSetup } from '../../../shared/chatSetup';
+import { CLAUDE_CODE_SETUP_URL, CONSOLE_KEYS_URL, type ChatSetup } from '../../../shared/chatSetup';
 import { CLAUDE_KEY } from '../strings';
 import { Button } from './ui';
 
@@ -34,8 +34,22 @@ function plain(e: unknown): string {
   return (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']*': (\w*Error: )?/, '');
 }
 
+/** Where to get what the chat needs: a key from the Claude Console, or Anthropic's Claude Code guide. */
+export function SetupLinks({ testId }: { testId: string }) {
+  return (
+    <div className="setup-links">
+      <button type="button" className="link-btn api-key-get" title={CLAUDE_KEY.getKeyTip} data-testid={`${testId}-get`} onClick={() => void window.cutroom.openExternal(CONSOLE_KEYS_URL)}>
+        {CLAUDE_KEY.getKey} <ExternalLink size={12} strokeWidth={1.75} aria-hidden />
+      </button>
+      <button type="button" className="link-btn api-key-get" title={CLAUDE_KEY.setUpCodeTip} data-testid={`${testId}-code`} onClick={() => void window.cutroom.openExternal(CLAUDE_CODE_SETUP_URL)}>
+        {CLAUDE_KEY.setUpCode} <ExternalLink size={12} strokeWidth={1.75} aria-hidden />
+      </button>
+    </div>
+  );
+}
+
 /**
- * Settings > Agents > Anthropic API key: a password field, Save, Remove, a link to the Claude Console
+ * Settings > Agents > Anthropic API key: a password field, Save, Remove, the setup links
  * and the state line. The typed key leaves the page once, to be saved, and the field is cleared; the
  * page never gets a saved key back, only "ends in".
  */
@@ -113,9 +127,7 @@ export function ApiKeyField() {
           {error}
         </div>
       )}
-      <button type="button" className="link-btn api-key-get" title={CLAUDE_KEY.getKeyTip} data-testid="api-key-get" onClick={() => void window.cutroom.openExternal(CONSOLE_KEYS_URL)}>
-        {CLAUDE_KEY.getKey} <ExternalLink size={12} strokeWidth={1.75} aria-hidden />
-      </button>
+      <SetupLinks testId="api-key" />
     </>
   );
 }

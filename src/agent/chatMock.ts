@@ -422,4 +422,7 @@ export const MOCK_MODELS = [
   { value: 'claude-opus-6', displayName: 'Opus 6', description: 'Newest and most capable' },
   { value: 'claude-sonnet-5-5', displayName: 'Sonnet 5.5', description: 'Fast and capable' },
   { value: 'claude-haiku-5-5', displayName: 'Haiku 5.5', description: 'Fastest' },
+  { value: 'claude-fable-5-2', displayName: 'Fable 5.2', description: 'Most capable for your hardest and longest-running tasks' },
+  { value: 'claude-opus-5-5', displayName: 'Opus 5.5', description: 'Best for everyday, complex tasks' },
+  { value: 'claude-haiku-4-5', displayName: 'Haiku 4.5', description: 'Fastest for quick answers' },
 ];

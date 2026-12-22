@@ -14,6 +14,7 @@ import { EditorHost } from '../../src/agent/editorHost';
 import { CommandError } from '../../src/core';
 import type { ChatEvent } from '../../src/shared/chat';
 import { CHAT_MODELS, DEFAULT_SETTINGS, applySettingsChange, cleanSettings } from '../../src/shared/settings';
+import { splitModels } from '../../src/renderer/src/chatModels';
 import { parseMarks, plainMarks } from '../../src/renderer/src/marks';
 import { newProjectEditor } from './helpers';
 
@@ -215,5 +216,23 @@ describe('help text markup', () => {
     expect(parseMarks('<b>x</b> *y* **open')).toEqual([{ kind: 'text', text: '<b>x</b> *y* **open' }]);
     expect(parseMarks('a ` b')).toEqual([{ kind: 'text', text: 'a ` b' }]);
     expect(plainMarks('Press `Shift+Tab` for **modes**')).toBe('Press Shift+Tab for modes');
+  });
+});
+
+describe('the picker lists older versions apart', () => {
+  const opts = (...labels: string[]) => labels.map((label) => ({ id: label.toLowerCase().replace(/\W+/g, '-'), label }));
+  const names = (list: { label: string }[]) => list.map((m) => m.label);
+  it('keeps the newest of each family and everything with no version, in the order given', () => {
+    const { newest, older } = splitModels(opts('Default (recommended)', 'Fable 5.2', 'Haiku 5.5', 'Opus 5.5', 'Haiku 4.5', 'Opus 5', 'Opus 4.8', 'My gateway model'));
+    expect(names(newest)).toEqual(['Default (recommended)', 'Fable 5.2', 'Haiku 5.5', 'Opus 5.5', 'My gateway model']);
+    expect(names(older)).toEqual(['Haiku 4.5', 'Opus 5', 'Opus 4.8']);
+  });
+  it('compares versions as numbers, with or without "Claude", and keeps two rows of the newest version', () => {
+    const { newest, older } = splitModels(opts('Claude Opus 4.9', 'Opus 4.10', 'Opus 4.10 (1M context)'));
+    expect(names(newest)).toEqual(['Opus 4.10', 'Opus 4.10 (1M context)']);
+    expect(names(older)).toEqual(['Claude Opus 4.9']);
+  });
+  it('the built-in list has no older versions', () => {
+    expect(splitModels(CHAT_MODELS).older).toEqual([]);
   });
 });

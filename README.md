@@ -113,11 +113,13 @@ An agent reads your project and edits it through the same commands you use. Its 
 timeline under its own name, one undo step per script. An agent can also work on a separate
 version of a timeline that you accept or reject.
 
-- **Built-in chat.** The chat is Claude, through Anthropic's Claude Agent SDK. Add an Anthropic
-  API key in Settings > Agents (or use a supported cloud provider through the environment). The
-  chat runs Anthropic's own Claude Code program. Each message carries the playhead, the selection and the open
-  comments. Tool calls show as cards with Show on timeline and Undo all. You choose how much the
-  chat may touch: "Project and Cutroom tools" or "All files and tools".
+- **Built-in chat.** The chat is Claude, through Anthropic's Claude Agent SDK. It works with either
+  of these: [Claude Code](https://code.claude.com/docs/en/setup) set up on your computer, which
+  Cutroom finds by itself, or an [Anthropic API key](https://platform.claude.com/settings/keys)
+  that you add in Settings > Agents. A supported cloud provider works through the environment.
+  Each message carries the playhead, the selection and the open comments. Tool calls show as cards
+  with Show on timeline and Undo all. You choose how much the chat may touch: "Project and Cutroom
+  tools" or "All files and tools".
 - **Other agents, while the app is open.** Cutroom has an MCP server on `127.0.0.1` with one key
   per agent. Settings > Agents shows the command to connect.
 - **Other agents, with the app closed.** `node bin/cutroom.mjs mcp --project <file>` serves the
@@ -132,8 +134,8 @@ How to connect, the tools, the API and example scripts are in [docs/AGENTS.md](d
 - The macOS builds will not be signed or notarized by Apple at first, so macOS asks before the
   first start. The Windows installer is built but has never been run, and it is not signed.
 - There is no automatic update. Cutroom tells you when a new version is out and you download it.
-- The chat is set up with an Anthropic API key (or a cloud provider), and what you send in the chat
-  goes to Anthropic. See [docs/PRIVACY.md](docs/PRIVACY.md).
+- The chat needs Claude Code on your computer, an Anthropic API key or a cloud provider. What you
+  send in the chat goes to Anthropic (or to that provider). See [docs/PRIVACY.md](docs/PRIVACY.md).
 - The stdio MCP command needs a source checkout and Node. With the app closed it cannot make
   captions, animations, cut-outs or templates, cannot rename projects, and leaves text out of
   preview renders.

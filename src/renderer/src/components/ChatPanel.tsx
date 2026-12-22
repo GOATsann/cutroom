@@ -42,10 +42,10 @@ import { afterContent, afterJump, afterScroll, groupImages, groupState, groupToo
 import { Markdown } from './Markdown';
 import { formatTimecode } from '../../../core';
 import { usePlayheadValue, type PlayheadSource } from '../playhead';
-import { DEFAULT_CHAT_MODEL, type ChatModel } from '../../../shared/settings';
-import { modelName, modelOptions, useChatModels } from '../chatModels';
+import { DEFAULT_CHAT_MODEL, type ChatModel, type ChatModelOption } from '../../../shared/settings';
+import { modelName, modelOptions, splitModels, useChatModels } from '../chatModels';
 import { CHAT_ACCESS, CHAT_CONTINUED, CHAT_NAME, CHAT_STOPPED, CLAUDE_KEY } from '../strings';
-import { useChatSetup } from './ApiKeyField';
+import { SetupLinks, useChatSetup } from './ApiKeyField';
 
 
 /** The first line of a text, for one-line rows. */
@@ -736,6 +736,23 @@ export function ChatPanel(p: PanelProps) {
 
   const card: CardProps = { onShowClips: p.onShowClips, onUndoEdit: p.onUndoEdit, editState: p.editState, onNotice: p.onNotice, aspect: p.frameAspect ?? 16 / 9 };
 
+  // The model menu's rows: a check on the one in use.
+  const { newest, older } = splitModels(modelOptions(models, p.model ?? DEFAULT_CHAT_MODEL));
+  const modelRows = (list: readonly ChatModelOption[], section: string, hints: boolean): MenuItem[] =>
+    list.map((m, i) => {
+      const checked = m.id === (p.model ?? DEFAULT_CHAT_MODEL);
+      return {
+        label: m.label,
+        // Only a text that fits on one line; Settings > Agents shows them all in full.
+        ...(hints && m.description && m.description.length <= 45 ? { hint: m.description } : {}),
+        checked,
+        ...(checked ? { icon: Check } : {}),
+        testId: `picker-model-${m.id}`,
+        ...(i === 0 ? { section } : {}),
+        onSelect: () => p.onModel?.(m.id as ChatModel),
+      };
+    });
+
   return (
     <aside
       className={`pane chat-pane${p.overlay ? ' overlay' : ''}`}
@@ -856,6 +873,7 @@ export function ChatPanel(p: PanelProps) {
             <Button size="sm" variant="primary" icon={KeyRound} testId="setup-card-key" onClick={() => p.onOpenKey?.()}>
               {CLAUDE_KEY.add}
             </Button>
+            <SetupLinks testId="setup-card" />
             <div className="empty-line">
               {CLAUDE_KEY.cardOutside}{' '}
               <button type="button" className="link" onClick={() => p.onManageAgents?.()} data-testid="setup-card-agents">
@@ -1159,9 +1177,17 @@ export function ChatPanel(p: PanelProps) {
           label={CHAT_ACCESS.modeLabel}
           onClose={modeMenu.close}
           items={[
-            ...CHAT_MODES.map((m) => ({ label: CHAT_ACCESS.modes[m], detail: CHAT_ACCESS.modeTips[m], icon: m === p.chat.mode ? Check : ShieldQuestion, testId: `mode-${m}`, onSelect: () => setMode(m) })),
+            ...CHAT_MODES.map((m, i) => ({
+              label: CHAT_ACCESS.modes[m],
+              hint: CHAT_ACCESS.modeTips[m],
+              checked: m === p.chat.mode,
+              ...(m === p.chat.mode ? { icon: Check } : {}),
+              ...(i === 0 ? { section: CHAT_ACCESS.modeLabel } : {}),
+              testId: `mode-${m}`,
+              onSelect: () => setMode(m),
+            })),
             // The access (what Claude can reach) lives in Settings > Agents: a link to it, naming the current one.
-            ...(p.onOpenAccess ? [{ label: CHAT_ACCESS.changeAccess, detail: p.chat.access === 'full' ? CHAT_ACCESS.full : CHAT_ACCESS.web, title: CHAT_ACCESS.changeAccessTip, icon: Settings2, section: CHAT_ACCESS.access, testId: 'mode-access', onSelect: () => p.onOpenAccess?.() }] : []),
+            ...(p.onOpenAccess ? [{ label: CHAT_ACCESS.changeAccess, hint: p.chat.access === 'full' ? CHAT_ACCESS.full : CHAT_ACCESS.web, title: CHAT_ACCESS.changeAccessTip, icon: Settings2, section: CHAT_ACCESS.access, testId: 'mode-access', onSelect: () => p.onOpenAccess?.() }] : []),
           ]}
         />
       )}
@@ -1172,15 +1198,9 @@ export function ChatPanel(p: PanelProps) {
           onClose={picker.close}
           items={[
             // The built-in chat runs Claude: pick the model (it applies from your next message).
-            ...modelOptions(models, p.model ?? DEFAULT_CHAT_MODEL).map((m, i) => ({
-              label: m.label,
-              detail: m.description,
-              // The model in use has a check instead of the sparkle.
-              icon: m.id === (p.model ?? DEFAULT_CHAT_MODEL) ? Check : Sparkle,
-              testId: `picker-model-${m.id}`,
-              ...(i === 0 ? { section: 'Claude · built-in' } : {}),
-              onSelect: () => p.onModel?.(m.id as ChatModel),
-            })),
+            ...modelRows(newest, 'Claude · built-in', true),
+            // Older versions: names only, so the list stays short.
+            ...modelRows(older, 'Older models', false),
             // Other agents connect over MCP from their own apps; chatting with them here comes later.
             { label: 'Codex', detail: 'coming later', icon: Plug, disabled: true, section: 'Other agents in this chat', testId: 'picker-later-codex', onSelect: () => undefined },
             { label: 'Gemini CLI and others', detail: 'coming later', icon: Plug, disabled: true, testId: 'picker-later-acp', onSelect: () => undefined },

@@ -971,17 +971,18 @@ chat, never instead of it; Cmd+\\ hides everything on the right but the rail.
 Your choice is remembered.
 
 The chat runs a Claude Code session through the Claude Agent SDK, and it needs
-a way to reach Claude. Settings > Agents takes an **Anthropic API key**. You
-can use a supported cloud provider instead (Amazon Bedrock, Google Vertex AI
+a way to reach Claude. When [Claude Code](https://code.claude.com/docs/en/setup)
+is set up on this computer, the chat uses it, and Settings > Agents says "Using
+this computer's Claude Code setup". Or add an
+[Anthropic API key](https://platform.claude.com/settings/keys) in Settings >
+Agents; a saved key is used first. You can also use a supported cloud provider (Amazon Bedrock, Google Vertex AI
 or Microsoft Foundry) through the environment variables Claude Code reads for
 that provider. Cutroom passes its own environment on to the session, so start
 Cutroom from a terminal that has those variables set: an app started from the
 Finder, the Dock or a desktop launcher does not see the variables of your
 shell. Until one of these is set up, the panel shows a "Set up the chat" card
-with an "Add an API key" button. Usage is billed to the account behind the key or the provider.
-Cutroom takes nothing away from the Claude Code program: when that program is
-already set up on this computer, Settings > Agents says "Using this computer's
-Claude Code setup" and the card does not show.
+with an "Add an API key" button and links to get a key or set up Claude Code.
+Usage with a key or a provider is billed to the account behind it.
 
 The chat header's name is a picker: Claude's model for this chat (it applies
 from your next message) and "Manage agents…". Codex, Gemini CLI and other

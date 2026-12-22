@@ -20,6 +20,8 @@
 
 /** Where a new key is made: the Claude Console's key page. */
 export const CONSOLE_KEYS_URL = 'https://platform.claude.com/settings/keys';
+/** How to install and set up Claude Code: Anthropic's own guide. */
+export const CLAUDE_CODE_SETUP_URL = 'https://code.claude.com/docs/en/setup';
 
 /** What the page may know about the saved key: never the key itself. */
 export interface ApiKeyStatus {

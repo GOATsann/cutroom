@@ -148,6 +148,8 @@ export interface MenuItem {
   testId?: string;
   /** Quiet text at the right of the row (for example a relative date). */
   detail?: string;
+  /** A sentence about the choice, on its own line under the label (as in a select's list). */
+  hint?: string;
   /** Starts a new group: a hairline and this small heading above the row ("" for only the line). */
   section?: string;
   /** An edit is set here (the clip bar's dot): by you, or tinted as an agent's. */
@@ -186,11 +188,14 @@ export function Menu({
     setPos({ left: Math.max(8, left), top });
   }, [anchor]);
   useDismiss(ref, onClose, { outsideClick: true });
-  // Focus the first item once, when the menu opens (never again on re-render), and
+  // Focus one item once, when the menu opens (never again on re-render), and
   // give focus back to where it was when the menu closes.
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
-    ref.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
+    // A menu of choices opens on the chosen one.
+    const first = ref.current?.querySelector<HTMLButtonElement>('button[aria-checked=true]:not(:disabled)') ?? ref.current?.querySelector<HTMLButtonElement>('button:not(:disabled)');
+    first?.focus({ preventScroll: true });
+    if (ref.current && first) keepInList(ref.current, first);
     return () => {
       if (before && before !== document.body && document.contains(before) && !document.activeElement?.closest('input, textarea')) {
         before.focus({ preventScroll: true });
@@ -219,7 +224,7 @@ export function Menu({
     list[next].focus();
   };
   return createPortal(
-    <div className="menu" role="menu" aria-label={label} ref={ref} style={{ left: pos.left, top: pos.top }} onKeyDown={onKeyDown}>
+    <div className={`menu${items.some((it) => it.hint) ? ' has-hints' : ''}`} role="menu" aria-label={label} ref={ref} style={{ left: pos.left, top: pos.top }} onKeyDown={onKeyDown}>
       {items.map((it, i) => (
         <Fragment key={`${i}:${it.label}`}>
           {it.section !== undefined && i > 0 && <div className="menu-sep" role="separator" />}
@@ -232,7 +237,7 @@ export function Menu({
             type="button"
             role={it.checked === undefined ? 'menuitem' : 'menuitemradio'}
             aria-checked={it.checked}
-            className={`menu-item${it.danger ? ' danger' : ''}${it.mark ? ` marked ${it.mark}` : ''}`}
+            className={`menu-item${it.hint ? ' has-hint' : ''}${it.danger ? ' danger' : ''}${it.mark ? ` marked ${it.mark}` : ''}`}
             disabled={it.disabled}
             data-testid={it.testId}
             data-mark={it.mark}
@@ -251,7 +256,14 @@ export function Menu({
             ) : (
               <span className="menu-icon-gap" />
             )}
-            <span className="menu-label">{it.label}</span>
+            {it.hint ? (
+              <span className="menu-text">
+                <span className="menu-label">{it.label}</span>
+                <span className="menu-hint">{it.hint}</span>
+              </span>
+            ) : (
+              <span className="menu-label">{it.label}</span>
+            )}
             {it.detail && <span className="menu-detail mono">{it.detail}</span>}
             {it.shortcut && <Kbd combo={it.shortcut} />}
           </button>
