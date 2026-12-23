@@ -19,8 +19,9 @@ Footage: Tears of Steel, (CC) Blender Foundation, mango.blender.org, CC BY 3.0.
 
 Cutroom is early (0.x). Project files and the agent API can still change between versions.
 
-**Downloads:** there are no downloads yet. The first release is being prepared. Until then,
-[build it from source](#build-from-source).
+**Downloads:** get the file for your computer from the
+[release page](https://github.com/GOATsann/cutroom/releases). [docs/INSTALL.md](docs/INSTALL.md) has the
+steps for each system. You can also [build it from source](#build-from-source).
 
 **Platforms:** tested on macOS and Linux. Available on Windows, but not tested there.
 
@@ -143,7 +144,7 @@ How to connect, the tools, the API and example scripts are in [docs/AGENTS.md](d
 
 ## Limits
 
-- The macOS builds will not be signed or notarized by Apple at first, so macOS asks before the
+- The macOS builds are not signed or notarized by Apple yet, so macOS asks before the
   first start. The Windows installer is built but has never been run, and it is not signed.
 - There is no automatic update. Cutroom tells you when a new version is out and you download it.
 - The chat needs Claude Code on your computer, an Anthropic API key or a cloud provider. What you
