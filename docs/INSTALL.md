@@ -13,15 +13,16 @@ sections below. To build Cutroom yourself instead, see "Build from source" in th
 3. Open it the first time as described below. After that it opens like any app.
 
 **This build is not signed by Apple yet**, so the first time macOS stops it with "Apple could not
-verify Cutroom is free of malware" (or "Cutroom can't be opened because the developer cannot be
-verified"). That is the message for every app from outside the App Store that is not notarized; it
+verify Cutroom is free of malware" (on macOS 13 and 14: "Cutroom can't be opened because Apple
+cannot check it for malicious software", or "because the developer cannot be verified"). That is the message for every app from outside the App Store that is not notarized; it
 does not mean something was found. To open it:
 
 - **macOS 15 Sequoia and later:** double-click Cutroom and press Done. Then open System Settings >
   Privacy & Security, scroll down to Security, where it says "Cutroom was blocked to protect your
   Mac", and press **Open Anyway**. Enter your password, then press **Open Anyway** once more.
 - **macOS 13 and 14:** in Applications, right-click (or Control-click) Cutroom and choose **Open**,
-  then **Open** in the question. (System Settings > Privacy & Security > Open Anyway works too.)
+  then **Open** in the question. A double-click shows only OK, with no way to open it. If the
+  question has no Open button, press OK, then use System Settings > Privacy & Security > **Open Anyway**.
 - **From a terminal (any version):** `xattr -dr com.apple.quarantine /Applications/Cutroom.app`
   takes away the "downloaded from the internet" mark, so macOS does not ask.
 
