@@ -6,7 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). While the version is 0.x, project
 files and the agent API can change between minor versions.
 
-## [0.1.0] - Unreleased
+## [0.1.0] - 2026-12-23
 
 The first public version.
 
@@ -54,7 +54,8 @@ The first public version.
 - **Checks.** Safe zones for Instagram Reels, TikTok and YouTube Shorts, a pacing check, and a
   check for text or pictures that cover a face.
 - **Comments and markers** on the timeline. Comments follow their clip and can be resolved.
-- **Built-in chat with Claude**, through Anthropic's Claude Agent SDK, with two access levels.
+- **Built-in chat with Claude**, through Anthropic's Claude Agent SDK, with two access levels. It
+  works with Claude Code on your computer or an Anthropic API key.
 - **MCP server for other agents**, over HTTP on this computer while the app is open and over
   stdio from a source checkout. Agents edit with sandboxed scripts against a typed Cutroom API.
 - **Render machines.** Animations, remove background, export and auto captions can run on

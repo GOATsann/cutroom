@@ -1,8 +1,5 @@
 # Installing Cutroom
 
-There are no downloads yet; see the [README's Status](../README.md#status). The steps below
-apply from the first release on.
-
 Download the file for your computer from the
 [release page](https://github.com/GOATsann/cutroom/releases). The release notes repeat the
 sections below. To build Cutroom yourself instead, see "Build from source" in the
