@@ -94,8 +94,9 @@ hash matches (`ensureBinary`'s packaged command); from then on the usual checks 
 
 **A test run without a tag**: Actions > Release > Run workflow on any branch (or
 `gh workflow run release.yml --ref <branch>`); untick the systems you do not want. It builds the
-same files and keeps them as the run's artifacts (Summary page), and makes no release. The Mac jobs
-need step 1 done first. GitHub offers "Run workflow" only for workflow files that are on the default
+same files and keeps them as the run's artifacts (Summary page), and makes no release. Untick
+`keep_files` to only check the builds: in a public repository any signed-in GitHub user can download
+a run's files. The Mac jobs need step 1 done first. GitHub offers "Run workflow" only for workflow files that are on the default
 branch: for a workflow change that is not on the default branch yet, test with tags instead (a `tools-N` tag for the tools; a test
 tag `v0.1.0-test.1` (`v` + the package version + `-test.N`) for the app, which makes the same draft
 release, to delete afterwards with `gh release delete v0.1.0-test.1 --cleanup-tag`).
@@ -126,7 +127,10 @@ release, to delete afterwards with `gh release delete v0.1.0-test.1 --cleanup-ta
 - `linux` (x64 on ubuntu-24.04, arm64 on ubuntu-24.04-arm; arm64 only when the repository is public or
   a hand run ticks `linux_arm64`, since private repositories pay for those runners): deb and AppImage; checks the deb's
   after-install step and that the sandbox helper and the AppArmor profile are in it.
-- `windows` (x64): NSIS installer. Built, never run.
+- `windows` (x64): NSIS installer. The unpacked app is started once; the installer itself is not run.
+- Every system: `scripts/check-packaged-app.mjs` starts the packaged app (on Linux from the installed
+  deb, in Chromium's sandbox), makes a new project and runs the programs in the app. A build that does
+  not start stops the release.
 - `draft` (tags only): the files, `SHA256SUMS`, the AppImage's AppArmor profile, the notes; `gh release
   create --draft`.
 
@@ -137,25 +141,10 @@ unsigned), with the hardened runtime off, and users open it once by hand (INSTAL
 secrets are there the same workflow signs, turns the hardened runtime on and notarizes, with no
 change to any file.
 
-**Before the first signed build: narrow the hardened-runtime entitlements.** Today
-`build/entitlements.mac.inherit.plist` gives five exceptions to every nested program that
-electron-builder signs, including Electron's own helpers. The helpers need only `allow-jit`. The
-other four (`allow-unsigned-executable-memory`, `disable-executable-page-protection`,
-`allow-dyld-environment-variables`, `disable-library-validation`) are for the Agent SDK's `claude`
-command alone, and on the helpers they would let another local program load its own library into a
-notarized Cutroom helper. None of this has an effect while the app is signed ad hoc, because the
-hardened runtime is off. Do this before the secrets are added:
-
-1. Reduce `build/entitlements.mac.inherit.plist` to `com.apple.security.cs.allow-jit`.
-2. Decide how the `claude` command is signed. It is Anthropic's program and arrives signed by
-   Anthropic. Add its path
-   (`Contents/Resources/app.asar.unpacked/node_modules/@anthropic-ai/claude-agent-sdk-darwin-*/claude`)
-   to `mac.signIgnore` so electron-builder leaves it as published, and have `scripts/after-pack.cjs`
-   compare its SHA-256 with the file in the npm package. If it turns out that it must be signed again
-   to run inside the app, sign it in a step of your own with a separate plist that holds the five
-   entitlements, as `scripts/stage-mac-tools.mjs` does for the tools.
-3. Try it on a throwaway signed build first. This has not been tested with electron-builder 26:
-   check that the chat starts, that the tools run, and that notarization accepts the bundle.
+The app and Electron's helpers get one hardened-runtime exception, `allow-jit`
+(`build/entitlements.mac.plist`, `build/entitlements.mac.inherit.plist`). The Agent SDK's `claude`
+command keeps Anthropic's signature: electron-builder leaves it alone (`signIgnore`), and
+`scripts/after-pack.cjs` compares it with the file in the npm package before and after signing.
 
 **macOS** (needs the Apple Developer Program, \$99 a year, enrolled as a person or a company):
 1. developer.apple.com > Certificates > + > **Developer ID Application**. Make the request with
@@ -178,8 +167,8 @@ hardened runtime is off. Do this before the secrets are added:
 What then happens: the workflow imports the certificate into a temporary keychain and
 `stage-mac-tools.mjs` signs ffmpeg, ffprobe, libMoltenVK, whisper-cli and the helper with the hardened
 runtime, a secure timestamp and no entitlements; electron-builder signs the rest with
-`build/entitlements.mac.plist` (the app: JIT for V8) and `build/entitlements.mac.inherit.plist` (every
-other program in the app; see the step above about narrowing it first), then notarizes and staples.
+`build/entitlements.mac.plist` (the app: JIT for V8) and `build/entitlements.mac.inherit.plist` (Electron's
+helpers), then notarizes and staples.
 
 **Windows** (optional; unsigned installers make SmartScreen warn): an OV or EV code-signing
 certificate as a `.pfx`, then secrets `WIN_CSC_LINK` (base64 of the `.pfx`) and

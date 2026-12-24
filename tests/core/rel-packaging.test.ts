@@ -90,6 +90,18 @@ describe('the packager configuration', () => {
     expect(read('build/entitlements.mac.plist')).not.toContain('audio-input');
   });
 
+  it('gives the app and its helpers no hardened-runtime exception but the JIT', () => {
+    for (const file of ['build/entitlements.mac.plist', 'build/entitlements.mac.inherit.plist']) {
+      expect([...read(file).matchAll(/<key>([^<]+)<\/key>/g)].map((m) => m[1]), file).toEqual(['com.apple.security.cs.allow-jit']);
+    }
+    expect(config.mac.signIgnore.join(' ')).toContain('claude-agent-sdk');
+  });
+
+  it('the release workflow starts every packaged app before it makes a draft', () => {
+    const workflow = read('.github/workflows/release.yml');
+    expect(workflow.match(/scripts\/check-packaged-app\.mjs/g)).toHaveLength(3);
+  });
+
   it("the deb sets Chromium's sandbox up: the helper root-owned 4755, and the AppArmor profile for the installed path", () => {
     const post = read(config.deb.afterInstall);
     expect(post).toContain('chown root:root "$APP_DIR/chrome-sandbox"');
