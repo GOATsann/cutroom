@@ -40,6 +40,10 @@ on:
         description: Also Linux arm64 in a private repository (a public one always builds it)
         type: boolean
         default: false
+      keep_files:
+        description: Keep the files on the run's page (in a public repository any signed-in GitHub user can download them)
+        type: boolean
+        default: true
 
 # Read-only by default. The draft job asks for more.
 permissions:
@@ -167,7 +171,13 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$APP"
           codesign -dv "$APP" 2>&1 | grep -E '^(Identifier|Signature|TeamIdentifier|Runtime)' || true
           ls "$APP/Contents/Resources/ffmpeg" "$APP/Contents/Resources/sdrcopy" "$APP/Contents/Resources/whisper"
+      - name: Start the app
+        timeout-minutes: 6
+        run: |
+          APP=$(find dist -maxdepth 2 -name Cutroom.app -type d | head -1)
+          node scripts/check-packaged-app.mjs "$APP/Contents/MacOS/Cutroom" "$APP/Contents/Resources"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: github.event_name == 'push' || inputs.keep_files
         with:
           name: cutroom-mac-${{ matrix.arch }}
           path: |
@@ -211,7 +221,14 @@ jobs:
           mkdir -p "$RUNNER_TEMP/deb" && dpkg-deb --control "$DEB" "$RUNNER_TEMP/deb"
           grep -q 'chmod 4755' "$RUNNER_TEMP/deb/postinst"
           dpkg-deb --contents "$DEB" | grep -E 'opt/Cutroom/(chrome-sandbox|resources/apparmor/cutroom)$'
+      - name: Install the deb and start the app (in Chromium's sandbox)
+        timeout-minutes: 10
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb "./$(find dist -maxdepth 1 -name '*.deb' | head -1)"
+          xvfb-run -a -s '-screen 0 1440x900x24' node scripts/check-packaged-app.mjs /opt/Cutroom/cutroom /opt/Cutroom/resources
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: github.event_name == 'push' || inputs.keep_files
         with:
           name: cutroom-linux-${{ matrix.arch }}
           path: |
@@ -239,7 +256,11 @@ jobs:
           WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
           WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
         run: npx electron-builder --config electron-builder.config.cjs --win nsis --x64 --publish never
+      - name: Start the app
+        timeout-minutes: 6
+        run: node scripts/check-packaged-app.mjs dist/win-unpacked/Cutroom.exe dist/win-unpacked/resources
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: github.event_name == 'push' || inputs.keep_files
         with:
           name: cutroom-windows-x64
           path: dist/*.exe

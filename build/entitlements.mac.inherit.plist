@@ -2,25 +2,16 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
   Entitlements electron-builder gives every other program it signs inside Cutroom.app:
-  - Electron's helpers (renderer, GPU, plugin, utility): allow-jit (V8).
-  - The Claude Agent SDK's native command (node_modules/@anthropic-ai/claude-agent-sdk-darwin-*/claude,
-    unpacked from app.asar). It is a Bun program; Bun's own signing guide asks for these five
-    (JavaScriptCore's JIT, and the libraries and settings it loads at run time).
-  Cutroom's own tools (ffmpeg, ffprobe, libMoltenVK, whisper-cli, cutroom-sdrcopy) are NOT signed
-  with these: scripts/stage-mac-tools.mjs signs them with no entitlements at all, and
-  electron-builder leaves them alone (signIgnore).
+  Electron's helpers (renderer, GPU, plugin, utility) and frameworks. Only allow-jit, for V8. Nothing
+  wider: another program on the computer could otherwise load its own library into a helper.
+  Two kinds of program are NOT signed with these (signIgnore in electron-builder.config.cjs):
+  - Cutroom's own tools (ffmpeg, ffprobe, libMoltenVK, whisper-cli, cutroom-sdrcopy):
+    scripts/stage-mac-tools.mjs signs them with no entitlements at all.
+  - The Claude Agent SDK's command: it keeps Anthropic's own signature.
 -->
 <plist version="1.0">
 <dict>
   <key>com.apple.security.cs.allow-jit</key>
-  <true/>
-  <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
-  <true/>
-  <key>com.apple.security.cs.disable-executable-page-protection</key>
-  <true/>
-  <key>com.apple.security.cs.allow-dyld-environment-variables</key>
-  <true/>
-  <key>com.apple.security.cs.disable-library-validation</key>
   <true/>
 </dict>
 </plist>
