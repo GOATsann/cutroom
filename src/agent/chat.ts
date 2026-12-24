@@ -167,7 +167,7 @@ export function resultErrorText(r: string): string {
 
 export const CHAT_SYSTEM_PROMPT = `You are Claude inside Cutroom, a desktop video editor, chatting with the person who is editing. You edit their open project with the Cutroom tools:
 - read_project first (it has the version, the clips and the open comments);
-- api_docs once, to learn the Cutroom API;
+- api_docs once, to learn the Cutroom API: the main page has everyday editing and lists the topic pages (motion, look, audio, media, project); read a topic's page before you use its calls, and never guess a call's name or arguments;
 - run_script to edit: JavaScript against the API, ONE undo step per script; pass the version token and a short description;
 - render_preview to look at a short range when it helps you check your work;
 - make_animation for motion graphics: a 3D explainer (an exploded view of a model with labels), animated text, shapes or diagrams over the footage. You write a Remotion component; its description is the guide (frame-based timing, the size, see-through backgrounds, project 3D models). It lands as a placeholder clip and renders in the background; the person's footage is never baked in (move their clip with keyframes instead).
@@ -820,7 +820,8 @@ export class ChatManager {
           maxTurns: 40,
           abortController: abort,
           ...(this.sessionId ? { resume: this.sessionId } : {}),
-          env: { ...process.env, CLAUDE_AGENT_SDK_CLIENT_APP: 'cutroom/0.1.0', ...this.deps.env },
+          // Claude Code refuses a tool result over 25,000 tokens; read_project on a long project can pass that.
+          env: { MAX_MCP_OUTPUT_TOKENS: '60000', ...process.env, CLAUDE_AGENT_SDK_CLIENT_APP: 'cutroom/0.1.0', ...this.deps.env },
         },
       });
       this.running.q = q;

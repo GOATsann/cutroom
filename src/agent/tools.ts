@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { CommandError, type Author } from '../core';
-import { API_DOCS } from '../api/apiDocs.generated';
+import { API_PAGES } from '../api/apiDocs.generated';
 import { toFrames } from '../api/time';
 import { cleanLabel } from '../api/session';
 import { MAX_ANIMATION_WAIT_SECONDS, SUBJECT_WAIT_PREVIEW_MS, type AgentService } from './service';
@@ -219,13 +219,15 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'api_docs',
     title: 'Cutroom API reference',
-    description: 'The typed reference for the Cutroom API that run_script code calls (every function, its arguments and the shapes it returns), with examples. Read it once before writing scripts. With { page: "editing" }: the editing guide (where text goes so it never covers a face or the action, pacing, audio, picture, and how to check your work); read it before editing footage.',
+    description: 'The typed reference for the Cutroom API that run_script code calls (functions, their arguments and the shapes they return), with examples. Read the main page once before writing scripts: it has everyday editing and lists what the other pages have. Read a topic page before you use its calls: "motion" (speed curves, animated text, shapes, counters, animations), "look" (masks, borders, green screen, background removal), "audio" (sound effects, ducking, bleeps, beats), "media" (background jobs on files), "project" (timelines, proposals, templates, presets, safe zones, export). With { page: "editing" }: the editing guide (where text goes so it never covers a face or the action, pacing, audio, picture, and how to check your work); read it before editing footage.',
     shape: {
-      page: z.enum(['api', 'editing']).optional().describe('"api" (the default): the API reference. "editing": the editing guide.'),
+      page: z.enum(['api', 'motion', 'look', 'audio', 'media', 'project', 'editing']).optional().describe('"api" (the default): everyday editing, and what the topic pages have. "motion", "look", "audio", "media", "project": the rest of the API by topic. "editing": the editing guide.'),
     },
     readOnly: true,
     async run(args) {
-      return text(args.page === 'editing' ? EDITING_GUIDE_DOC : API_DOCS);
+      if (args.page === 'editing') return text(EDITING_GUIDE_DOC);
+      const page = String(args.page ?? 'api');
+      return text(Object.hasOwn(API_PAGES, page) ? API_PAGES[page as keyof typeof API_PAGES] : API_PAGES.api);
     },
   },
 ];

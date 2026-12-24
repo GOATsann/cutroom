@@ -178,8 +178,10 @@ describe('AgentService: read, run, commit', () => {
       expect(r.ok, `example ${i + 1} failed: ${(r as { error?: string }).error}\n${code}`).toBe(true);
     }
     expect(ed.doc.comments).toHaveLength(0);
-    // Edits stay on the clip: no new video track; the derived file was swapped into one clip.
-    expect(ed.doc.tracks.filter((t) => t.kind === 'video')).toHaveLength(1);
+    // Edits stay on the clip. Only the "put a file on the timeline" example makes a video track, with its one clip.
+    const added = ed.doc.tracks.filter((t) => t.kind === 'video' && t.id !== v.id);
+    expect(added).toHaveLength(1);
+    expect(ed.doc.clips.filter((c) => c.trackId === added[0].id).map((c) => [c.mediaId, c.start])).toEqual([['m1', ed.doc.settings.fps]]);
     const derived = ed.doc.clips.filter((c) => c.mediaId && c.mediaId !== 'm1');
     expect(derived).toHaveLength(1);
     // The intro's edits are marked with the agent; the example's resetEdit took its look back off.

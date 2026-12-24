@@ -30,6 +30,7 @@
 export type Time = number | string;
 export type ClipRef = string | { id: string };
 export type TrackRef = string | { id: string };
+/** A media file: the object, its id, or its exact name when no other file has that name. */
 export type MediaRef = string | { id: string };
 export type CommentRef = string | { id: string };
 /** A timeline by id, by name, or as an object with an id. */

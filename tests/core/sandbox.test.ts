@@ -178,6 +178,10 @@ describe('QuickJS sandbox', () => {
     expect((outcome as { error: string }).error).toMatch(/Unknown method 'ech'\. Did you mean 'echo'\?.*api_docs/);
     const nested = await sandboxed(`await cutroom.comments.ad({});`);
     expect((nested.outcome as { error: string }).error).toMatch(/Unknown method 'comments\.ad'\. Did you mean 'comments\.add'\?/);
+    // A far guess gets no wrong suggestion, but the way to read the project.
+    const far = (await sandboxed(`await cutroom.read();`)).outcome as { error: string };
+    expect(far.error).toMatch(/Unknown method 'read'\. cutroom\.project\(\) reads the project/);
+    expect(far.error).not.toMatch(/Did you mean/);
     expect(calls).toHaveLength(0);
     // Awaiting the namespace itself is harmless (no "then" error).
     expect((await sandboxed(`const c = await cutroom.comments; return typeof c.add;`)).outcome).toMatchObject({ ok: true, value: 'function' });

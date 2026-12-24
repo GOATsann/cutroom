@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { CommandError, StaleVersionError, type Editor } from '../../src/core';
 import { ScriptSession, SCRIPT_LIMITS, type MediaHost, type ScriptCommit } from '../../src/api/session';
 import { toFrames } from '../../src/api/time';
-import { API_DOCS } from '../../src/api/apiDocs.generated';
+import { API_DOCS, API_PAGES } from '../../src/api/apiDocs.generated';
+import { TOOLS, type ToolEnv } from '../../src/agent/tools';
 import { AgentJobs } from '../../src/agent/jobs';
 import { JobQueue } from '../../src/main/jobQueue';
 import { AGENT, media, newProjectEditor, run } from './helpers';
@@ -388,6 +389,24 @@ describe('Cutroom API session', () => {
   });
 });
 
+describe('media by name', () => {
+  it('takes a file by its exact name when only one file has it, and says what to pass when not', async () => {
+    const ed = project();
+    const s = session(ed);
+    const track = (await s.call('addTrack', ['audio'])) as { id: string };
+    const clip = (await s.call('addClip', [{ media: 'song.wav', start: 0, track: track.id }])) as { media: string };
+    expect(clip.media).toBe('song');
+    await expect(s.call('addClip', [{ media: 'Song.wav', start: 0 }])).rejects.toThrow(/No media with the id or name "Song\.wav".*cutroom\.project\(\) lists the files/);
+    run(ed, { type: 'addMedia', media: { ...media('song2', 4, 'audio'), name: 'song.wav' } });
+    await expect(session(ed).call('addClip', [{ media: 'song.wav', start: 0 }])).rejects.toThrow(/2 media files are named "song\.wav".*song, song2/);
+    // An id always wins over a name.
+    run(ed, { type: 'addMedia', media: { ...media('m3', 4, 'audio'), name: 'song2' } });
+    const s2 = session(ed);
+    const t2 = (await s2.call('addTrack', ['audio'])) as { id: string };
+    expect(((await s2.call('addClip', [{ media: 'song2', start: 0, track: t2.id }])) as { media: string }).media).toBe('song2');
+  });
+});
+
 describe('api_docs', () => {
   it('is generated from src/api/types.ts and up to date', async () => {
     // @ts-expect-error plain .mjs script without types
@@ -396,24 +415,41 @@ describe('api_docs', () => {
     expect(API_DOCS).toBe(gen.buildApiDocs(source));
     expect(API_DOCS).toContain('cutroom.comments.resolve(comment: CommentRef, reply?: string)');
     expect(API_DOCS).toContain('interface ClipInfo');
-    // How the size grew. Range edits (options, RangeEditInfo, rangeEdits.*, two examples): 21,000 -> 24,500.
-    // setSettings and the void rule on remove: 24,500 -> 25,500.
-    // The industry terms (range, adjustment, slip...) and the rangeEdits alias: 25,500 -> 26,500.
-    // Keyframes (animate, four animations, KeyProp, Ease, ClipInfo.keyframes, one example): 26,500 -> 30,000.
-    // Auto captions (generateCaptions, word-timing style fields, ClipInfo.words): 30,000 -> 33,000.
-    // Speed curves (setSpeedCurve, SpeedCurveInfo, ClipInfo.curve, one example): 33,000 -> 34,500.
-    // The audio kit: sound effects, ducking, bleeps, Enhance voice and beats (8 calls, ClipInfo and TrackInfo fields): 34,500 -> 38,500.
-    // Animation clips (makeAnimation, editAnimation, getAnimation, animationAssets, AnimationInfo): 38,500 -> 41,500.
-    // Timelines and proposals (timelines.*, useTimeline, openProposal, proposals.*, two types, two examples): 41,500 -> 46,000.
-    // Masks, clip frames and chroma key (setMask, setClipFrame, setChromaKey, Mask, ClipFrame, ChromaKey, mask keyframes): 46,000 -> 49,500.
-    // Text animations, shapes, counters, transition effects and the seamless loop (4 calls, setTransition's effects, 3 ClipInfo fields): 49,500 -> 55,000.
-    // Templates and presets (9 calls, ExportSettings, PresetKind, ProjectInfo.template and exportSettings, ClipInfo.keep: +3,500),
-    // beats and drops (addBeat, addDrop, setBeatKind, removeBeat, ClipInfo.drops, every: "drop": +1,500), Remove background
-    // (removeBackground, RemoveBackgroundInfo, ClipInfo.removeBackground: +2,000) and markers (addMarker, comments kinds): 55,000 -> 61,500.
-    // Safe zones (getSafeZones, checkSafeZones, setSettings madeFor, four types, ProjectInfo.safeZones): 61,500 -> 64,500.
-    // Export picks timelines (export({ timelines })): 64,500 -> 65,000.
-    // Note editing (comments.edit with a color, editMarker, CommentInfo.editedAt): 65,000 -> 65,500.
-    expect(API_DOCS.length).toBeLessThan(65_500);
+    expect(API_PAGES).toEqual(gen.buildApiPages(source));
+  });
+
+  it('serves pages that fit an agent\'s limit for one tool result', async () => {
+    // @ts-expect-error plain .mjs script without types
+    const { MAX_PAGE_CHARS } = await import('../../scripts/gen-api-docs.mjs');
+    // Claude Code refuses a result over 25,000 tokens (this text is about 2.6 characters a token), and Claude
+    // then gets an error instead of the reference and guesses. That happened when the one page passed 65,000
+    // characters. A page that grows past this limit is split (TOPICS in scripts/gen-api-docs.mjs); do not raise it.
+    expect(MAX_PAGE_CHARS).toBeLessThanOrEqual(40_000);
+    const tool = TOOLS.find((t) => t.name === 'api_docs')!;
+    const pages = (tool.shape.page as unknown as { unwrap(): { options: string[] } }).unwrap().options;
+    expect(pages.filter((p) => p !== 'editing').sort()).toEqual(Object.keys(API_PAGES).sort());
+    for (const page of [undefined, ...pages]) {
+      const r = await tool.run(page ? { page } : {}, {} as ToolEnv);
+      const text = (r.content[0] as { text: string }).text;
+      expect(text.length, page).toBeGreaterThan(500);
+      expect(text.length, page).toBeLessThan(MAX_PAGE_CHARS);
+    }
+  });
+
+  it('has every call, type and example on exactly one page, and the main page names the rest', () => {
+    const lines = (t: string, re: RegExp) => [...t.matchAll(re)].map((m) => m[1]);
+    for (const re of [/^cutroom\.([\w.]+)[(:]/gm, /^(?:interface|type) (\w+)/gm, /```js\n([\s\S]*?)```/g]) {
+      const all = Object.values(API_PAGES).flatMap((t) => lines(t, re));
+      expect([...all].sort()).toEqual(lines(API_DOCS, re).sort());
+      expect(new Set(all).size).toBe(all.length);
+    }
+    for (const [page, text] of Object.entries(API_PAGES)) {
+      if (page === 'api') continue;
+      expect(API_PAGES.api).toContain(`- "${page}" (`);
+      for (const call of lines(text, /^cutroom\.([\w.]+)\(/gm)) expect(API_PAGES.api).toMatch(new RegExp(`[ ,]${call.includes('.') && !call.startsWith('media.') ? `${call.split('.')[0]}\\.\\*` : call.replace('.', '\\.')}(,|\\n)`));
+    }
+    // What the most common edits need is on the main page itself.
+    for (const call of ['project', 'addClip', 'addText', 'split', 'trim', 'move', 'remove', 'setFrame', 'setSpeed', 'setAudio', 'setColor', 'animate', 'generateCaptions', 'comments.resolve']) expect(API_PAGES.api).toContain(`\ncutroom.${call}(`);
   });
 
   it('names every method the session offers, and nothing else', () => {

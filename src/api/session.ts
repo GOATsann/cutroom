@@ -726,7 +726,14 @@ export class ScriptSession {
 
   private mediaById(ref: unknown): MediaItem {
     const id = refId(ref, 'media');
-    return this.ed.doc.media.find((m) => m.id === id) ?? fail(`No media with id "${id.slice(0, 60)}".`);
+    const media = this.ed.doc.media;
+    const byId = media.find((m) => m.id === id);
+    if (byId) return byId;
+    // A file's exact name works too, when only one file has it.
+    const named = media.filter((m) => m.name === id);
+    if (named.length === 1) return named[0];
+    if (named.length > 1) return fail(`${named.length} media files are named "${id.slice(0, 60)}". Pass the id of the one you mean: ${named.slice(0, 5).map((m) => m.id).join(', ')}.`);
+    return fail(`No media with the id or name "${id.slice(0, 60)}". cutroom.project() lists the files under "media", each with its id.`);
   }
 
   private commentById(ref: unknown) {
