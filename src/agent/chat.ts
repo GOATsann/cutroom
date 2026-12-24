@@ -820,8 +820,7 @@ export class ChatManager {
           maxTurns: 40,
           abortController: abort,
           ...(this.sessionId ? { resume: this.sessionId } : {}),
-          // Claude Code refuses a tool result over 25,000 tokens; read_project on a long project can pass that.
-          env: { MAX_MCP_OUTPUT_TOKENS: '60000', ...process.env, CLAUDE_AGENT_SDK_CLIENT_APP: 'cutroom/0.1.0', ...this.deps.env },
+          env: { ...process.env, CLAUDE_AGENT_SDK_CLIENT_APP: 'cutroom/0.1.0', ...this.deps.env },
         },
       });
       this.running.q = q;

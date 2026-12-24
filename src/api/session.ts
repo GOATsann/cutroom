@@ -266,7 +266,7 @@ export function parseVersionToken(token: unknown): { projectId: string; version:
 function refId(ref: unknown, what: string): string {
   if (typeof ref === 'string' && ref.length > 0 && ref.length <= 128) return ref;
   if (ref && typeof ref === 'object' && typeof (ref as { id?: unknown }).id === 'string') return (ref as { id: string }).id;
-  return fail(`Pass a ${what} id or a ${what} object (with an id).`);
+  return fail(what === 'media' ? 'Pass a media id, a media object (with an id), or a file name of up to 128 characters.' : `Pass a ${what} id or a ${what} object (with an id).`);
 }
 
 function isObj(v: unknown): v is Record<string, unknown> {

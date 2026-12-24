@@ -19,14 +19,7 @@ export function createMcpServer(envFor: (server: McpServer) => ToolEnv, version 
   for (const tool of options.projectTools ? [...TOOLS, ...PROJECT_TOOLS] : TOOLS) {
     server.registerTool(
       tool.name,
-      {
-        title: tool.title,
-        description: tool.description,
-        inputSchema: tool.shape,
-        annotations: { readOnlyHint: tool.readOnly, destructiveHint: false, openWorldHint: false },
-        // Claude Code's own limit for one result is 25,000 tokens; a long project's read_project can pass it.
-        ...(tool.name === 'read_project' ? { _meta: { 'anthropic/maxResultSizeChars': 200_000 } } : {}),
-      },
+      { title: tool.title, description: tool.description, inputSchema: tool.shape, annotations: { readOnlyHint: tool.readOnly, destructiveHint: false, openWorldHint: false } },
       async (args: Record<string, unknown>, extra: { signal: AbortSignal }) => {
         try {
           const env = envFor(server);

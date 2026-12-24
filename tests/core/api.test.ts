@@ -446,7 +446,9 @@ describe('api_docs', () => {
     for (const [page, text] of Object.entries(API_PAGES)) {
       if (page === 'api') continue;
       expect(API_PAGES.api).toContain(`- "${page}" (`);
-      for (const call of lines(text, /^cutroom\.([\w.]+)\(/gm)) expect(API_PAGES.api).toMatch(new RegExp(`[ ,]${call.includes('.') && !call.startsWith('media.') ? `${call.split('.')[0]}\\.\\*` : call.replace('.', '\\.')}(,|\\n)`));
+      expect(TOOLS.find((t) => t.name === 'run_script')!.description).toContain(`"${page}": `);
+      for (const type of lines(text, /^(?:interface|type) (\w+)/gm)) expect(API_PAGES.api).toMatch(new RegExp(`Types: [^\\n]*\\b${type}\\b`));
+      for (const call of lines(text, /^cutroom\.([\w.]+)\(/gm)) expect(API_PAGES.api).toMatch(new RegExp(`[ ,]${call.includes('.') && !call.startsWith('media.') ? `${call.split('.')[0]}\\.\\*` : call.replace('.', '\\.')}[,.;\\n]`));
     }
     // What the most common edits need is on the main page itself.
     for (const call of ['project', 'addClip', 'addText', 'split', 'trim', 'move', 'remove', 'setFrame', 'setSpeed', 'setAudio', 'setColor', 'animate', 'generateCaptions', 'comments.resolve']) expect(API_PAGES.api).toContain(`\ncutroom.${call}(`);
