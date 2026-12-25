@@ -764,8 +764,8 @@ export class ChatManager {
         name: CHAT_SERVER,
         version: '0.1.0',
         tools: [
-          // Read only: Plan mode asks the person before any tool that does not say so.
-          ...turnTools.map((t) => sdk.tool(t.name, t.description, t.shape, (args) => t.run(args ?? {}, env, abort.signal), { annotations: { readOnlyHint: t.readOnly } })),
+          // Plan mode asks the person before any tool that does not say it only reads the project.
+          ...turnTools.map((t) => sdk.tool(t.name, t.description, t.shape, (args) => t.run(args ?? {}, env, abort.signal), { annotations: { readOnlyHint: PLAN_TOOLS.includes(t.name) } })),
           ...(plan ? [] : [sdk.tool(DOWNLOAD_TOOL, DOWNLOAD_DESCRIPTION, DOWNLOAD_SHAPE, (args) => download(args ?? {}))]),
         ],
       });

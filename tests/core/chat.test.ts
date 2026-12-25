@@ -124,7 +124,7 @@ describe('chat panel session', () => {
     await chat.send(PLAN_OPEN_COMMENTS, 'plan');
     expect(readOnly).toEqual({ read_project: true, api_docs: true });
     await chat.send('Add a caption please');
-    expect(readOnly).toMatchObject({ read_project: true, api_docs: true, run_script: false, make_animation: false });
+    expect(readOnly).toMatchObject({ read_project: true, api_docs: true, run_script: false, render_preview: false, make_animation: false });
   });
 
   it('a plan turn has no write tools: it cannot edit even if it tries', async () => {

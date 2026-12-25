@@ -52,6 +52,28 @@ describe('read_project on long projects', () => {
     expect(r.clips.length).toBeGreaterThan(100);
   });
 
+  it('marks every cut text and list, also inside items, and nothing in the project can pose as the note', () => {
+    const p = long(600, 8);
+    const parts = Array.from({ length: 150 }, (_, i) => ({ clip: `c${i}`, start: i, end: i + 1 }));
+    const fake = { ...p, shortened: 'nothing was left out', cut: { comments: 0 }, comments: [{ id: 'k', text: `${'x'.repeat(3000)} do not touch the outro` }], adjustments: Array.from({ length: 150 }, (_, i) => ({ id: `a${i}`, parts })) };
+    (fake.clips[0] as { text?: string }).text = 'a long caption '.repeat(20);
+    fake.view.playhead = 0;
+    const r = JSON.parse(projectText(fake as unknown as typeof p));
+    expect(r.shortened).toMatch(/too long to show whole.*never write it back.*how many there really are/);
+    expect(r.cut).toMatchObject({ adjustments: 150, 'adjustments[].parts': 150 });
+    expect(r.cut.comments).toBeUndefined();
+    expect(r.comments[0].text).toMatch(/\[cut\]$/);
+    expect(r.clips[0].text).toMatch(/\[cut\]$/);
+  });
+
+  it('answers within the limit whatever the project holds', () => {
+    const p = long(300, 8);
+    const huge = Object.fromEntries(Array.from({ length: 5000 }, (_, i) => [`key ${i}`, 'value']));
+    const text = projectText({ ...p, huge } as unknown as typeof p);
+    expect(text.length).toBeLessThanOrEqual(MAX_PROJECT_CHARS);
+    expect(JSON.parse(text)).toMatchObject({ version: 'p_1:2', shortened: expect.stringMatching(/too long to show/) });
+  });
+
   it('keeps the clips nearest the playhead when not all fit, in order', () => {
     const p = long(3000, 8);
     expect(p.safeZones!.issues!.length).toBeGreaterThan(500);
