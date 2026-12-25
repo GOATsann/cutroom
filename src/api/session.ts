@@ -99,7 +99,7 @@ import { cleanMadeFor, safeZoneHandlers, safeZonesBrief } from './safeZonesApi';
 import { safeTextTransform } from '../core/safeZones';
 import { houseText, templateBrief } from '../core/templates';
 import { exportUpscaleNote } from '../shared/export';
-import { activeTimelineId, allTimelines, isTimelineCommand, timelineData, viewOf } from '../core/timelines';
+import { activeTimelineId, allTimelines, describeTimelineCommand, isTimelineCommand, timelineData, viewOf } from '../core/timelines';
 import type { AgentJobs } from '../agent/jobs';
 import type { AdjustmentInfo as RangeEditInfo, ClipInfo, CommentInfo, MediaInfo, MediaOperation, ProjectInfo, RemoveBackgroundInfo, TrackInfo, ViewInfo } from './types';
 
@@ -687,7 +687,7 @@ export class ScriptSession {
         const keep = body.type === 'renameTrack' ? body.trackId : null;
         const renamed = { ...before, tracks: before.tracks.map((t) => (t.id !== keep && names.has(t.id) ? { ...t, name: names.get(t.id)! } : t)) };
         const b = body.type === 'addTrack' && names.has(body.track.id) ? { ...body, track: { ...body.track, name: names.get(body.track.id)! } } : body;
-        return describeCommand(renamed, b);
+        return isTimelineCommand(b) ? describeTimelineCommand(before, b, this.author) : describeCommand(renamed, b);
       };
     }
     // What the core had to tell (a crossfade made shorter, clips overlapped) goes with the line,

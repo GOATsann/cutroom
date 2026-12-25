@@ -13,7 +13,8 @@ function long(n: number, words: number) {
     id: `clip_${String(i).padStart(12, '0')}`, trackId: track, mediaId: null, start: i * 60, in: 0, out: 60, text: `Caption number ${i} says a few words`,
     editedBy: { kind: 'agent', name: 'Claude' }, words: Array.from({ length: words }, (_, w) => [w * 7, w * 7 + 6]),
   }));
-  return projectInfo({ ...ed.doc, clips } as unknown as typeof ed.doc, 'p_1:2', VIEW);
+  // A 9:16 project: every caption is also a safe zone issue, as in a real vertical video.
+  return projectInfo({ ...ed.doc, settings: { ...ed.doc.settings, width: 1080, height: 1920 }, clips } as unknown as typeof ed.doc, 'p_1:2', VIEW);
 }
 
 describe('read_project on long projects', () => {
@@ -24,7 +25,7 @@ describe('read_project on long projects', () => {
 
   it('always fits an agent\'s limit, stays JSON, and says what it left out', () => {
     // Claude Code refuses a result over 25,000 tokens. Do not raise this limit.
-    expect(MAX_PROJECT_CHARS).toBeLessThanOrEqual(45_000);
+    expect(MAX_PROJECT_CHARS).toBeLessThanOrEqual(40_000);
     for (const [n, words] of [[120, 25], [300, 8], [3000, 8]]) {
       const p = long(n, words);
       expect(JSON.stringify(p).length).toBeGreaterThan(MAX_PROJECT_CHARS);
@@ -39,8 +40,23 @@ describe('read_project on long projects', () => {
     }
   });
 
+  it('fits whatever is long: media, comments, and long texts', () => {
+    const p = long(300, 8);
+    const media = Array.from({ length: 4000 }, (_, i) => ({ id: `media_${i}`, name: `file ${i}.mp4`, kind: 'video', path: `/videos/a long folder name/file ${i}.mp4`, usedBy: ['a', 'b'] }));
+    const comments = Array.from({ length: 900 }, (_, i) => ({ id: `k${i}`, text: 'x'.repeat(5000) }));
+    const text = projectText({ ...p, media, comments } as unknown as typeof p);
+    expect(text.length).toBeLessThanOrEqual(MAX_PROJECT_CHARS);
+    const r = JSON.parse(text);
+    expect(r.cut).toMatchObject({ media: 4000, comments: 900 });
+    expect(r.media.length).toBeGreaterThan(0);
+    expect(r.clips.length).toBeGreaterThan(100);
+  });
+
   it('keeps the clips nearest the playhead when not all fit, in order', () => {
-    const r = JSON.parse(projectText(long(3000, 8)));
+    const p = long(3000, 8);
+    expect(p.safeZones!.issues!.length).toBeGreaterThan(500);
+    const r = JSON.parse(projectText(p));
+    expect(r.cut['safeZones.issues']).toBe(p.safeZones!.issues!.length);
     const starts = r.clips.map((c: { start: number }) => c.start);
     expect(starts.length).toBeGreaterThan(200);
     expect(starts).toEqual([...starts].sort((a: number, b: number) => a - b));

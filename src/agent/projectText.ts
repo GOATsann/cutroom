@@ -4,8 +4,8 @@
  * with hundreds of captions) is shortened in steps, and says what was left out and how to read it.
  */
 
-/** About 22,000 tokens of JSON (ids and numbers are about 2 characters a token). */
-export const MAX_PROJECT_CHARS = 45_000;
+/** Under 25,000 tokens also for the densest JSON (ids and numbers); 45,000 characters still loaded in Claude Code. */
+export const MAX_PROJECT_CHARS = 40_000;
 
 type Row = Record<string, unknown>;
 interface ProjectLike {
@@ -39,15 +39,23 @@ export function projectText(p: ProjectLike, max = MAX_PROJECT_CHARS): string {
     return row;
   });
   const count = (list: object[], key: string) => (list as Row[]).map((x) => (Array.isArray(x[key]) ? { ...x, [key]: (x[key] as unknown[]).length } : x));
-  const lists = { tracks: count(p.tracks, 'clips'), media: count(p.media, 'usedBy') };
   const only = `Clips here have only ${BASIC.join(', ')}; tracks and media give the number of their clips.`;
-  const small = say(only, { clips: basic, ...lists });
+  // Every other list (media, comments, adjustments, safe zone issues...) may take half the room: long
+  // ones are cut to their first items, and `cut` says how many there are.
+  let lists: Row = {};
+  for (const most of [100, 30, 10, 3, 0]) {
+    const cut: Record<string, number> = {};
+    lists = shorten({ ...p, clips: [], tracks: count(p.tracks, 'clips'), media: count(p.media, 'usedBy') }, most, cut) as Row;
+    if (Object.keys(cut).length) lists.cut = cut;
+    if (say(only, lists).length <= max / 2) break;
+  }
+  const small = say(only, { ...lists, clips: basic });
   if (small.length <= max) return small;
 
   // The clips nearest the playhead that fit, in timeline order.
   const near = clips.map((c, i) => ({ i, far: Math.max(Number(c.start) - p.view.playhead, p.view.playhead - Number(c.end), 0) })).sort((a, b) => a.far - b.far || a.i - b.i);
   const note = (n: number) => `Only the ${n} clips nearest the playhead are listed, of ${clips.length}. ${only}`;
-  let room = max - say(note(clips.length), { clips: [], ...lists }).length;
+  let room = max - say(note(clips.length), lists).length;
   const kept: number[] = [];
   for (const { i } of near) {
     room -= JSON.stringify(basic[i]).length + 1;
@@ -55,5 +63,16 @@ export function projectText(p: ProjectLike, max = MAX_PROJECT_CHARS): string {
     kept.push(i);
   }
   kept.sort((a, b) => a - b);
-  return say(note(kept.length), { clips: kept.map((i) => basic[i]), ...lists });
+  return say(note(kept.length), { ...lists, clips: kept.map((i) => basic[i]) });
+}
+
+/** A copy with every list cut to its first `most` items and long texts cut; `cut` gets each cut list's path and full length. */
+function shorten(v: unknown, most: number, cut: Record<string, number>, path = ''): unknown {
+  if (typeof v === 'string') return v.length > 2000 ? `${v.slice(0, 2000)}...` : v;
+  if (!v || typeof v !== 'object') return v;
+  if (Array.isArray(v)) {
+    if (v.length > most) cut[path] = v.length;
+    return v.slice(0, most).map((x) => shorten(x, most, {}, path));
+  }
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, shorten(x, most, cut, path ? `${path}.${k}` : k)]));
 }

@@ -62,7 +62,7 @@ import { EDITING_GUIDE_PROMPT } from './editingGuide';
 export interface AgentSdk {
   query(params: { prompt: string | AsyncIterable<unknown>; options: Record<string, unknown> }): AsyncIterable<SdkMessage> & { interrupt?(): Promise<void>; close?(): void };
   createSdkMcpServer(options: { name: string; version?: string; tools: unknown[] }): unknown;
-  tool(name: string, description: string, shape: unknown, handler: (args: Record<string, unknown>, extra: unknown) => Promise<ToolResult>): unknown;
+  tool(name: string, description: string, shape: unknown, handler: (args: Record<string, unknown>, extra: unknown) => Promise<ToolResult>, extras?: { annotations?: { readOnlyHint?: boolean } }): unknown;
   /** A saved session's messages, oldest first (from Claude Code's transcript file). */
   getSessionMessages?(sessionId: string, options?: { dir?: string; limit?: number; offset?: number }): Promise<TranscriptMessage[]>;
   /** A saved session's details, or undefined when its transcript is gone (a chat whose session is gone is not reopened). */
@@ -764,7 +764,8 @@ export class ChatManager {
         name: CHAT_SERVER,
         version: '0.1.0',
         tools: [
-          ...turnTools.map((t) => sdk.tool(t.name, t.description, t.shape, (args) => t.run(args ?? {}, env, abort.signal))),
+          // Read only: Plan mode asks the person before any tool that does not say so.
+          ...turnTools.map((t) => sdk.tool(t.name, t.description, t.shape, (args) => t.run(args ?? {}, env, abort.signal), { annotations: { readOnlyHint: t.readOnly } })),
           ...(plan ? [] : [sdk.tool(DOWNLOAD_TOOL, DOWNLOAD_DESCRIPTION, DOWNLOAD_SHAPE, (args) => download(args ?? {}))]),
         ],
       });

@@ -43,6 +43,8 @@ function setup(settings: ChatRunSettings = { model: 'claude-opus-5-5' }, apiKey:
   const events: ChatEvent[] = [];
   const calls: MockCall[] = [];
   const envs: Record<string, string | undefined>[] = [];
+  /** What each tool told Claude Code: Plan mode asks the person before a tool that does not say it only reads. */
+  const readOnly: Record<string, boolean | undefined> = {};
   const chat = new ChatManager({
     dataDir,
     settings: () => settings,
@@ -51,7 +53,8 @@ function setup(settings: ChatRunSettings = { model: 'claude-opus-5-5' }, apiKey:
     // As the main process does: the saved API key (when there is one) goes into each session's environment.
     // (The mock leaves the environment out of what it records, so it is noted here.)
     loadSdk: async () => {
-      const mock = createMockSdk(calls);
+      const base = createMockSdk(calls);
+      const mock: typeof base = { ...base, tool: (name, d, shape, handler, extras) => ((readOnly[name] = extras?.annotations?.readOnlyHint), base.tool(name, d, shape, handler, extras)) };
       const noting = { ...mock, query: (params: Parameters<typeof mock.query>[0]) => (envs.push(params.options.env as Record<string, string | undefined>), mock.query(params)) };
       return sdkWithApiKey(noting, () => apiKey.current);
     },
@@ -65,7 +68,7 @@ function setup(settings: ChatRunSettings = { model: 'claude-opus-5-5' }, apiKey:
       },
     }),
   });
-  return { ed, host, chat, events, calls, envs, dataDir };
+  return { ed, host, chat, events, calls, envs, readOnly, dataDir };
 }
 
 describe('chat panel session', () => {
@@ -114,6 +117,14 @@ describe('chat panel session', () => {
     expect(cwd.startsWith(join(dataDir, 'chat'))).toBe(true);
     expect(readdirSync(cwd)).toEqual([]);
     expect(calls[0].options.settingSources).toEqual([]);
+  });
+
+  it('tells Claude Code which tools only read, so Plan mode does not ask before reading', async () => {
+    const { chat, readOnly } = setup();
+    await chat.send(PLAN_OPEN_COMMENTS, 'plan');
+    expect(readOnly).toEqual({ read_project: true, api_docs: true });
+    await chat.send('Add a caption please');
+    expect(readOnly).toMatchObject({ read_project: true, api_docs: true, run_script: false, make_animation: false });
   });
 
   it('a plan turn has no write tools: it cannot edit even if it tries', async () => {

@@ -93,6 +93,13 @@ return (await cutroom.timelines.list()).map((t) => t.name);`,
 });
 
 describe('agents: proposals', () => {
+  it('names each timeline change in the result (the edit card shows these lines)', async () => {
+    const ed = project();
+    const svc = new AgentService(new EditorHost(ed), { workerPath });
+    const r = await script(svc, `const t = await cutroom.timelines.duplicate(undefined, { name: 'Teaser' }); await cutroom.timelines.rename(t, 'Teaser 2'); await cutroom.timelines.create({ name: 'Empty' });`);
+    expect(r.ok && r.changes).toEqual(['Duplicated the timeline "Main" as "Teaser"', 'Renamed the timeline "Teaser" to "Teaser 2"', 'Added the timeline "Empty"']);
+  });
+
   it('openProposal edits a copy; status lists the changes and clashes; only the person accepts', async () => {
     const ed = project();
     const svc = new AgentService(new EditorHost(ed), { workerPath });
