@@ -99,7 +99,7 @@ import { cleanMadeFor, safeZoneHandlers, safeZonesBrief } from './safeZonesApi';
 import { safeTextTransform } from '../core/safeZones';
 import { houseText, templateBrief } from '../core/templates';
 import { exportUpscaleNote } from '../shared/export';
-import { activeTimelineId, allTimelines, isTimelineCommand, timelineData, viewOf } from '../core/timelines';
+import { activeTimelineId, allTimelines, describeTimelineCommand, isTimelineCommand, timelineData, viewOf } from '../core/timelines';
 import type { AgentJobs } from '../agent/jobs';
 import type { AdjustmentInfo as RangeEditInfo, ClipInfo, CommentInfo, MediaInfo, MediaOperation, ProjectInfo, RemoveBackgroundInfo, TrackInfo, ViewInfo } from './types';
 
@@ -266,7 +266,7 @@ export function parseVersionToken(token: unknown): { projectId: string; version:
 function refId(ref: unknown, what: string): string {
   if (typeof ref === 'string' && ref.length > 0 && ref.length <= 128) return ref;
   if (ref && typeof ref === 'object' && typeof (ref as { id?: unknown }).id === 'string') return (ref as { id: string }).id;
-  return fail(`Pass a ${what} id or a ${what} object (with an id).`);
+  return fail(what === 'media' ? 'Pass a media id, a media object (with an id), or a file name of up to 128 characters.' : `Pass a ${what} id or a ${what} object (with an id).`);
 }
 
 function isObj(v: unknown): v is Record<string, unknown> {
@@ -687,7 +687,7 @@ export class ScriptSession {
         const keep = body.type === 'renameTrack' ? body.trackId : null;
         const renamed = { ...before, tracks: before.tracks.map((t) => (t.id !== keep && names.has(t.id) ? { ...t, name: names.get(t.id)! } : t)) };
         const b = body.type === 'addTrack' && names.has(body.track.id) ? { ...body, track: { ...body.track, name: names.get(body.track.id)! } } : body;
-        return describeCommand(renamed, b);
+        return isTimelineCommand(b) ? describeTimelineCommand(before, b, this.author) : describeCommand(renamed, b);
       };
     }
     // What the core had to tell (a crossfade made shorter, clips overlapped) goes with the line,
@@ -726,7 +726,14 @@ export class ScriptSession {
 
   private mediaById(ref: unknown): MediaItem {
     const id = refId(ref, 'media');
-    return this.ed.doc.media.find((m) => m.id === id) ?? fail(`No media with id "${id.slice(0, 60)}".`);
+    const media = this.ed.doc.media;
+    const byId = media.find((m) => m.id === id);
+    if (byId) return byId;
+    // A file's exact name works too, when only one file has it.
+    const named = media.filter((m) => m.name === id);
+    if (named.length === 1) return named[0];
+    if (named.length > 1) return fail(`${named.length} media files are named "${id.slice(0, 60)}". Pass the id of the one you mean: ${named.slice(0, 5).map((m) => m.id).join(', ')}.`);
+    return fail(`No media with the id or name "${id.slice(0, 60)}". cutroom.project() lists the files under "media", each with its id.`);
   }
 
   private commentById(ref: unknown) {

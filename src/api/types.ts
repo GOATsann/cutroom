@@ -8,7 +8,8 @@
  * "2.5s" (seconds), "75f" (frames), "01:02.5" (minutes:seconds), "00:01:02.5"
  * (hours:minutes:seconds) or "00:01:02:15" (timecode with frames).
  * References: clips, tracks, media and comments are passed by id, or as the
- * object a call returned (anything with an `id`). Tracks can also be named by
+ * object a call returned (anything with an `id`). A media file also by its exact name,
+ * { media: "intro.mp4" }, when no other file has it. Tracks can also be named by
  * code: "V1" is the lowest video track, "A1" the first audio track, "C1"
  * captions, "T1" text (codes count from the bottom, like stacking order).
  *
@@ -30,6 +31,7 @@
 export type Time = number | string;
 export type ClipRef = string | { id: string };
 export type TrackRef = string | { id: string };
+/** A media file: the object, its id, or its exact name when no other file has that name. */
 export type MediaRef = string | { id: string };
 export type CommentRef = string | { id: string };
 /** A timeline by id, by name, or as an object with an id. */
@@ -708,7 +710,7 @@ export interface CutroomApi {
   setTextAnimation(clip: ClipRef, animation: TextAnimation | null): Promise<ClipInfo>;
   /**
    * A shape as its own clip on a Text track (like addText for titles): "arrow" (points right; turn it
-   * with position.rotation via setFrame), "circle", "rectangle", "line", "underline" or "highlight" (a
+   * with setFrame's transform.rotation), "circle", "rectangle", "line", "underline" or "highlight" (a
    * see-through marker). Sizes in project pixels (defaults fit a 1080-high frame); color #rrggbb;
    * stroke: line thickness; fill: filled instead of outlined. animation: as setTextAnimation (a "wipe"
    * In draws it on). Returns the new clip.
@@ -989,7 +991,7 @@ export interface CutroomApi {
   /**
    * A proposal, for a BIG change (many clips, or "try a version"): a copy of the timeline (default: the
    * one being edited) that the next calls edit; later scripts reach it with run_script's timeline (its id).
-   * The person compares Yours and yours, then accepts (your changes replay onto their latest version as
+   * The person compares their version with yours, then accepts (your changes replay onto their latest version as
    * one undo step; what can't apply is listed) or rejects. Small edits go straight on.
    */
   openProposal(options?: { timeline?: TimelineRef; name?: string }): Promise<TimelineInfo>;

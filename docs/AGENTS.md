@@ -51,10 +51,10 @@ The whole list of tools is short: `read_project`, `run_script`, `render_preview`
 
 | Tool | What it does |
 |---|---|
-| `read_project` | The project as compact JSON: settings, tracks (codes `V1`, `A1`, `C1`, `T1`), clips in timeline frames, media, open comments, the playhead, selection and the range (In and Out marks), recent history, your background media jobs, and the **version token** (`"<project id>:<version>"`). |
+| `read_project` | The project as compact JSON: settings, tracks (codes `V1`, `A1`, `C1`, `T1`), clips in timeline frames, media, open comments, the playhead, selection and the range (In and Out marks), recent history, your background media jobs, and the **version token** (`"<project id>:<version>"`). A very long project is shortened to fit an agent's limit; `shortened` says what is left out. |
 | `run_script` | Runs JavaScript the agent writes against the Cutroom API, in a sandbox. All its changes land as **one undo step** tagged with the agent's name. If it throws, nothing changes. Send the `version` token from `read_project`: if the project changed since, or a different project is open now, the script is refused and the agent should read again. `description` becomes the History line. |
 | `render_preview` | Renders a short range (up to 20 s) through the export path to an MP4 and returns a few frames as pictures, so the agent can check its own work. `dynamicRange` picks what the Export dialog's Dynamic range picks: `"sdr"` (the default: H.264, HDR clips converted to SDR as an SDR export converts them: by Apple's engine on macOS in the app, the engine of the editor's own preview copies, and by libplacebo's tone map elsewhere and in the headless server) or `"hdr"` (HEVC Main 10, HLG with BT.2020; SDR clips, images, captions and text at HDR reference white, 75% HLG). The pictures returned are always SDR stills (an HDR render's are converted by the same tone map, like filmstrips). The answer also lists what the checks found in the range: `safeZones` (text under a platform's interface), `subjects` (captions, titles, stickers and pictures-in-picture that cover a face) and `pacing` (flash frames, black flashes, text too short to read and other cut problems, each with a fix). One render at a time (at most two wait; more are refused), with a timeout. |
-| `api_docs` | The Cutroom API reference, generated from `src/api/types.ts`. |
+| `api_docs` | The Cutroom API reference, generated from `src/api/types.ts`. The main page has everyday editing; `page` gives the rest by topic (`motion`, `look`, `audio`, `media`, `project`) and the editing guide (`editing`). |
 
 The API covers everything you can do in the editor: tracks, clips, trim,
 split, move, ripple delete, slip, replace, duplicate, speed (0.1x to 100x) and speed ramps, reverse, freeze
@@ -768,7 +768,7 @@ step, and the original file stays in Media.
   the project folder (its `media/` folder, and the whole folder when Cutroom
   saved the project or you trusted it).
 
-Read the full reference with the `api_docs` tool, or print it:
+Agents read the reference a page at a time with the `api_docs` tool. To print all of it:
 
 ```sh
 node scripts/gen-api-docs.mjs --print
@@ -820,7 +820,7 @@ await cutroom.replaceMedia(v, steady);
 The examples in `api_docs` are run by a unit test on every change, so they
 match the API.
 
-A misspelt method fails with the closest real one ("Unknown method 'splitt'.
+A misspelt method fails and names a close real one ("Unknown method 'splitt'.
 Did you mean 'split'?"), and a failed call says which call it was and on which
 line of the script. Captions and titles without a `track` go on the first
 track of their kind that is free at that time, or on a new one.
