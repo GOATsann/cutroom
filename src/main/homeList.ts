@@ -240,15 +240,16 @@ export interface ThumbSteps<K> {
 /**
  * A project's thumbnail from its picks, best first: the first file that is still there, that the
  * project may read without asking, and that gives a picture. A file that is gone, not allowed or
- * unreadable is passed over for the next one; a file that is not allowed is never read.
+ * unreadable is passed over for the next one; a file that is not allowed is never read,
+ * and a picture made of it for another project is not shown.
  */
 export async function thumbFromPicks<K>(picks: readonly ThumbPick[], steps: ThumbSteps<K>): Promise<string | null> {
   for (const pick of picks.slice(0, MAX_THUMB_PICKS)) {
     const file = await steps.find(pick);
     if (!file) continue;
+    if (!(await steps.allowed(pick, file))) continue;
     const cached = await steps.cached(file);
     if (cached) return cached;
-    if (!(await steps.allowed(pick, file))) continue;
     const made = await steps.make(pick, file);
     if (made) return made;
   }

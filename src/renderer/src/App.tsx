@@ -1817,11 +1817,11 @@ export function App() {
   /** Sync by audio: listen to the clips' files, then line them up with `anchorId` (one undo step). */
   const syncing = useRef(false);
   const syncByAudio = useCallback(
-    async (anchorId: string, ids: readonly string[]) => {
+    async (clickedId: string, ids: readonly string[]) => {
       if (syncing.current) return;
       const timeline = editorRef.current.activeTimeline;
-      const { media } = syncClips(editorRef.current.doc, ids, anchorId);
-      if (media.length < 2) return toast(TOASTS.syncSpeed);
+      const { media, clips, anchorId } = syncClips(editorRef.current.doc, ids, clickedId);
+      if (media.length < 2 || !clips.some((c) => c.id === anchorId)) return toast(TOASTS.syncSpeed);
       if (media.length > SYNC_MAX_FILES) return toast(TOASTS.syncTooMany(SYNC_MAX_FILES));
       syncing.current = true;
       toast(TOASTS.syncListening);

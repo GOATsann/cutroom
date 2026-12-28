@@ -224,7 +224,16 @@ export function beatsOf(path: string, stamp: string, signal?: AbortSignal): Prom
  * Sync by audio: where each file's recording starts on the first one's clock, in seconds (null: no
  * clear match, or its sound can't be read). See core/soundSync.ts.
  */
-export async function soundStarts(paths: readonly string[], signal?: AbortSignal): Promise<(number | null)[] | null> {
+export function soundStarts(paths: readonly string[], signal?: AbortSignal): Promise<(number | null)[] | null> {
+  // One at a time, whoever asks: a sync reads whole files and keeps what it heard in memory.
+  const job = lastSync.then(() => (signal?.aborted ? null : listenAndMatch(paths, signal)));
+  lastSync = job.catch(() => undefined);
+  return job;
+}
+
+let lastSync: Promise<unknown> = Promise.resolve();
+
+async function listenAndMatch(paths: readonly string[], signal?: AbortSignal): Promise<(number | null)[] | null> {
   const prints: (SoundPrint | null)[] = [];
   for (const path of paths) {
     const printer = new SoundPrinter();

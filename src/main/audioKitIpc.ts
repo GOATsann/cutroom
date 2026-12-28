@@ -55,6 +55,7 @@ export function registerAudioKitIpc(d: AudioKitIpcDeps): void {
     return d.queue.add((signal) => beatsOf(f.real, f.stamp, signal), null).promise;
   });
 
+  let syncing = false;
   // Sync by audio: where each file starts on the first one's clock (seconds; null: no clear match).
   ipcMain.handle('audio:soundStarts', async (event, paths: unknown) => {
     if (!d.trusted(event)) refuse();
@@ -63,7 +64,10 @@ export function registerAudioKitIpc(d: AudioKitIpcDeps): void {
     const known = files.flatMap((f, i) => (f ? [{ i, real: f.real }] : []));
     // Without the first file there is no clock to line the others up with.
     if (!files[0]) return paths.map(() => null);
-    const starts = await d.queue.add((signal) => soundStarts(known.map((k) => k.real), signal), null).promise;
+    // The window asks for one sync at a time; more would only pile up.
+    if (syncing) return null;
+    syncing = true;
+    const starts = await d.queue.add((signal) => soundStarts(known.map((k) => k.real), signal), null).promise.finally(() => (syncing = false));
     if (!starts) return null;
     const out: (number | null)[] = paths.map(() => null);
     known.forEach((k, n) => (out[k.i] = starts[n]));

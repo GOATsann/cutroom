@@ -12,6 +12,9 @@ The first public version.
 
 ### Added
 
+- Sync by audio: select clips from several cameras or microphones, right-click the one that should stay, and the others line up with it.
+- Trusted files stay trusted after the computer restarts (macOS asked again, and Home lost pictures).
+- A right-click on one of several selected clips keeps the selection.
 - **Projects.** Home with new project sizes (Auto, 9:16, 16:9, 1:1, 4:5), recent projects and
   folders as series. A project is one `<Name>.cutroom` file with a `media/` folder beside it, and
   it saves itself.

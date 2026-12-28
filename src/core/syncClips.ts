@@ -14,8 +14,9 @@ export type SyncSkip = 'noSound' | 'speed';
 /**
  * The clips a sync can use, of those selected: each with sound, at normal speed. A separate audio
  * clip stands for its picture (they move together). `media`: their files, the anchor's first.
+ * `anchorId`: the clip that stands for the anchor (its picture, when a separate audio clip was given).
  */
-export function syncClips(doc: Doc, clipIds: readonly string[], anchorId: string): { clips: Clip[]; media: MediaItem[]; skipped: { clipId: string; why: SyncSkip }[] } {
+export function syncClips(doc: Doc, clipIds: readonly string[], anchorId: string): { anchorId: string; clips: Clip[]; media: MediaItem[]; skipped: { clipId: string; why: SyncSkip }[] } {
   const byId = new Map(doc.clips.map((c) => [c.id, c]));
   const lead = (id: string): Clip | undefined => {
     const c = byId.get(id);
@@ -37,7 +38,7 @@ export function syncClips(doc: Doc, clipIds: readonly string[], anchorId: string
       if (!media.some((x) => x.id === m.id)) media.push(m);
     }
   }
-  return { clips, media, skipped };
+  return { anchorId: lead(anchorId)?.id ?? anchorId, clips, media, skipped };
 }
 
 export interface SyncPlan {
@@ -117,7 +118,8 @@ export function planSync(doc: Doc, clips: readonly Clip[], anchorId: string, sta
     const c = work.clips.find((x) => x.id === id)!;
     const own = tracks.findIndex((t) => t.id === c.trackId);
     const kind = tracks[own].kind;
-    let trackId = [c.trackId, ...tracks.filter((t) => t.kind === kind).map((t) => t.id)].find((t) => free(t, start, clipLength(c)));
+    // (Never onto a muted track the clip was not on: it would go silent without a word.)
+    let trackId = [c.trackId, ...tracks.filter((t) => t.kind === kind && !t.muted).map((t) => t.id)].find((t) => free(t, start, clipLength(c)));
     if (!trackId) {
       const track: Track = { id: makeId('track'), name: nextTrackName(tracks, kind), kind, autoName: true };
       tracks.splice(own, 0, track);
@@ -127,6 +129,38 @@ export function planSync(doc: Doc, clips: readonly Clip[], anchorId: string, sta
     placed.push({ ...c, trackId, start });
     moves.push({ clipId: id, trackId, start });
   }
+  moveCaptionsApart(starts);
   run({ type: 'moveClips', moves });
   return plan;
+
+  /**
+   * Captions follow their clip on their own track. When two recordings had captions one after the
+   * other, they would now lie on top of each other: a clip's captions that would are put on another
+   * captions track first, together.
+   */
+  function moveCaptionsApart(to: ReadonlyMap<string, number>): void {
+    const shift = (c: Clip) => (c.caption && to.has(c.caption.clip) ? to.get(c.caption.clip)! - work.clips.find((x) => x.id === c.caption!.clip)!.start : 0);
+    const overlap = (a: { start: number }, b: { start: number }, c: Clip, d: Clip) => a.start < b.start + clipLength(d) && b.start < a.start + clipLength(c);
+    for (const leadId of to.keys()) {
+      const own = work.clips.filter((c) => c.caption?.clip === leadId);
+      for (const from of new Set(own.map((c) => c.trackId))) {
+        const group = own.filter((c) => c.trackId === from);
+        // Free there both now (they are moved there first) and after the clips have moved.
+        const fits = (trackId: string) =>
+          !work.clips.some(
+            (o) => o.trackId === trackId && !group.includes(o) && group.some((g) => overlap({ start: g.start + shift(g) }, { start: o.start + shift(o) }, g, o) || (trackId !== from && overlap(g, o, g, o))),
+          );
+        if (fits(from)) continue;
+        const at = work.tracks.findIndex((t) => t.id === from);
+        const kind = work.tracks[at].kind;
+        let trackId = work.tracks.find((t) => t.kind === kind && t.id !== from && fits(t.id))?.id;
+        if (!trackId) {
+          const track: Track = { id: makeId('track'), name: nextTrackName(work.tracks, kind), kind, autoName: true };
+          run({ type: 'addTrack', track, index: at });
+          trackId = track.id;
+        }
+        run({ type: 'moveClips', moves: group.map((g) => ({ clipId: g.id, trackId: trackId!, start: g.start })) });
+      }
+    }
+  }
 }

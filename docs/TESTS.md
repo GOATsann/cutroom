@@ -96,6 +96,7 @@ together; it has no other meaning.
 | Speed, speed curves, reverse, freeze frame | m15, r1-speed | m15-speed, m15-reverse-proxy, r1-speed, r1-speed-export |
 | Audio: volume, fades, mute, solo, separate audio, waveforms | m15, m3, feedback-m25 | m15-audio, linked-sound |
 | Audio kit: sound effects, ducking, bleeps, Enhance voice, beats and drops, loudness | r1-audio, r3-sfx-drops | r1-audio, r1-audio-api, r3-sfx-drops |
+| Sync by audio | sync-sound | basics |
 | Transform, crop, canvas, editing in the preview | m15, m41, m42 | m15-frame, placement |
 | Color: filters and Adjust | m15, m4 | m15-adjust, m5-color-convention |
 | Transitions: crossfades, fades, transition effects, seamless loop | m15, m31, m3, r2-text | m15-transition, m31-crossfade-sweep, m15-review2, r2-transitions |

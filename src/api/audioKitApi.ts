@@ -266,10 +266,8 @@ export function audioKitHandlers(c: AudioKitContext): Map<string, Handler> {
     const ids = refs.map((r) => c.clipById(r).id);
     const doc = c.doc();
     const first = to !== undefined ? c.clipById(to).id : ids[0];
-    const { clips, media, skipped } = syncClips(doc, ids, first);
+    const { anchorId, clips, media, skipped } = syncClips(doc, ids, first);
     const why = (id: string) => skipped.find((s) => s.clipId === id)?.why;
-    const anchor = doc.clips.find((x) => x.id === first)!;
-    const anchorId = anchor.linkedTo && doc.clips.some((x) => x.id === anchor.linkedTo) ? anchor.linkedTo : anchor.id;
     if (why(anchorId)) fail(why(anchorId) === 'speed' ? 'The clip the others are lined up with must play at normal speed.' : 'The clip the others are lined up with has no audio. Pass to: a clip with sound.');
     if (media.length < 2) fail('Sync by audio needs clips from at least two recordings with sound, at normal speed.');
     if (media.length > SYNC_MAX_FILES) fail(`Sync by audio takes at most ${SYNC_MAX_FILES} files at a time.`);

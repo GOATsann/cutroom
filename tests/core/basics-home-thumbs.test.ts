@@ -212,6 +212,12 @@ describe('the thumbnail comes from the first usable picture', () => {
     expect(read).toEqual([]);
   });
 
+  it('a picture made for another project is not shown when this one may not read the file', async () => {
+    const { s, read } = steps({ refused: ['/f/a.mp4'], cached: ['/f/a.mp4'] });
+    expect(await thumbFromPicks(picks, s)).toBe('made:/f/b.mp4');
+    expect(read).toEqual(['/f/b.mp4']);
+  });
+
   it('stays empty when nothing is usable', async () => {
     const { s } = steps({ gone: ['/f/a.mp4', '/f/b.mp4', '/f/c.png'] });
     expect(await thumbFromPicks(picks, s)).toBeNull();

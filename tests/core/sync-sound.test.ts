@@ -202,6 +202,45 @@ describe('lining clips up on the timeline', () => {
     for (const x of p.ed.doc.clips) for (const y of p.ed.doc.clips) if (x.id < y.id && x.trackId === y.trackId) expect(x.start >= clipEnd(y) || y.start >= clipEnd(x)).toBe(true);
   });
 
+  it('the menu opened on separate audio: its picture is the one that stays', () => {
+    const p = project();
+    p.clip('a', 'cam', p.video, 0, 0, 1500);
+    p.clip('b', 'phone', p.video, 1500, 0, 1800);
+    p.exec({ type: 'detachAudio', clipId: 'a', newClipId: 'as', trackId: p.audio });
+    const r = syncClips(p.ed.doc, ['as', 'b'], 'as');
+    expect(r.anchorId).toBe('a');
+    expect(planSync(p.ed.doc, r.clips, r.anchorId, new Map([['cam', 0], ['phone', 5]])).synced).toEqual(['b']);
+  });
+
+  it('captions of two recordings on one captions track end up on two, each still on its words', () => {
+    const p = project();
+    p.clip('a', 'cam', p.video, 0, 0, 1500);
+    p.clip('b', 'phone', p.video, 1500, 0, 1800);
+    const cap = p.ed.doc.tracks.find((t) => t.kind === 'captions')!.id;
+    const caption = (id: string, lead: string, start: number, from: number) => p.exec({ type: 'addClip', clip: { id, trackId: cap, mediaId: null, text: 'hi', start, in: 0, out: 60, words: [[0, 60]], caption: { clip: lead, from, to: from + 60, words: [[from, from + 60]] } } } as CommandBody);
+    caption('ca', 'a', 300, 300);
+    caption('cb', 'b', 1650, 150);
+    caption('cb2', 'b', 2100, 600);
+    p.sync('a', ['a', 'b'], { cam: 0, phone: 5 });
+    expect(p.at('b').start).toBe(150);
+    expect(p.at('ca')).toMatchObject({ start: 300, trackId: cap });
+    expect([p.at('cb').start, p.at('cb2').start]).toEqual([300, 750]);
+    expect(p.at('cb').trackId).not.toBe(cap);
+    expect(p.at('cb2').trackId).toBe(p.at('cb').trackId);
+    expect(p.at('cb').caption?.clip).toBe('b');
+  });
+
+  it('never puts a clip on a muted track it was not on', () => {
+    const p = project();
+    p.clip('a', 'cam', p.audio, 0, 0, 1500);
+    p.clip('b', 'phone', p.audio, 1500, 0, 1800);
+    p.exec({ type: 'addTrack', track: { id: 'quiet', name: 'Quiet', kind: 'audio' } });
+    p.exec({ type: 'setTrackAudio', trackId: 'quiet', muted: true } as CommandBody);
+    p.sync('a', ['a', 'b'], { cam: 0, phone: 5 });
+    expect(p.at('b').start).toBe(150);
+    expect([p.audio, 'quiet']).not.toContain(p.at('b').trackId);
+  });
+
   it('leaves clips it knows nothing about where they are, and does nothing twice', () => {
     const p = project();
     p.clip('a', 'cam', p.video, 0, 0, 1500);

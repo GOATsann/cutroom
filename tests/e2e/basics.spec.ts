@@ -8,6 +8,7 @@
  *    drag several together, and "Select unused media".
  *  - Timeline tabs: Cmd or Ctrl+click and Shift+click select several; Duplicate and Delete act on all
  *    of them as one undo step; one timeline always stays.
+ *  - Sync by audio: two cameras line up by what they heard, in one undo step.
  *  - `cutroom mcp` started from another folder: its standard output holds only its messages, and a
  *    sound effect is found.
  */
@@ -18,7 +19,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { Editor, PROJECT_SCHEMA, emptyDoc } from '../../src/core';
 import { writeProject } from '../../src/main/projectFiles';
-import { appEnv, dismissToasts, doc, expect, fixture, launch, makeTalkProject, openSaved, root, shot, test, tmpDir } from './helpers';
+import { appEnv, dismissToasts, doc, expect, fixture, launch, makeTalkProject, openInto, openSaved, root, run as runTool, shot, test, tmpDir, type Launched } from './helpers';
 
 const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
 const USER = { kind: 'user' as const, name: 'You' };
@@ -111,9 +112,10 @@ const row = (page: Page, file: string) => page.locator('[data-testid=media-item]
 const selectedRows = (page: Page) => page.locator('[data-testid=media-item][aria-selected=true]');
 const selectedNames = (page: Page) => selectedRows(page).locator('.name').allTextContents();
 
-test('Media: select several files, remove them from the project (the files stay), one Undo brings them back', async () => {
+async function mediaRemove(l: Launched) {
   const { path, dir, clips } = await makeMediaProject('basics-media');
-  const { page, errors } = await openSaved('basics-media', path, clips);
+  await openInto(l, path, clips);
+  const { page } = l;
   const list = page.getByTestId('media-list');
   await expect(list).toHaveAttribute('role', 'listbox');
   await expect(list).toHaveAttribute('aria-multiselectable', 'true');
@@ -191,6 +193,16 @@ test('Media: select several files, remove them from the project (the files stay)
   }
   await expect.poll(async () => (await adoc(page)).clips.length).toBe(0);
   await dismissToasts(page);
+  // Select all from the menu of the empty part of the list: the next Delete is about the files.
+  const box = (await list.boundingBox())!;
+  await list.click({ button: 'right', position: { x: box.width / 2, y: box.height - 8 } });
+  await page.getByTestId('media-menu-select-all').click();
+  await expect(selectedRows(page)).toHaveCount(4);
+  await page.keyboard.press('Delete');
+  await expect.poll(() => mediaIds(page)).toEqual(['m1']);
+  await page.keyboard.press(`${mod}+z`);
+  await expect.poll(() => mediaIds(page)).toEqual(['m1', 'm2', 'm3', 'm4']);
+  await dismissToasts(page);
   // Everything selected: the unused ones go in one step, the used one stays and the message names Hook 2.
   await row(page, 'talk.mp4').click();
   await page.keyboard.press(`${mod}+a`);
@@ -200,12 +212,12 @@ test('Media: select several files, remove them from the project (the files stay)
   await page.keyboard.press(`${mod}+z`);
   await expect.poll(() => mediaIds(page)).toEqual(['m1', 'm2', 'm3', 'm4']);
   for (const f of ['b-roll.mp4', 'cutaway.mp4', 'extra.mp4', 'talk.mp4']) expect(existsSync(join(dir, 'media', f)), f).toBe(true);
-  expect(errors).toEqual([]);
-});
+}
 
-test('Media: Select unused media, add several to the timeline in order, drag several together; one click, double-click and + as before', async () => {
+async function mediaAdd(l: Launched) {
   const { path, clips } = await makeMediaProject('basics-media-add');
-  const { page, errors } = await openSaved('basics-media-add', path, clips);
+  await openInto(l, path, clips);
+  const { page } = l;
   const videoTrack = (await adoc(page)).clips.find((c) => c.id === 'c1')!.trackId;
   const onVideo = async () => (await adoc(page)).clips.filter((c) => c.trackId === videoTrack).sort((a, b) => a.start - b.start);
 
@@ -264,8 +276,7 @@ test('Media: Select unused media, add several to the timeline in order, drag sev
   await row(page, 'extra.mp4').getByRole('button').first().click();
   await expect.poll(async () => (await adoc(page)).clips.length).toBe(before + 2);
   expect((await onVideo()).slice(2).map((c) => c.mediaId)).toEqual(['m2', 'm4']);
-  expect(errors).toEqual([]);
-});
+}
 
 /* ------------------------------------------------------------------ Tabs */
 
@@ -273,11 +284,12 @@ const tabs = (page: Page) => page.getByTestId('timeline-tab');
 const tab = (page: Page, name: string) => tabs(page).filter({ hasText: new RegExp(`^${name}$`) });
 const tabNames = async (page: Page) => ((await adoc(page)).timelines ?? []).filter((t) => !t.proposal).map((t) => t.name);
 
-test('Timeline tabs: select several, Duplicate and Delete act on all of them in one undo step, one timeline stays', async () => {
+async function timelineTabs(l: Launched) {
   const { path, clips } = await makeTalkProject('basics-tabs', (run) => {
     for (const n of [2, 3, 4]) run({ type: 'addTimeline', timeline: { id: `tl_${n}`, name: `Hook ${n}` }, from: 'main' });
   });
-  const { page, errors } = await openSaved('basics-tabs', path, clips);
+  await openInto(l, path, clips);
+  const { page } = l;
   await expect(tabs(page)).toHaveCount(4);
   await expect(page.getByTestId('timeline-tabs')).toHaveAttribute('aria-multiselectable', 'true');
 
@@ -344,7 +356,90 @@ test('Timeline tabs: select several, Duplicate and Delete act on all of them in 
   await expect(page.getByTestId('timeline-menu-duplicate')).toHaveText(/^Duplicate/);
   await expect(page.getByTestId('timeline-menu-duplicate')).not.toHaveText(/timelines/);
   await page.keyboard.press('Escape');
-  expect(errors).toEqual([]);
+}
+
+/* ----------------------------------------------------------------- Sync */
+
+const speech = (name: string) => join(root, 'tests', 'fixtures', `speech-${name}.flac`);
+const camClip = async (page: Page, id: string) => (await adoc(page)).clips.find((c) => c.id === id)!;
+const clipEl = (page: Page, id: string) => page.locator(`[data-testid=clip][data-clip-id="${id}"]`);
+
+/** Two cameras that recorded the same talk, one after the other, end up on top of each other at the same moment. */
+async function syncByAudio(l: Launched) {
+  const cam = (id: string, sec: number, sound = true) => ({ id, name: `${id}.mp4`, kind: 'video' as const, probe: { durationSec: sec, hasVideo: true, hasAudio: sound, width: 320, height: 180, fps: 30 }, proxy: null });
+  const saved = await makeTalkProject('sync-sound', (run2, ed, dir) => {
+    for (const c of [...ed.doc.clips]) if (ed.doc.clips.some((x) => x.id === c.id)) run2({ type: 'deleteClip', clipId: c.id });
+    const v1 = ed.doc.tracks.find((t) => t.kind === 'video')!.id;
+    for (const [id, sec, sound] of [['wide', 8, true], ['close', 5, true], ['screen', 8, false]] as const) run2({ type: 'addMedia', media: { ...cam(id, sec, sound), path: join(dir, 'media', `${id}.mp4`) } });
+    run2({ type: 'addTrack', track: { id: 'cams', name: 'Cameras', kind: 'video' }, index: 0 });
+    run2({ type: 'addClip', clip: { id: 'k-screen', trackId: v1, mediaId: 'screen', start: 0, in: 0, out: 240 } });
+    run2({ type: 'addClip', clip: { id: 'k-wide', trackId: 'cams', mediaId: 'wide', start: 0, in: 0, out: 240 } });
+    run2({ type: 'addClip', clip: { id: 'k-close', trackId: 'cams', mediaId: 'close', start: 240, in: 0, out: 150 } });
+  });
+  const media = join(saved.dir, 'media');
+  const ff = async (args: string[]) => {
+    const r = await runTool('ffmpeg', ['-v', 'error', '-nostdin', '-y', ...args], { timeout: 60_000 });
+    expect(r.status, String(r.stderr)).toBe(0);
+  };
+  const talk = join(media, 'talk-all.wav');
+  await ff(['-i', speech('first'), '-i', speech('kitchen'), '-i', speech('second'), '-filter_complex', '[0:a][1:a][2:a]concat=n=3:v=0:a=1,aresample=48000,apad', '-t', '8', talk]);
+  const picture = (hz: number, sec: number) => ['-f', 'lavfi', '-i', `testsrc2=s=320x180:r=30:d=${sec},hue=h=${hz}`];
+  await ff([...picture(0, 8), '-i', talk, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', join(media, 'wide.mp4')]);
+  // The second camera starts 2 s later, further away: quieter, duller, with hiss.
+  await ff([...picture(120, 5), '-ss', '2', '-i', talk, '-f', 'lavfi', '-i', 'anoisesrc=a=0.004:d=5:r=48000', '-filter_complex', '[1:a]volume=0.3,lowpass=f=3000[q];[q][2:a]amix=inputs=2:normalize=0[o]', '-map', '0:v', '-map', '[o]', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-t', '5', join(media, 'close.mp4')]);
+  await ff([...picture(200, 8), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', join(media, 'screen.mp4')]);
+
+  await openInto(l, saved.path, saved.clips);
+  const { page } = l;
+  // One clip alone: the item is there, greyed out, and its tip says what to do.
+  await clipEl(page, 'k-wide').click();
+  await clipEl(page, 'k-wide').click({ button: 'right' });
+  await expect(page.getByTestId('clip-menu-sync-sound')).toBeDisabled();
+  await page.keyboard.press('Escape');
+  // All three, from the menu of the wide one: it stays, the close one moves onto it.
+  await clipEl(page, 'k-close').click({ modifiers: ['Shift'] });
+  await clipEl(page, 'k-screen').click({ modifiers: ['Shift'] });
+  await clipEl(page, 'k-wide').click({ button: 'right' });
+  await shot(page, 'sync-sound-menu');
+  await page.getByTestId('clip-menu-sync-sound').click();
+  await expect.poll(async () => Math.abs((await camClip(page, 'k-close')).start - 60)).toBeLessThanOrEqual(1);
+  expect(await camClip(page, 'k-wide')).toMatchObject({ start: 0, in: 0, trackId: 'cams' });
+  expect((await camClip(page, 'k-screen')).start).toBe(0);
+  expect((await camClip(page, 'k-close')).trackId).not.toBe('cams');
+  await expect(page.getByText('Synced 1 clip to "wide.mp4"').first()).toBeVisible();
+  await shot(page, 'sync-sound-done');
+  // Again: nothing to do, and it says so.
+  await dismissToasts(page);
+  await clipEl(page, 'k-wide').click({ button: 'right' });
+  await page.getByTestId('clip-menu-sync-sound').click();
+  await expect(page.getByText('These clips are already in sync.')).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(async () => await camClip(page, 'k-close')).toMatchObject({ start: 240, trackId: 'cams' });
+  expect(((await doc(page)).tracks as unknown as { kind: string }[]).filter((t) => t.kind === 'video')).toHaveLength(2);
+  // The menu opened on the wide one's separate audio does the same: its picture stays.
+  await dismissToasts(page);
+  await clipEl(page, 'k-wide').click({ button: 'right' });
+  await page.getByTestId('clip-menu-detach-audio').click();
+  const audio = () => adoc(page).then((d) => (d.clips as unknown as { id: string; linkedTo?: string }[]).find((c) => c.linkedTo === 'k-wide')?.id);
+  await expect.poll(audio).toBeTruthy();
+  const heard = (await audio())!;
+  await clipEl(page, heard).click();
+  await clipEl(page, 'k-close').click({ modifiers: ['Shift'] });
+  await clipEl(page, heard).click({ button: 'right' });
+  await page.getByTestId('clip-menu-sync-sound').click();
+  await expect.poll(async () => Math.abs((await camClip(page, 'k-close')).start - 60)).toBeLessThanOrEqual(1);
+  expect(await camClip(page, 'k-wide')).toMatchObject({ start: 0, in: 0, trackId: 'cams' });
+}
+
+test('Media, timeline tabs and Sync by audio, in one window', async () => {
+  test.setTimeout(180_000);
+  const start = await makeTalkProject('basics-window');
+  const l = await openSaved('basics-window', start.path, start.clips);
+  await test.step('Media: select several, remove them (the files stay), Undo', () => mediaRemove(l));
+  await test.step('Media: select unused, add and drag several', () => mediaAdd(l));
+  await test.step('Timeline tabs: select, duplicate and delete several', () => timelineTabs(l));
+  await test.step('Sync by audio: from the picture and from its separate audio, one undo', () => syncByAudio(l));
+  expect(l.errors).toEqual([]);
 });
 
 /* ----------------------------------------------------------------- stdio */

@@ -235,7 +235,19 @@ export function MediaBin({ doc, mediaProblems, onImport, onAddToTimeline, onRemo
   const items: MenuItem[] = menuIds
     ? [
         ...(menuIds.length ? [{ label: MEDIA.add, icon: Plus, testId: 'media-menu-add', onSelect: () => onAddToTimeline(menuIds) }] : []),
-        { label: MEDIA.selectAll, icon: ListChecks, shortcut: 'Mod+A', section: '', testId: 'media-menu-select-all', disabled: order.length === 0, onSelect: () => setSel((s) => selectAll(order, s)) },
+        {
+          label: MEDIA.selectAll,
+          icon: ListChecks,
+          shortcut: 'Mod+A',
+          section: '',
+          testId: 'media-menu-select-all',
+          disabled: order.length === 0,
+          onSelect: () => {
+            setSel((s) => selectAll(order, s));
+            // The next key (Delete) belongs to these files, not to the timeline.
+            list.current?.focus({ preventScroll: true });
+          },
+        },
         {
           label: MEDIA.selectUnused,
           icon: SquareDashed,
