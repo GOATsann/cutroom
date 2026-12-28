@@ -208,6 +208,13 @@ test('the Export dialog checks which timelines to export; two of three make exac
   await expect(page.getByTestId('export-reveal')).toHaveText('Show in folder');
   await expect(page.getByTestId('export-start')).toHaveText('Export again');
   await shot(page, 'r3-export-success');
+  // Export again, but no folder picked: nothing was exported, and nothing claims it was.
+  await stubDialogs(app, { open: [] });
+  await page.getByTestId('export-start').click();
+  await expect(page.getByTestId('export-success')).toHaveCount(0);
+  await expect(page.getByTestId('export-start')).toHaveText('Export 2 videos…');
+  await expect(page.getByTestId('export-done-line')).toHaveCount(0);
+  await expect(page.locator('[data-testid=export-timeline][data-state=done]')).toHaveCount(2);
   // A new choice is a new export.
   await box('Hook B').check();
   await expect(page.getByTestId('export-success')).toHaveCount(0);

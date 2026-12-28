@@ -916,6 +916,9 @@ export const TIMELINES = {
   /** The footer after everything was exported, until a choice changes. */
   exportedNow: (n: number) => (n > 1 ? `${n} videos exported` : 'Video exported'),
   exportAgain: 'Export again',
+  /** It stopped before the end (canceled, or a file failed). */
+  exportedSome: (done: number, n: number) => `${done} of ${n} videos exported`,
+  exportFailed: 'The export failed',
   selectedCount: (n: number, of: number) => `${n} of ${of} selected`,
   selectAllShort: 'All',
   selectNoneShort: 'None',
@@ -1076,6 +1079,8 @@ export const CHAT_QUEUE = {
   tip: 'Claude gets this message when it is done with its work',
   send: 'Queue this message (Enter)',
   remove: 'Remove this queued message',
+  /** A file alone does not go: the box asks for a few words. */
+  aboutFile: 'Say what to do with the file…',
   /** Too many files came back to the box at once. */
   tooMany: 'Up to 5 attachments per message. The others were taken off.',
 } as const;
@@ -1167,7 +1172,8 @@ export const MEDIA = {
   /** Play one file (or look at a picture) without adding it. */
   preview: 'Preview',
   previewClose: 'Close',
-  previewFailed: 'Cutroom cannot show this file here. Add it to the timeline to see it.',
+  previewFailed: 'This player cannot open the file.',
+  previewMissing: 'The file is missing, or it is not trusted yet.',
   selectAll: 'Select all',
   selectUnused: 'Select unused media',
   selectUnusedTip: 'Files that no timeline uses',

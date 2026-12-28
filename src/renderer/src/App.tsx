@@ -381,6 +381,8 @@ export function App() {
   const [exportBatch, setExportBatch] = useState<ExportBatch | null>(null);
   const exportBatchRef = useRef(exportBatch);
   exportBatchRef.current = exportBatch;
+  /** The batch before the one that starts (it comes back when no folder is picked). */
+  const lastBatchRef = useRef<ExportBatch | null>(null);
   /** The Export dialog's timelines, each with its length (only worked out while the dialog is open). */
   const exportTimelines = useMemo(
     () => (exportOpen ? exportableTimelines(timelineList(doc)).map((t) => ({ ...t, seconds: timelineDuration(viewOf(doc, t.id)) / doc.settings.fps })) : []),
@@ -2150,12 +2152,14 @@ export function App() {
       // The dialog's Export button stays off from here until the last file is done; its rows show
       // each file's state (waiting, exporting, done, failed with the reason) and stay after the batch.
       const row = (id: string, r: BatchRow) => setExportBatch((b) => (b ? { ...b, rows: { ...b.rows, [id]: r } } : b));
+      const last = lastBatchRef.current;
       setExportBatch({ running: true, pickingFolder: true, order: [], current: -1, rows: {} });
       let folder: string | null = null;
       try {
         folder = await window.cutroom.chooseExportFolder();
       } finally {
-        if (!folder) setExportBatch(null);
+        // No folder picked: the window is as it was.
+        if (!folder) setExportBatch(last);
       }
       if (!folder) return;
       const file = editorRef.current.toFile();
@@ -2204,6 +2208,7 @@ export function App() {
               break;
             }
             row(t.id, { state: 'done' });
+            setExportBatch((b) => (b ? { ...b, file: started.path } : b));
             done += 1;
           } finally {
             off();
@@ -2226,7 +2231,10 @@ export function App() {
   /** The Export button: the timeline shown as before, another one alone, or several into a folder. */
   const exportPicked = useCallback(
     async (options: ExportOptions, ids?: readonly string[]) => {
-      if (!exportBatchRef.current?.running) setExportBatch(null);
+      if (!exportBatchRef.current?.running) {
+        lastBatchRef.current = exportBatchRef.current;
+        setExportBatch(null);
+      }
       if (!ids) return startExport(options);
       const list = timelineList(editorRef.current.doc);
       const current = currentExportTimeline(list, editorRef.current.activeTimeline);
@@ -4311,7 +4319,8 @@ export function App() {
           }}
           onOpen={(how) => {
             const p = exportState.progress;
-            if (p?.state === 'done') void window.cutroom.openExport(p.path, how);
+            const path = p?.state === 'done' ? p.path : exportBatch?.file;
+            if (path) void window.cutroom.openExport(path, how);
           }}
           onClose={() => setExportOpen(false)}
           showDetailsFirst={exportDetails}

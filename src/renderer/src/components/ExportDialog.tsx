@@ -41,6 +41,8 @@ export interface ExportBatch {
   /** The index in `order` exporting now (-1 before the first). */
   current: number;
   rows: Record<string, BatchRow>;
+  /** The last file it finished: Show in folder opens its folder, also after a stop. */
+  file?: string;
 }
 
 interface Props {
@@ -169,6 +171,8 @@ function Row({ label, children, hint, hintTestId }: { label: string; children: R
 export function ExportDialog({ doc, state, onStart, onCancel, onOpen, onClose, showDetailsFirst, projectPath, timelines = [], selected = [], onSelect, batch = null, presets = [], onSavePreset, onRenamePreset, onDeletePreset }: Props) {
   // With several timelines, which ones to export (the panel is hidden with one).
   const picking = timelines.length > 1 && Boolean(onSelect);
+  /** The checked timelines that have something to export (an empty one makes no file). */
+  const filled = selected.filter((id) => timelines.find((t) => t.id === id)?.seconds !== 0);
   const p = state.progress;
   const running = exportRunning(p);
   const batchRunning = Boolean(batch?.running);
@@ -214,6 +218,9 @@ export function ExportDialog({ doc, state, onStart, onCancel, onOpen, onClose, s
   const [finished, setFinished] = useState(false);
   /** The export that was there before Export was pressed here: an old one never counts as this one's success. */
   const before = useRef<ExportProgress | null>(null);
+  const batchBefore = useRef<ExportBatch | null>(null);
+  /** The batch this window's Export made (not one that came back after no folder was picked). */
+  const ownBatch = batch && batch !== batchBefore.current ? batch : null;
   const exportingNow = running || batchRunning;
   const wasExporting = useRef(exportingNow);
   useEffect(() => {
@@ -246,6 +253,7 @@ export function ExportDialog({ doc, state, onStart, onCancel, onOpen, onClose, s
     setError(null);
     setFinished(false);
     before.current = p;
+    batchBefore.current = batch;
     setStarting(true);
     try {
       if (picking) await onStart(opts, selected);
@@ -323,8 +331,25 @@ export function ExportDialog({ doc, state, onStart, onCancel, onOpen, onClose, s
   }
 
   // How many files the export that just ended made; 0 when one failed, was canceled or did not run.
-  const files = batch ? (batch.order.length > 0 && batch.order.every((id) => batch.rows[id]?.state === 'done') ? batch.order.length : 0) : p?.state === 'done' && p !== before.current ? 1 : 0;
+  const files = batch ? (ownBatch && ownBatch.order.length > 0 && ownBatch.order.every((id) => ownBatch.rows[id]?.state === 'done') ? ownBatch.order.length : 0) : p?.state === 'done' && p !== before.current ? 1 : 0;
   const success = finished && !busy && !running && !error && files > 0;
+  const ended = finished && !busy && !running;
+  /** Several were asked for, and it stopped before the end: how many files are there. */
+  const some = ended && !success && ownBatch ? ownBatch.order.filter((id) => ownBatch.rows[id]?.state === 'done').length : 0;
+  const failed = ended && p?.state === 'failed' && p !== before.current;
+  // The reason stands under the settings: in a small window it is brought into view.
+  const result = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (failed) result.current?.scrollIntoView({ block: 'nearest' });
+  }, [failed]);
+  if (failed || some > 0) {
+    footStatus = (
+      <div className="export-foot-line" role="status" data-testid="export-ended">
+        <CircleAlert size={16} strokeWidth={2} className={failed ? 'tone-danger' : 'tone-warning'} aria-hidden />
+        <span className="export-foot-text done">{some > 0 && batch ? TIMELINES.exportedSome(some, batch.order.length) : TIMELINES.exportFailed}</span>
+      </div>
+    );
+  }
   if (success) {
     footStatus = (
       <div className="export-foot-line" role="status" data-testid="export-success">
@@ -352,8 +377,13 @@ export function ExportDialog({ doc, state, onStart, onCancel, onOpen, onClose, s
           <Button variant="ghost" onClick={onClose} testId="export-close">
             {p ? 'Close' : 'Cancel'}
           </Button>
+          {some > 0 && (
+            <Button variant="secondary" icon={FolderOpen} onClick={() => onOpen('reveal')} testId="export-reveal">
+              {EXPORTING.showInFolder}
+            </Button>
+          )}
           <Button variant={success ? 'secondary' : 'primary'} disabled={busy || (picking && selected.length === 0)} onClick={start} testId="export-start">
-            {success ? TIMELINES.exportAgain : TIMELINES.exportButton(picking ? selected.length : 1)}
+            {success ? TIMELINES.exportAgain : TIMELINES.exportButton(picking ? Math.max(1, filled.length) : 1)}
           </Button>
           {success && (
             <Button variant="primary" icon={FolderOpen} onClick={() => onOpen('reveal')} testId="export-reveal">
@@ -443,7 +473,8 @@ export function ExportDialog({ doc, state, onStart, onCancel, onOpen, onClose, s
                     </span>
                   )}
                 </span>
-                <span className={`export-tl-meta${r ? ` ${r.state}` : ''}`} data-testid="export-timeline-state">
+                {/* ("empty" is a style of its own in this app: the empty panels'.) */}
+                <span className={`export-tl-meta${r && r.state !== 'empty' ? ` ${r.state}` : ''}`} data-testid="export-timeline-state">
                   {rowMeta(t)}
                 </span>
               </label>
@@ -451,7 +482,7 @@ export function ExportDialog({ doc, state, onStart, onCancel, onOpen, onClose, s
           })}
         </div>
         <div className="export-tl-foot field-hint" data-testid="export-timelines-hint">
-          {TIMELINES.exportPickHint(selected.length)}
+          {TIMELINES.exportPickHint(selected.length ? Math.max(1, filled.length) : 0)}
         </div>
       </div>
     </section>
@@ -614,7 +645,7 @@ export function ExportDialog({ doc, state, onStart, onCancel, onOpen, onClose, s
       {/* How the last export ended (while one runs, its progress is in the footer). After several, the
           rows say how each file ended: only a failure's message and details show here. */}
       {p && !running && !busy && (!batch || p.state === 'failed') && (
-        <section className="export-result" aria-live="polite" data-testid="export-status" data-state={p.state}>
+        <section ref={result} className="export-result" aria-live="polite" data-testid="export-status" data-state={p.state}>
           {p.state === 'done' && (
             <>
               <div className="export-result-line" data-testid="export-done-line">

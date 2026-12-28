@@ -84,7 +84,10 @@ test('8 timelines in a 1280×800 window: the footer Export button shows and work
   await expect(rows.nth(0)).toHaveAttribute('data-state', 'done');
   await expect(page.getByTestId('toast').filter({ hasText: /The export stopped after \d of 8 timelines\./ })).toBeVisible();
   await expect(start).toBeEnabled();
+  // Not a success, but the files that are done can be found.
   await expect(page.getByTestId('export-success')).toHaveCount(0);
+  await expect(page.getByTestId('export-ended')).toHaveText(/^\d of 8 videos exported$/);
+  await expect(page.getByTestId('export-reveal')).toBeVisible();
   await shot(page, 'r3-export-1440-stopped');
   // Opened again: the rows show lengths again.
   await page.getByTestId('export-close').click();

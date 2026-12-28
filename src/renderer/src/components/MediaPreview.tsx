@@ -9,8 +9,9 @@ import '../styles/mediaPreview.css';
 export function previewWidth(m: Pick<MediaItem, 'kind' | 'probe'>, screen: { width: number; height: number }): number {
   if (m.kind === 'audio') return 420;
   const aspect = m.probe.width && m.probe.height ? m.probe.width / m.probe.height : 16 / 9;
-  // (40: the space left and right of the picture.)
-  return Math.round(Math.min(screen.width - 48, Math.max(360, screen.height * 0.68 * aspect + 40)));
+  // A small picture keeps its own size. (40: the space left and right of the picture.)
+  const wide = Math.min(screen.height * 0.68 * aspect, m.kind === 'image' && m.probe.width ? m.probe.width : Infinity);
+  return Math.round(Math.min(screen.width - 48, Math.max(360, wide + 40)));
 }
 
 /**

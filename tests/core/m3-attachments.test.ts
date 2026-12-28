@@ -76,6 +76,14 @@ describe('chat attachments', () => {
     const img = await prepareAttachment(join(fixtures, 'logo-400x200.png'), work);
     expect(img.chip).toMatchObject({ kind: 'image', status: expect.stringMatching(/^Image · /) });
     expect(img.chip.thumb).toMatch(/^data:image\/jpeg;base64,/);
+    // Every kind of picture is really there to send (a JPEG once was not, and its chip still said "Image").
+    for (const name of ['face-portrait-500.jpg', 'circle-alpha-200.png', 'sticker-2frames.gif']) {
+      const p = await prepareAttachment(join(fixtures, name), work);
+      expect(p.chip.thumb, name).toMatch(/^data:image\/jpeg;base64,.{100}/);
+      expect((await attachmentBlocks([p])).filter((b) => b.type === 'image'), name).toHaveLength(1);
+    }
+    writeFileSync(join(root, 'broken.jpg'), 'not a picture');
+    await expect(prepareAttachment(join(root, 'broken.jpg'), work)).rejects.toThrow(/could not be read as a picture/);
     const a = await prepareAttachment(join(fixtures, 'tone-2s.wav'), work, { transcript: async () => 'one two three' });
     expect(a.chip).toMatchObject({ kind: 'audio', status: 'Loudness + timing + transcript' });
     expect(a.text).toMatch(/Loudness \(RMS dB\) every 1 s: -?\d+/);

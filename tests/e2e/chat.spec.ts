@@ -154,9 +154,14 @@ test('chat panel: a Claude session (mocked SDK) edits live, with cards, undo, st
   await page.getByTestId('chat-input').press('Enter');
   await page.getByTestId('chat-input').fill('[wait] second');
   await page.getByTestId('chat-input').press('Enter');
+  // The last one has a photo, and comes into view when it is queued.
+  await stubDialogs(app, { open: [join(fixture, '..', 'face-portrait-500.jpg')] });
+  await page.getByTestId('chat-attach').click();
+  await expect(page.locator('[data-testid=attach-chip][data-state=ready]')).toHaveCount(1);
+  await expect(page.getByTestId('chat-input')).toHaveAttribute('placeholder', 'Say what to do with the file…');
   await page.getByTestId('chat-input').fill('[wait] third');
   await page.getByTestId('chat-input').press('Enter');
-  await expect(queued).toHaveCount(2);
+  await expect(queued.filter({ hasText: '[wait] third' })).toBeInViewport({ ratio: 0.9 });
   await page.getByTestId('chat-input').fill('kept');
   await page.keyboard.press('ControlOrMeta+j');
   await expect(panel).toHaveCount(0);
@@ -170,6 +175,8 @@ test('chat panel: a Claude session (mocked SDK) edits live, with cards, undo, st
   await expect(queued).toHaveCount(0);
   await expect(page.getByTestId('chat-status')).toHaveText('Idle');
   expect((await page.getByTestId('chat-user').allTextContents()).slice(-3).map((t) => /\[wait\] (first|second|third)/.exec(t)?.[0])).toEqual(['[wait] first', '[wait] second', '[wait] third']);
+  const sentCalls = await app.evaluate(() => (globalThis as { __cutroomChatMockCalls?: { blocks?: string[] }[] }).__cutroomChatMockCalls ?? []);
+  expect(sentCalls.at(-1)!.blocks).toContain('image');
 
   // No working setup: the panel offers an API key, with a button to Settings (no sign-in walkthrough).
   await page.getByTestId('chat-input').fill('[login] hello');

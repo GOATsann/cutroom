@@ -3645,6 +3645,9 @@ textarea.input {
   font: inherit;
   font-size: var(--text-md);
   line-height: 19px;
+  /* It grows with the text (two lines at first), then scrolls. */
+  field-sizing: content;
+  min-height: 42px;
   max-height: 160px;
 }
 .composer-input::placeholder {

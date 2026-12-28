@@ -667,6 +667,10 @@ export function ChatPanel(p: PanelProps) {
     setStick(r.state);
     if (r.scrollToBottom) toBottom();
   }, [p.chat.items, setStick, toBottom]);
+  // A message you just queued comes into view too.
+  useLayoutEffect(() => {
+    if (stickRef.current.stick) toBottom();
+  }, [p.chat.queue, toBottom]);
   // Content that grows by itself (a card opening, a long reply wrapping): followed only while sticking.
   const list = useRef<HTMLDivElement>(null);
   const hasItems = p.chat.items.length > 0;
@@ -1215,7 +1219,7 @@ export function ChatPanel(p: PanelProps) {
           <textarea
             ref={input}
             className="composer-input"
-            placeholder="Ask Claude to edit…"
+            placeholder={ready.length ? CHAT_QUEUE.aboutFile : 'Ask Claude to edit…'}
             value={draft}
             rows={2}
             onChange={(e) => setDraft(e.target.value)}

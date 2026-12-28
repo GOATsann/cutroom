@@ -239,7 +239,7 @@ export function MediaBin({ doc, mediaProblems, onImport, onAddToTimeline, onPrev
   const items: MenuItem[] = menuIds
     ? [
         ...(menuIds.length ? [{ label: MEDIA.add, icon: Plus, testId: 'media-menu-add', onSelect: () => onAddToTimeline(menuIds) }] : []),
-        ...(only ? [{ label: MEDIA.preview, icon: Eye, testId: 'media-menu-preview', disabled: mediaProblems.has(only.path), onSelect: () => onPreview(only) }] : []),
+        ...(only ? [{ label: MEDIA.preview, icon: Eye, testId: 'media-menu-preview', disabled: mediaProblems.has(only.path), ...(mediaProblems.has(only.path) ? { title: MEDIA.previewMissing } : {}), onSelect: () => onPreview(only) }] : []),
         {
           label: MEDIA.selectAll,
           icon: ListChecks,
