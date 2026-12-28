@@ -68,12 +68,24 @@ function log(message: string): void {
   process.stderr.write(`cutroom mcp: ${message}\n`);
 }
 
+/**
+ * From here on console.log, console.info and console.debug write to standard error, so a log line
+ * of Cutroom's own code or of a package it uses can never land between MCP messages.
+ */
+export function keepStdoutForMcp(): void {
+  const toStderr = (...args: unknown[]): void => console.error(...args);
+  console.log = toStderr;
+  console.info = toStderr;
+  console.debug = toStderr;
+}
+
 export async function runCli(argv: string[]): Promise<number> {
   const [command, ...rest] = argv;
   if (command !== 'mcp') {
     log(USAGE);
     return 2;
   }
+  keepStdoutForMcp();
   const i = rest.indexOf('--project');
   const given = i >= 0 ? rest[i + 1] : undefined;
   if (!given) {

@@ -7,6 +7,7 @@ import { basename, delimiter, extname, isAbsolute, join } from 'node:path';
 import type { ProbeResult } from '../shared/api';
 import { findTool, probeFile, toolOverrideIsAllowed } from './ffprobe';
 import { spawnTool } from './guardedSpawn';
+import { logLine } from './logLine';
 import { fileStamp } from './mediaAccess';
 import { pruneProxies } from './reverseProxy';
 import { pickToneMapPath, toneMapOn } from './tonemap';
@@ -612,7 +613,7 @@ export function rightSize(info: Pick<HeifInfo, 'width' | 'height' | 'clap' | 'tr
 // ------------------------------------------------------------------ the cache
 
 let cacheDir: string | null = null;
-let log: (line: string) => void = (line) => console.info(line);
+let log: (line: string) => void = logLine;
 
 /** Where copies go (the app sets `<userData>/stills`); development tools default to ~/.cutroom/stills. */
 export function setStillCacheDir(dir: string, logger?: (line: string) => void): void {

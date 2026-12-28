@@ -340,17 +340,49 @@ export function setSoundEffectsDir(candidates: readonly string[]): void {
   sfxRoot = candidates.find((d) => existsSync(join(d, 'whoosh.ogg'))) ?? null;
 }
 
-/** The library folder: set by the app, else found next to this code (the checkout, tests, the headless server). */
+/**
+ * Where the library may be, seen from the folder of the running code: `resources/sfx` beside each
+ * of the four folders above it, nearest first, then under the working folder. The code's own place
+ * differs by how it runs (src/main in tests, out/main in the built app, out/main/chunks when the
+ * bundler puts this file in a chunk the app and `cutroom mcp` share), and `cutroom mcp` is started
+ * from any folder, so the working folder is only the last try.
+ */
+export function soundEffectsCandidates(codeDir: string, cwd: string = process.cwd()): string[] {
+  const out: string[] = [];
+  let dir = resolve(codeDir);
+  for (let i = 0; i < 4; i += 1) {
+    const up = dirname(dir);
+    if (up === dir) break;
+    dir = up;
+    out.push(join(dir, 'resources', 'sfx'));
+  }
+  out.push(resolve(cwd, 'resources', 'sfx'));
+  return out;
+}
+
+/** The library folder: set by the app, else found from this code's place (the checkout, tests, the headless server). */
 export function soundEffectsDir(): string | null {
-  if (sfxRoot === undefined) setSoundEffectsDir([resolve(__dirname, '..', '..', 'resources', 'sfx'), resolve(__dirname, '..', 'resources', 'sfx'), resolve(process.cwd(), 'resources', 'sfx')]);
+  if (sfxRoot === undefined) setSoundEffectsDir(soundEffectsCandidates(__dirname));
   return sfxRoot ?? null;
 }
 
-/** The bundled file of an effect, or null for an unknown name. */
+/** The bundled file of an effect, or null for an unknown name (or when the library was not found). */
 export function soundEffectPath(name: unknown): string | null {
   const s = soundEffect(name);
   const dir = soundEffectsDir();
   return s && dir ? join(dir, soundEffectFile(s)) : null;
+}
+
+/** Cutroom's own sound effect files are not where they should be (a broken install or checkout): not an unknown name. */
+export class SoundEffectsMissingError extends Error {
+  constructor(name: string, dir: string | null) {
+    super(
+      dir
+        ? `The file of the sound effect "${name}" is missing from Cutroom's own files (${dir}). Install Cutroom again.`
+        : `Cutroom can't find its sound effect files. Install Cutroom again, or in a source checkout make sure the resources/sfx folder is there.`,
+    );
+    this.name = 'SoundEffectsMissingError';
+  }
 }
 
 /** A project that has no folder yet (a new project before its first write). */
@@ -382,8 +414,11 @@ async function ownFolder(path: string): Promise<void> {
  */
 export async function copySoundEffect(name: unknown, projectDir: string | null): Promise<string> {
   const s = soundEffect(name);
-  const from = soundEffectPath(name);
-  if (!s || !from) throw new Error(`There is no sound effect called "${String(name).slice(0, 40)}".`);
+  if (!s) throw new Error(`There is no sound effect called "${String(name).slice(0, 40)}".`);
+  // A known name whose file is not there is Cutroom's own problem, and says so.
+  const library = soundEffectsDir();
+  const from = library ? join(library, soundEffectFile(s)) : null;
+  if (!from || !existsSync(from)) throw new SoundEffectsMissingError(s.name, library);
   if (!projectDir) throw new NoProjectFolderError();
   const media = join(projectDir, 'media');
   const dir = join(media, 'sfx');

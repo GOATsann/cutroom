@@ -12,6 +12,7 @@ import { fileStamp, type MediaAccess } from './mediaAccess';
 import type { JobQueue } from './jobQueue';
 import { isOwnCacheFile } from './reverseProxy';
 import type { ProbeResult } from '../shared/api';
+import { soundEffect } from '../shared/sfx';
 
 export interface AudioKitIpcDeps {
   trusted(event: IpcMainInvokeEvent): boolean;
@@ -83,7 +84,8 @@ export function registerAudioKitIpc(d: AudioKitIpcDeps): void {
   // writes the project first (which makes its folder) and asks again. Never the bundled file itself.
   ipcMain.handle('audio:addSoundEffect', async (event, name: unknown): Promise<ProbeResult | null> => {
     if (!d.trusted(event)) refuse();
-    if (!soundEffectPath(name)) return null;
+    // An unknown name: nothing to add. A known one whose file is missing says so below.
+    if (!soundEffect(name)) return null;
     const project = d.projectPath();
     let path: string;
     try {
