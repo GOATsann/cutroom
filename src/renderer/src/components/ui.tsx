@@ -606,7 +606,7 @@ export function Dialog({
       <div className={className ? `dialog ${className}` : 'dialog'} role="dialog" aria-modal="true" aria-label={title} ref={ref} tabIndex={-1} data-testid={testId} style={{ width }}>
         <div className="dialog-head">
           {IconCmp && <IconCmp size={18} strokeWidth={1.75} className={tone ? `tone-${tone}` : undefined} aria-hidden />}
-          <h2 className="dialog-title">{title}</h2>
+          <h2 className="dialog-title" title={title}>{title}</h2>
         </div>
         <div className="dialog-body">{children}</div>
         {actions && <div className="dialog-actions">{actions}</div>}

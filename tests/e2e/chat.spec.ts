@@ -121,17 +121,62 @@ test('chat panel: a Claude session (mocked SDK) edits live, with cards, undo, st
   await page.getByTestId('chat-send').click();
   await expect(page.getByTestId('chat-status')).toHaveText('Working');
   await expect(page.getByTestId('chat-stop')).toBeVisible();
-  // Enter while Claude works keeps your text and says why nothing was sent.
+  // Enter while Claude works queues the message: it leaves the box and waits under the chat.
+  const queued = page.getByTestId('chat-queued');
+  await expect(page.getByTestId('chat-send')).toHaveCount(0);
   await page.getByTestId('chat-input').fill('one more thing');
   await page.getByTestId('chat-input').press('Enter');
-  await expect(page.getByTestId('toast').filter({ hasText: 'Claude is working. Press Stop' })).toBeVisible();
-  await expect(page.getByTestId('chat-input')).toHaveValue('one more thing');
+  await expect(page.getByTestId('chat-input')).toHaveValue('');
+  await page.getByTestId('chat-input').fill('not this one');
+  await page.getByTestId('chat-send').click();
+  await page.getByTestId('chat-input').fill('and the title');
+  await page.getByTestId('chat-input').press('Enter');
+  await expect(queued).toHaveCount(3);
+  await expect(queued.first()).toContainText('one more thing');
+  await expect(queued.first()).toContainText('Queued');
+  // One can be taken out again.
+  await queued.nth(1).getByTestId('chat-queued-remove').click();
+  await expect(queued).toHaveCount(2);
+  await page.getByTestId('chat-input').fill('still typing');
   await shot(page, 'm2-07-chat-working-dark');
+  // Stop: nothing goes by itself; the messages come back to the box, before what is typed.
   await page.getByTestId('chat-stop').click();
   await expect(page.getByTestId('chat-status')).toHaveText('Idle');
   await expect(page.getByTestId('chat-send')).toBeVisible();
   await expect(page.getByTestId('chat-error')).toHaveCount(0);
+  await expect(queued).toHaveCount(0);
+  await expect(page.getByTestId('chat-input')).toHaveValue('one more thing\n\nand the title\n\nstill typing');
+
+  // Claude gets done by itself: the queued messages go one after the other, also with the panel closed.
+  const agent = page.getByTestId('chat-agent');
+  const answers = await agent.count();
+  await page.getByTestId('chat-input').fill('[wait] first');
+  await page.getByTestId('chat-input').press('Enter');
+  await page.getByTestId('chat-input').fill('[wait] second');
+  await page.getByTestId('chat-input').press('Enter');
+  // The last one has a photo, and comes into view when it is queued.
+  await stubDialogs(app, { open: [join(fixture, '..', 'face-portrait-500.jpg')] });
+  await page.getByTestId('chat-attach').click();
+  await expect(page.locator('[data-testid=attach-chip][data-state=ready]')).toHaveCount(1);
+  await expect(page.getByTestId('chat-input')).toHaveAttribute('placeholder', 'Say what to do with the file…');
+  await page.getByTestId('chat-input').fill('[wait] third');
+  await page.getByTestId('chat-input').press('Enter');
+  await expect(queued.filter({ hasText: '[wait] third' })).toBeInViewport({ ratio: 0.9 });
+  await page.getByTestId('chat-input').fill('kept');
+  await page.keyboard.press('ControlOrMeta+j');
+  await expect(panel).toHaveCount(0);
+  await page.waitForTimeout(2500);
+  await page.keyboard.press('ControlOrMeta+j');
+  // (What was typed is still in the box.)
+  await expect(page.getByTestId('chat-input')).toHaveValue('kept');
   await page.getByTestId('chat-input').fill('');
+  await expect(page.getByTestId('chat-user').filter({ hasText: '[wait] second' })).toHaveCount(1);
+  await expect(agent).toHaveCount(answers + 3, { timeout: 15_000 });
+  await expect(queued).toHaveCount(0);
+  await expect(page.getByTestId('chat-status')).toHaveText('Idle');
+  expect((await page.getByTestId('chat-user').allTextContents()).slice(-3).map((t) => /\[wait\] (first|second|third)/.exec(t)?.[0])).toEqual(['[wait] first', '[wait] second', '[wait] third']);
+  const sentCalls = await app.evaluate(() => (globalThis as { __cutroomChatMockCalls?: { blocks?: string[] }[] }).__cutroomChatMockCalls ?? []);
+  expect(sentCalls.at(-1)!.blocks).toContain('image');
 
   // No working setup: the panel offers an API key, with a button to Settings (no sign-in walkthrough).
   await page.getByTestId('chat-input').fill('[login] hello');
@@ -154,7 +199,7 @@ test('chat panel: a Claude session (mocked SDK) edits live, with cards, undo, st
   await page.keyboard.press('ControlOrMeta+j');
   await expect(panel).toHaveCount(0);
   await page.keyboard.press('ControlOrMeta+j');
-  await expect(page.getByTestId('chat-user')).toHaveCount(6);
+  await expect(page.getByTestId('chat-user')).toHaveCount(9);
   expect(errors).toEqual([]);
 });
 

@@ -158,8 +158,11 @@ export function shotLengths(duration: number, cuts: readonly number[]): number[]
 
 async function frameAt(ffmpeg: string, path: string, t: number, out: string, longSide: number, signal?: AbortSignal): Promise<boolean> {
   const scale = `scale='if(gte(iw,ih),min(${longSide},iw),-2)':'if(gte(iw,ih),-2,min(${longSide},ih))'`;
-  const r = await run(ffmpeg, [...inputArgs(path), '-ss', t.toFixed(3), '-i', `file:${path}`, '-frames:v', '1', '-an', '-vf', scale, '-q:v', '4', '-y', out], signal);
-  return r.ok;
+  // No seek at 0: ffmpeg finds no picture in a JPEG after a seek (it writes nothing, and still says all is well).
+  const seek = t > 0 ? ['-ss', t.toFixed(3)] : [];
+  const r = await run(ffmpeg, [...inputArgs(path), ...seek, '-i', `file:${path}`, '-frames:v', '1', '-an', '-vf', scale, '-q:v', '4', '-y', out], signal);
+  // Ready only when the picture is really there.
+  return r.ok && ((await stat(out).catch(() => null))?.size ?? 0) > 0;
 }
 
 async function thumbOf(file: string): Promise<string | undefined> {

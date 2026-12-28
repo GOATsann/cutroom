@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AudioLines, CircleMinus, Film, Image as ImageIcon, ListChecks, Plus, ShieldAlert, SquareDashed, TriangleAlert } from 'lucide-react';
+import { AudioLines, CircleMinus, Film, Eye, Image as ImageIcon, ListChecks, Plus, ShieldAlert, SquareDashed, TriangleAlert } from 'lucide-react';
 import { unusedMedia, type Doc, type MediaItem } from '../../../core';
 import { Button, Kbd, Menu, useMenu, type MenuItem } from './ui';
 import { HDR_PREVIEW, MEDIA } from '../strings';
@@ -29,6 +29,8 @@ interface Props {
   onImport(): void;
   /** Add files to the timeline, in this order, one after the other. */
   onAddToTimeline(mediaIds: string[]): void;
+  /** Play one file, or look at a picture, without adding it to the timeline. */
+  onPreview(media: MediaItem): void;
   /** Take files out of the project (never off the disk). */
   onRemove(mediaIds: string[]): void;
   /** A media row started (info) or stopped (null) being dragged. */
@@ -182,7 +184,7 @@ function MediaRow({
   );
 }
 
-export function MediaBin({ doc, mediaProblems, onImport, onAddToTimeline, onRemove, onMediaDrag, reveal, sdrStates, sdrSummary, onRetrySdr }: Props) {
+export function MediaBin({ doc, mediaProblems, onImport, onAddToTimeline, onPreview, onRemove, onMediaDrag, reveal, sdrStates, sdrSummary, onRetrySdr }: Props) {
   const used = new Set(doc.clips.map((c) => c.mediaId));
   // Where downloaded files came from (the chat's download_to_media keeps it in media/credits.json).
   const [credits, setCredits] = useState<Record<string, { source: string; license?: string; credit?: string }>>({});
@@ -232,9 +234,12 @@ export function MediaBin({ doc, mediaProblems, onImport, onAddToTimeline, onRemo
     list.current?.focus({ preventScroll: true });
     onRemove(ids);
   };
+  /** Preview is for one file. */
+  const only = menuIds?.length === 1 ? listed.find((m) => m.id === menuIds[0]) : undefined;
   const items: MenuItem[] = menuIds
     ? [
         ...(menuIds.length ? [{ label: MEDIA.add, icon: Plus, testId: 'media-menu-add', onSelect: () => onAddToTimeline(menuIds) }] : []),
+        ...(only ? [{ label: MEDIA.preview, icon: Eye, testId: 'media-menu-preview', disabled: mediaProblems.has(only.path), ...(mediaProblems.has(only.path) ? { title: MEDIA.previewMissing } : {}), onSelect: () => onPreview(only) }] : []),
         {
           label: MEDIA.selectAll,
           icon: ListChecks,

@@ -398,6 +398,28 @@ describe('chat view: grouped tool cards and the scroll rule', () => {
     expect(s).toMatchObject({ mode: 'auto', access: 'full' });
     expect(reduceChat(s, { type: 'clear' })).toMatchObject({ items: [], mode: 'auto', access: 'full' });
   });
+
+  it('queued messages go in order; after Stop, an error or another project they come back to the box', () => {
+    const msg = (id: string) => ({ id, text: id, attachments: [], mode: 'normal' as const, own: true });
+    const base: ChatState = { items: [], working: true, sessionId: 's', mode: 'default', access: 'web' };
+    const two = ['a', 'b'].reduce<ChatState>((s, id) => reduceChat(s, { type: 'queue', message: msg(id) }), base);
+    expect(two.queue?.map((m) => m.id)).toEqual(['a', 'b']);
+    // Claude is done: the queue stays, and the first one goes (the chat works again at once, so the second waits).
+    const idle = reduceChat(reduceChat(two, { type: 'event', event: { type: 'done', sessionId: 's' } }), { type: 'event', event: { type: 'status', state: 'idle', sessionId: 's' } });
+    expect(idle.queue).toHaveLength(2);
+    const going = reduceChat(idle, { type: 'sending', id: 'a' });
+    expect(going).toMatchObject({ working: true, queue: [{ id: 'b' }] });
+    // It could not go: both come back, in order.
+    expect(reduceChat(going, { type: 'notSent', message: msg('a') })).toMatchObject({ working: false, queue: [], returned: [{ id: 'a' }, { id: 'b' }] });
+    // Refused because a turn runs: the chat still counts as working (Stop stays).
+    expect(reduceChat(going, { type: 'notSent', message: msg('a'), busy: true }).working).toBe(true);
+    for (const event of [{ type: 'done', sessionId: 's', stopped: true }, { type: 'error', message: 'no' }, { type: 'clear' }] as const) {
+      const s = reduceChat(two, { type: 'event', event });
+      expect(s.queue).toEqual([]);
+      expect(s.returned?.map((m) => m.id)).toEqual(['a', 'b']);
+      expect(reduceChat(s, { type: 'taken' }).returned).toEqual([]);
+    }
+  });
 });
 
 // ---------------------------------------------------------------- markers
