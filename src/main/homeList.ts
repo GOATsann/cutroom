@@ -182,6 +182,19 @@ export interface ThumbPick {
  * pictures (sound only, or empty).
  */
 export function thumbPick(doc: Pick<Doc, 'clips' | 'tracks' | 'media' | 'settings'>): ThumbPick | null {
+  return thumbPicks(doc, 1)[0] ?? null;
+}
+
+/** How many pictures of a project Home tries for its thumbnail before it stays empty. */
+export const MAX_THUMB_PICKS = 6;
+
+/**
+ * The pictures a project's thumbnail may show, best first: the one thumbPick describes, then the
+ * first frame of each other file with a picture on the timeline, in timeline order (lowest track
+ * first). One per file: when a file is gone, another clip of it is gone too. Home shows the first
+ * one whose file is still there and can be read.
+ */
+export function thumbPicks(doc: Pick<Doc, 'clips' | 'tracks' | 'media' | 'settings'>, max = MAX_THUMB_PICKS): ThumbPick[] {
   const fps = doc.settings.fps;
   const media = new Map(doc.media.map((m) => [m.id, m]));
   const order = new Map(doc.tracks.map((t, i) => [t.id, i]));
@@ -190,17 +203,56 @@ export function thumbPick(doc: Pick<Doc, 'clips' | 'tracks' | 'media' | 'setting
     const m = c.mediaId ? media.get(c.mediaId) : undefined;
     return m && (m.kind === 'video' || m.kind === 'image') && kinds.get(c.trackId) === 'video' && !m.animation;
   });
-  if (!visual.length) return null;
+  if (!visual.length) return [];
   const duration = timelineDuration({ clips: visual });
   const at = Math.min(Math.round(fps), Math.floor(duration / 2));
   const end = (c: Clip) => c.start + (c.length ?? c.out - c.in);
   // Lowest track first (tracks are listed top to bottom).
   const under = visual.filter((c) => c.start <= at && at < end(c)).sort((a, b) => (order.get(b.trackId) ?? 0) - (order.get(a.trackId) ?? 0));
-  const clip = under[0] ?? [...visual].sort((a, b) => a.start - b.start || (order.get(b.trackId) ?? 0) - (order.get(a.trackId) ?? 0))[0];
-  const m = media.get(clip.mediaId!)!;
-  const frame = under[0] ? at : clip.start;
-  const src = m.kind === 'image' ? 0 : Math.max(0, timelineToSource(clip, frame) / fps);
-  return { path: m.path, kind: m.kind as 'video' | 'image', seconds: Math.round(src * 1000) / 1000 };
+  const inOrder = [...visual].sort((a, b) => a.start - b.start || (order.get(b.trackId) ?? 0) - (order.get(a.trackId) ?? 0));
+  const first = under[0] ?? inOrder[0];
+  const pickAt = (clip: Clip, frame: number): ThumbPick => {
+    const m = media.get(clip.mediaId!)!;
+    const src = m.kind === 'image' ? 0 : Math.max(0, timelineToSource(clip, frame) / fps);
+    return { path: m.path, kind: m.kind as 'video' | 'image', seconds: Math.round(src * 1000) / 1000 };
+  };
+  const picks = [pickAt(first, under[0] ? at : first.start)];
+  for (const clip of inOrder) {
+    if (picks.length >= max) break;
+    const next = pickAt(clip, clip.start);
+    if (!picks.some((p) => p.path === next.path)) picks.push(next);
+  }
+  return picks.slice(0, Math.max(0, max));
+}
+
+/** The steps of making a thumbnail from one picked file (the main process fills them in). */
+export interface ThumbSteps<K> {
+  /** The picked file as it is on disk now, or null when it is gone. */
+  find(pick: ThumbPick): Promise<K | null>;
+  /** The picture made of it before, or null. */
+  cached(file: K): Promise<string | null>;
+  /** May the project read this file without asking? */
+  allowed(pick: ThumbPick, file: K): Promise<boolean>;
+  /** Read the file and make the picture; null when it can't be read. */
+  make(pick: ThumbPick, file: K): Promise<string | null>;
+}
+
+/**
+ * A project's thumbnail from its picks, best first: the first file that is still there, that the
+ * project may read without asking, and that gives a picture. A file that is gone, not allowed or
+ * unreadable is passed over for the next one; a file that is not allowed is never read.
+ */
+export async function thumbFromPicks<K>(picks: readonly ThumbPick[], steps: ThumbSteps<K>): Promise<string | null> {
+  for (const pick of picks.slice(0, MAX_THUMB_PICKS)) {
+    const file = await steps.find(pick);
+    if (!file) continue;
+    const cached = await steps.cached(file);
+    if (cached) return cached;
+    if (!(await steps.allowed(pick, file))) continue;
+    const made = await steps.make(pick, file);
+    if (made) return made;
+  }
+  return null;
 }
 
 /** Bump when the thumbnail's look changes (size, quality), so old pictures are made again. */
@@ -228,6 +280,8 @@ export interface ProjectMeta {
   width: number | null;
   height: number | null;
   pick: ThumbPick | null;
+  /** The pictures tried after `pick` when its file is gone or can't be read (thumbPicks), best first. */
+  morePicks?: ThumbPick[];
   damaged: boolean;
 }
 
@@ -260,12 +314,16 @@ export function metaFromText(path: string, text: string, st: { mtimeMs: number; 
   const dir = dirname(path);
   const media = (d.media as Record<string, unknown>[]).filter((m) => m && typeof m.path === 'string').map((m) => ({ ...m, path: isAbsolute(m.path as string) ? (m.path as string) : join(dir, m.path as string) }));
   let pick: ThumbPick | null = null;
+  let morePicks: ThumbPick[] = [];
   try {
-    pick = thumbPick({ settings: s as unknown as Doc['settings'], clips: d.clips as Clip[], tracks: d.tracks as Doc['tracks'], media: media as unknown as Doc['media'] });
+    const picks = thumbPicks({ settings: s as unknown as Doc['settings'], clips: d.clips as Clip[], tracks: d.tracks as Doc['tracks'], media: media as unknown as Doc['media'] });
+    pick = picks[0] ?? null;
+    morePicks = picks.slice(1);
   } catch {
     pick = null;
+    morePicks = [];
   }
-  return { ...base, seconds: end / s.fps, width: s.width, height: s.height, pick, damaged: false };
+  return { ...base, seconds: end / s.fps, width: s.width, height: s.height, pick, ...(morePicks.length ? { morePicks } : {}), damaged: false };
 }
 
 /** Read what Home shows of a project (see metaFromText). */
@@ -277,7 +335,7 @@ export async function readMeta(path: string): Promise<ProjectMeta | null> {
 }
 
 /** Bump when ProjectMeta's shape or meaning changes (older index files are read again from the projects). */
-export const INDEX_VERSION = 1;
+export const INDEX_VERSION = 2;
 
 /**
  * The meta of every project, read again only when its file changed (modified time and size). With a
