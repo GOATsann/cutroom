@@ -413,7 +413,8 @@ describe('api_docs', () => {
     // Safe zones (getSafeZones, checkSafeZones, setSettings madeFor, four types, ProjectInfo.safeZones): 61,500 -> 64,500.
     // Export picks timelines (export({ timelines })): 64,500 -> 65,000.
     // Note editing (comments.edit with a color, editMarker, CommentInfo.editedAt): 65,000 -> 65,500.
-    expect(API_DOCS.length).toBeLessThan(65_500);
+    // Sync by audio (syncByAudio): 65,500 -> 66,000.
+    expect(API_DOCS.length).toBeLessThan(66_000);
   });
 
   it('names every method the session offers, and nothing else', () => {

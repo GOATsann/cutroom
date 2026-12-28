@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { beatsOf, copySoundEffect } from '../main/audioKit';
+import { beatsOf, copySoundEffect, soundStarts } from '../main/audioKit';
 import { realpath, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { CommandError, Editor, StaleVersionError, type HistoryEntry, type ProjectFile } from '../core';
@@ -185,6 +185,11 @@ export class FileHost implements ProjectHost {
       beats: async (media) => {
         const real = (await this.resolveReadable(media.path)) ?? fail(notReadable(media.name));
         return (await beatsOf(real, await fileStamp(real).catch(() => ''))) ?? fail(`Could not read the audio of "${media.name}".`);
+      },
+      soundStarts: async (list) => {
+        const reals: string[] = [];
+        for (const m of list) reals.push((await this.resolveReadable(m.path)) ?? fail(notReadable(m.name)));
+        return (await soundStarts(reals)) ?? fail('Could not read the audio of these clips.');
       },
     };
   }

@@ -91,6 +91,7 @@ import {
   PICTURE_PROPS,
   framesToSeconds,
   planInsertClips,
+  syncClips,
   TRANSITION_EFFECT_LABEL,
   textClipLabel,
   notePlace,
@@ -176,6 +177,8 @@ export type ClipAction =
   | 'editText'
   | 'replace'
   | 'detachAudio'
+  /** Line the selected clips up with this one by their sound. */
+  | 'syncSound'
   | 'reverse'
   | 'freeze'
   | 'crossfade'
@@ -1724,7 +1727,8 @@ export function Timeline(p: Props) {
       const f = nowFrame();
       at = f >= clip.start && f < clipEnd(clip) ? f : clip.start;
     }
-    if (p.selectedClipId !== clip.id) p.onSelectClip(clip.id);
+    // On one of several selected clips the menu is for all of them, whichever was clicked last.
+    if (!p.selectedClipIds.includes(clip.id)) p.onSelectClip(clip.id);
     setClipMenu({ clipId: clip.id, frame: at, anchor });
   };
 
@@ -2036,6 +2040,11 @@ export function Timeline(p: Props) {
       }
       if (media?.kind === 'video' && media.probe.hasAudio && !clip.audioDetached && !clip.hold && !clip.reverse) {
         items.push({ label: TIMELINE.separateSound, icon: Unlink, testId: 'clip-menu-detach-audio', onSelect: () => p.onClipAction('detachAudio', clip.id, at) });
+      }
+      // Sync by audio: greyed out (so it can be found) until a clip from another recording is selected too.
+      const heard = media?.probe.hasAudio ? syncClips(doc, p.selectedClipIds.includes(clip.id) ? p.selectedClipIds : [], clip.id) : null;
+      if (heard?.clips.length && syncClips(doc, doc.clips.map((c) => c.id), clip.id).media.length > 1) {
+        items.push({ label: TIMELINE.syncSound, icon: AudioLines, disabled: heard.media.length < 2, title: heard.media.length < 2 ? TIMELINE.syncSoundPick : TIMELINE.syncSoundTip, testId: 'clip-menu-sync-sound', onSelect: () => p.onClipAction('syncSound', clip.id, at) });
       }
       // Auto captions from this clip's speech: opens the sheet with this clip as its source.
       if (!captionSourceProblem(doc, clip)) items.push({ label: AUTO.menu, icon: Captions, testId: 'clip-menu-auto-captions', onSelect: () => p.onClipAction('autoCaptions', clip.id, at) });

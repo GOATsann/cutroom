@@ -69,6 +69,7 @@ Cutroom is early (0.x). Project files and the agent API can still change between
 
 - 26 bundled sound effects (CC0), auto ducking, bleeps and Enhance voice.
 - Beat and drop detection with markers, and Cut to the beat.
+- Sync by audio: line up several cameras and microphones that recorded the same moment.
 - Loudness normalized at export to -14 or -16 LUFS.
 
 ### Animation clips
