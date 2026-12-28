@@ -9,6 +9,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { copyFile, lstat, mkdir, readFile, readdir, rename, rm, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { ACTIVITY_HOP, ENHANCE_FILTERS, detectBeats, speechSpans, type BeatResult } from '../core/audioKit';
+import { SYNC_MAX_SEC, SYNC_RATE, SoundPrinter, lineUpSounds, type SoundPrint } from '../core/soundSync';
 import { soundEffect, soundEffectFile } from '../shared/sfx';
 import { FORMAT_WHITELIST, findTool } from './ffprobe';
 import { spawnTool } from './guardedSpawn';
@@ -98,16 +99,17 @@ export class SharedJobs<T> {
 /**
  * Run ffmpeg decoding a file's sound to mono 32-bit float samples, handing each chunk to `onData`
  * as it comes (nothing is kept here). Stopped when it sends nothing for STALL_MS, after
- * DECODE_MAX_MS, or on the signal. Resolves true when it finished.
+ * DECODE_MAX_MS, or on the signal. Resolves true when it finished. `keepTime` fills in a late start
+ * and gaps with silence, so sample n is always the sound at n / sampleRate in the file.
  */
-function decodeStream(path: string, sampleRate: number, maxSec: number, onData: (samples: Float32Array) => void, signal?: AbortSignal): Promise<boolean> {
+function decodeStream(path: string, sampleRate: number, maxSec: number, onData: (samples: Float32Array) => void, signal?: AbortSignal, keepTime = false): Promise<boolean> {
   return new Promise((done) => {
     const ffmpeg = findTool('ffmpeg');
     if (!ffmpeg || !isAbsolute(path) || signal?.aborted) {
       done(false);
       return;
     }
-    const args = ['-v', 'error', '-nostdin', '-protocol_whitelist', 'file', '-format_whitelist', FORMAT_WHITELIST, '-i', `file:${path}`, '-t', String(maxSec), '-vn', '-sn', '-dn', '-ac', '1', '-ar', String(sampleRate), '-f', 'f32le', 'pipe:1'];
+    const args = ['-v', 'error', '-nostdin', '-protocol_whitelist', 'file', '-format_whitelist', FORMAT_WHITELIST, '-i', `file:${path}`, '-t', String(maxSec), '-vn', '-sn', '-dn', ...(keepTime ? ['-af', 'aresample=async=1:first_pts=0'] : []), '-ac', '1', '-ar', String(sampleRate), '-f', 'f32le', 'pipe:1'];
     const child = spawnTool(ffmpeg, args, { stdio: ['ignore', 'pipe', 'ignore'] });
     let carry: Buffer | null = null;
     let stall = setTimeout(() => child.kill('SIGKILL'), STALL_MS);
@@ -216,6 +218,21 @@ export function beatsOf(path: string, stamp: string, signal?: AbortSignal): Prom
     },
     signal,
   );
+}
+
+/**
+ * Sync by audio: where each file's recording starts on the first one's clock, in seconds (null: no
+ * clear match, or its sound can't be read). See core/soundSync.ts.
+ */
+export async function soundStarts(paths: readonly string[], signal?: AbortSignal): Promise<(number | null)[] | null> {
+  const prints: (SoundPrint | null)[] = [];
+  for (const path of paths) {
+    const printer = new SoundPrinter();
+    const ok = await decodeStream(path, SYNC_RATE, SYNC_MAX_SEC, (x) => printer.push(x), signal, true);
+    if (signal?.aborted) return null;
+    prints.push(ok ? printer.finish() : null);
+  }
+  return lineUpSounds(prints, () => new Promise((next) => setImmediate(next)));
 }
 
 // ------------------------------------------------------------------ Enhance voice copies

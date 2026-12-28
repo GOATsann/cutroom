@@ -6,12 +6,13 @@
 import { realpath, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { ipcMain, type IpcMainInvokeEvent } from 'electron';
-import { NoProjectFolderError, beatsOf, cleanEnhancedLeftovers, copySoundEffect, enhancedCopy, enhancedName, soundEffectPath, speechOf } from './audioKit';
+import { NoProjectFolderError, beatsOf, cleanEnhancedLeftovers, copySoundEffect, enhancedCopy, enhancedName, soundEffectPath, soundStarts, speechOf } from './audioKit';
 import { probeFile } from './ffprobe';
 import { fileStamp, type MediaAccess } from './mediaAccess';
 import type { JobQueue } from './jobQueue';
 import { isOwnCacheFile } from './reverseProxy';
 import type { ProbeResult } from '../shared/api';
+import { SYNC_MAX_FILES } from '../core/syncClips';
 
 export interface AudioKitIpcDeps {
   trusted(event: IpcMainInvokeEvent): boolean;
@@ -51,6 +52,21 @@ export function registerAudioKitIpc(d: AudioKitIpcDeps): void {
     const f = await readable(path);
     if (!f) return null;
     return d.queue.add((signal) => beatsOf(f.real, f.stamp, signal), null).promise;
+  });
+
+  // Sync by audio: where each file starts on the first one's clock (seconds; null: no clear match).
+  ipcMain.handle('audio:soundStarts', async (event, paths: unknown) => {
+    if (!d.trusted(event)) refuse();
+    if (!Array.isArray(paths) || paths.length < 2 || paths.length > SYNC_MAX_FILES) return null;
+    const files = await Promise.all(paths.map(readable));
+    const known = files.flatMap((f, i) => (f ? [{ i, real: f.real }] : []));
+    // Without the first file there is no clock to line the others up with.
+    if (!files[0]) return paths.map(() => null);
+    const starts = await d.queue.add((signal) => soundStarts(known.map((k) => k.real), signal), null).promise;
+    if (!starts) return null;
+    const out: (number | null)[] = paths.map(() => null);
+    known.forEach((k, n) => (out[k.i] = starts[n]));
+    return out;
   });
 
   // The Enhance voice copy the preview plays (and the export reads), made once per file identity.

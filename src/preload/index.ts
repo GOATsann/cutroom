@@ -23,6 +23,7 @@ const bridge: CutroomBridge = {
   audioKit: {
     speech: (path) => ipcRenderer.invoke('audio:speech', String(path).slice(0, 4096)),
     beats: (path) => ipcRenderer.invoke('audio:beats', String(path).slice(0, 4096)),
+    soundStarts: (paths) => ipcRenderer.invoke('audio:soundStarts', (Array.isArray(paths) ? paths : []).slice(0, 64).map((p) => String(p).slice(0, 4096))),
     enhanced: (path) => ipcRenderer.invoke('audio:enhanced', String(path).slice(0, 4096)),
     sfxFile: (name) => ipcRenderer.invoke('audio:sfxFile', String(name).slice(0, 64)),
     addSoundEffect: (name) => ipcRenderer.invoke('audio:addSoundEffect', String(name).slice(0, 64)),

@@ -9,6 +9,9 @@ import {
   LIMITS,
   Editor,
   duplicateToNewTracks,
+  planSync,
+  syncClips,
+  SYNC_MAX_FILES,
   freshRangeIds,
   visibleStart,
   clipEnd,
@@ -1800,6 +1803,44 @@ export function App() {
     [toast],
   );
 
+  /** Sync by audio: listen to the clips' files, then line them up with `anchorId` (one undo step). */
+  const syncing = useRef(false);
+  const syncByAudio = useCallback(
+    async (anchorId: string, ids: readonly string[]) => {
+      if (syncing.current) return;
+      const timeline = editorRef.current.activeTimeline;
+      const { media } = syncClips(editorRef.current.doc, ids, anchorId);
+      if (media.length < 2) return toast(TOASTS.syncSpeed);
+      if (media.length > SYNC_MAX_FILES) return toast(TOASTS.syncTooMany(SYNC_MAX_FILES));
+      syncing.current = true;
+      toast(TOASTS.syncListening);
+      const starts = await window.cutroom?.audioKit?.soundStarts(media.map((m) => m.path)).catch(() => null);
+      syncing.current = false;
+      if (!starts) return toast(TOASTS.syncFailed, true);
+      // You can go on editing while it listens: the plan is made for the timeline as it is now.
+      const ed = editorRef.current;
+      const now = syncClips(ed.doc, ids, anchorId);
+      if (ed.activeTimeline !== timeline || !now.clips.some((c) => c.id === anchorId)) return toast(TOASTS.syncChanged);
+      let plan;
+      try {
+        plan = planSync(ed.doc, now.clips, anchorId, new Map(media.map((m, i) => [m.id, starts[i]])));
+      } catch (e) {
+        // The core says in plain words why the clips can't go there.
+        return toast(e instanceof Error ? e.message : String(e), true);
+      }
+      const nameOf = (id: string) => clipName(ed.doc, ed.doc.clips.find((c) => c.id === id));
+      const names = (list: readonly string[]) => [...new Set(list.map((id) => `"${nameOf(id)}"`))].join(', ');
+      if (plan.commands.length) {
+        const label = TOASTS.synced(plan.synced.length, nameOf(anchorId));
+        if (!dispatch({ type: 'batch', label, commands: plan.commands })) return;
+        toast(`${label}.${plan.trimmed ? ` ${TOASTS.syncTrimmed(framesToSeconds(plan.trimmed, ed.doc.settings.fps).toFixed(1))}` : ''}`);
+      } else if (plan.synced.length) toast(TOASTS.syncAlready);
+      if (plan.unmatched.length) toast(TOASTS.syncNoMatch(names(plan.unmatched)), 'warning');
+      if (plan.outside.length) toast(TOASTS.syncOutside(names(plan.outside)), 'warning');
+    },
+    [dispatch, toast],
+  );
+
   /** Quick actions from a clip's right-click menu. */
   const clipAction = useCallback(
     (action: ClipAction, clipId: string, at: number) => {
@@ -1887,6 +1928,9 @@ export function App() {
           if (dispatch(commands.length === 1 ? commands[0] : { type: 'batch', label: TOASTS.separatedSound, commands })) selectClip(soundId);
           break;
         }
+        case 'syncSound':
+          void syncByAudio(clipId, selection);
+          break;
         case 'duplicate': {
           // Onto a new track above, at the same time (the whole selection when this clip is in it).
           const ids = selection.length > 1 && selection.includes(clipId) ? [...selection] : [clipId];
@@ -1909,7 +1953,7 @@ export function App() {
           break;
       }
     },
-    [commentAt, copyTimecode, deleteSelected, dispatch, engine, selectClip, selectClips, selection, toast],
+    [commentAt, copyTimecode, deleteSelected, dispatch, engine, selectClip, selectClips, selection, syncByAudio, toast],
   );
 
   /** A range comment from the timeline's range tool (times are clip time). */

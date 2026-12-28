@@ -15,7 +15,7 @@ import type { NewProjectSize } from '../shared/home';
 import { probeMediaFile, readablePath } from './heif';
 import { fileStamp, isInside, resolveMediaFile, type MediaAccess, type TrustStore } from './mediaAccess';
 import type { JobQueue } from './jobQueue';
-import { beatsOf, copySoundEffect } from './audioKit';
+import { beatsOf, copySoundEffect, soundStarts } from './audioKit';
 import { listAssets, resolveAssets } from './animation/assets';
 
 export interface BridgeDeps {
@@ -211,6 +211,11 @@ export class RendererHost implements ProjectHost {
       async beats(media) {
         const real = (await access.check(media.path)) ?? fail(`"${media.name}" is missing or not trusted, so Cutroom cannot read it.`);
         return (await beatsOf(real, await fileStamp(real).catch(() => ''))) ?? fail(`Could not read the audio of "${media.name}".`);
+      },
+      async soundStarts(list) {
+        const reals: string[] = [];
+        for (const m of list) reals.push((await access.check(m.path)) ?? fail(`"${m.name}" is missing or not trusted, so Cutroom cannot read it.`));
+        return (await soundStarts(reals)) ?? fail('Could not read the audio of these clips.');
       },
     };
   }
