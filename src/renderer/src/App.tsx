@@ -4145,6 +4145,7 @@ export function App() {
             overlay={layout.chatMode === 'overlay'}
             chat={chat.state}
             onClear={chat.clear}
+            box={chat.box}
             onQueue={chat.queue}
             onUnqueue={chat.unqueue}
             onTaken={chat.taken}

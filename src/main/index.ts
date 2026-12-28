@@ -89,7 +89,7 @@ import { ChatModelCatalog, readModelsWithSdk } from '../agent/chatModels';
 import { ApiKeyStore, safeStorageCrypt, type KeyCrypt } from './apiKeyStore';
 import { chatSetupState, envHasCredentials, type ChatSetup } from '../shared/chatSetup';
 import { sdkWithApiKey } from '../agent/apiKeyEnv';
-import { CHAT_MODES, resumeCommand, type ChatEvent, type ChatMode } from '../shared/chat';
+import { CHAT_BUSY, CHAT_MODES, resumeCommand, type ChatEvent, type ChatMode } from '../shared/chat';
 import { LocalFfmpegTarget } from './export/target';
 import { pickSdrEncoder } from './export/sdrEncoder';
 import { trimCopies } from './export/hdrCopies';
@@ -3292,11 +3292,13 @@ function startChat(): void {
   ipcMain.handle('chat:send', async (event, text: unknown, mode: unknown, ids: unknown) => {
     if (!trustedSender(event)) refuse();
     if (typeof text !== 'string' || !text.trim()) return false;
-    if (chat!.busy) throw new Error('Claude is working. Press Stop, or wait until it is done.');
+    if (chat!.busy) throw new Error(CHAT_BUSY);
     // Attachments: only ones prepared here, at most five; their parts are read now and then removed.
     const list = (Array.isArray(ids) ? ids : []).slice(0, MAX_ATTACHMENTS).map((id) => (typeof id === 'string' ? prepared.get(id) : undefined)).filter((a): a is PreparedAttachment => Boolean(a));
     if ((await attachmentBytes(list)) > MAX_MESSAGE_BYTES) throw new Error(`These attachments are more than ${MAX_MESSAGE_BYTES / 1024 / 1024} MB in all. Send fewer pictures or PDFs with this message.`);
     const attachments = list.length && mode !== 'plan' ? { names: list.map((a) => a.chip.name), blocks: await attachmentBlocks(list) } : null;
+    // (Again after reading the files: a turn that started meanwhile must not swallow this message.)
+    if (chat!.busy) throw new Error(CHAT_BUSY);
     for (const a of list) dropAttachment(a.chip.id);
     // A plan turn can only read the project (no run_script): used before acting on comments from the file.
     void chat!.send(text.slice(0, 20_000), mode === 'plan' ? 'plan' : 'normal', attachments);
@@ -3319,7 +3321,7 @@ function startChat(): void {
     prepared.delete(id);
     void rm(a.dir, { recursive: true, force: true }).catch(() => undefined);
   };
-  /** The chat or the window closed: stop preparing and remove every prepared part and pasted picture. */
+  /** The window closed: stop preparing and remove every prepared part and pasted picture. */
   dropAllAttachments = () => {
     for (const cancel of attachJobs) cancel();
     attachJobs.clear();
@@ -3386,7 +3388,7 @@ function startChat(): void {
   });
   ipcMain.handle('chat:new', (event) => {
     if (!trustedSender(event)) refuse();
-    dropAllAttachments();
+    // (The files in the message box stay: they go with the next message, in the new chat.)
     chat!.newSession();
   });
   ipcMain.handle('chat:sessions', async (event) => {
@@ -3400,7 +3402,6 @@ function startChat(): void {
   });
   ipcMain.handle('chat:resume', async (event, id: unknown) => {
     if (!trustedSender(event)) refuse();
-    dropAllAttachments();
     return typeof id === 'string' ? chat!.resume(id) : false;
   });
   // Copies `cd <folder> && claude --resume <id>` for the current session (the main process writes it).

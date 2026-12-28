@@ -157,15 +157,19 @@ test('chat panel: a Claude session (mocked SDK) edits live, with cards, undo, st
   await page.getByTestId('chat-input').fill('[wait] third');
   await page.getByTestId('chat-input').press('Enter');
   await expect(queued).toHaveCount(2);
+  await page.getByTestId('chat-input').fill('kept');
   await page.keyboard.press('ControlOrMeta+j');
   await expect(panel).toHaveCount(0);
   await page.waitForTimeout(2500);
   await page.keyboard.press('ControlOrMeta+j');
+  // (What was typed is still in the box.)
+  await expect(page.getByTestId('chat-input')).toHaveValue('kept');
+  await page.getByTestId('chat-input').fill('');
   await expect(page.getByTestId('chat-user').filter({ hasText: '[wait] second' })).toHaveCount(1);
   await expect(agent).toHaveCount(answers + 3, { timeout: 15_000 });
   await expect(queued).toHaveCount(0);
   await expect(page.getByTestId('chat-status')).toHaveText('Idle');
-  expect((await page.getByTestId('chat-user').allTextContents()).slice(-3).map((t) => /\[wait\] \w+/.exec(t)?.[0])).toEqual(['[wait] first', '[wait] second', '[wait] third']);
+  expect((await page.getByTestId('chat-user').allTextContents()).slice(-3).map((t) => /\[wait\] (first|second|third)/.exec(t)?.[0])).toEqual(['[wait] first', '[wait] second', '[wait] third']);
 
   // No working setup: the panel offers an API key, with a button to Settings (no sign-in walkthrough).
   await page.getByTestId('chat-input').fill('[login] hello');

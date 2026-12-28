@@ -212,6 +212,8 @@ export function ExportDialog({ doc, state, onStart, onCancel, onOpen, onClose, s
   const [listOpen, setListOpen] = useState(false);
   /** Everything was exported in this dialog, and nothing was changed since: the footer says so. */
   const [finished, setFinished] = useState(false);
+  /** The export that was there before Export was pressed here: an old one never counts as this one's success. */
+  const before = useRef<ExportProgress | null>(null);
   const exportingNow = running || batchRunning;
   const wasExporting = useRef(exportingNow);
   useEffect(() => {
@@ -243,6 +245,7 @@ export function ExportDialog({ doc, state, onStart, onCancel, onOpen, onClose, s
   const run = async (opts: ExportOptions) => {
     setError(null);
     setFinished(false);
+    before.current = p;
     setStarting(true);
     try {
       if (picking) await onStart(opts, selected);
@@ -320,7 +323,7 @@ export function ExportDialog({ doc, state, onStart, onCancel, onOpen, onClose, s
   }
 
   // How many files the export that just ended made; 0 when one failed, was canceled or did not run.
-  const files = batch ? (batch.order.length > 0 && batch.order.every((id) => batch.rows[id]?.state === 'done') ? batch.order.length : 0) : p?.state === 'done' ? 1 : 0;
+  const files = batch ? (batch.order.length > 0 && batch.order.every((id) => batch.rows[id]?.state === 'done') ? batch.order.length : 0) : p?.state === 'done' && p !== before.current ? 1 : 0;
   const success = finished && !busy && !running && !error && files > 0;
   if (success) {
     footStatus = (

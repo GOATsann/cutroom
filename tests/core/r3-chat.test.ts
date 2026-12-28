@@ -400,7 +400,7 @@ describe('chat view: grouped tool cards and the scroll rule', () => {
   });
 
   it('queued messages go in order; after Stop, an error or another project they come back to the box', () => {
-    const msg = (id: string) => ({ id, text: id, attachments: [] });
+    const msg = (id: string) => ({ id, text: id, attachments: [], mode: 'normal' as const, own: true });
     const base: ChatState = { items: [], working: true, sessionId: 's', mode: 'default', access: 'web' };
     const two = ['a', 'b'].reduce<ChatState>((s, id) => reduceChat(s, { type: 'queue', message: msg(id) }), base);
     expect(two.queue?.map((m) => m.id)).toEqual(['a', 'b']);
@@ -411,6 +411,8 @@ describe('chat view: grouped tool cards and the scroll rule', () => {
     expect(going).toMatchObject({ working: true, queue: [{ id: 'b' }] });
     // It could not go: both come back, in order.
     expect(reduceChat(going, { type: 'notSent', message: msg('a') })).toMatchObject({ working: false, queue: [], returned: [{ id: 'a' }, { id: 'b' }] });
+    // Refused because a turn runs: the chat still counts as working (Stop stays).
+    expect(reduceChat(going, { type: 'notSent', message: msg('a'), busy: true }).working).toBe(true);
     for (const event of [{ type: 'done', sessionId: 's', stopped: true }, { type: 'error', message: 'no' }, { type: 'clear' }] as const) {
       const s = reduceChat(two, { type: 'event', event });
       expect(s.queue).toEqual([]);
