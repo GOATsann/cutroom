@@ -143,6 +143,8 @@ export interface MediaHost {
   soundEffect?(name: string): Promise<NewMediaFile>;
   /** Audio kit: the beats of a media file the project uses (decoded on this computer). */
   beats?(media: MediaItem): Promise<BeatResult>;
+  /** Sync by audio: where each file's recording starts on the first one's clock, in seconds (null: no clear match). */
+  soundStarts?(media: readonly MediaItem[]): Promise<(number | null)[]>;
   /** Refuse project files an animation may not load (missing, a link, outside media/ in an untrusted folder). */
   checkAnimationAssets?(paths: readonly string[]): Promise<void>;
   /** The 3D models and pictures in the project folder an animation may load. */
@@ -1625,6 +1627,7 @@ export class ScriptSession {
         : null,
       addMedia: (file) => this.importAndName(file),
       beats: host?.beats ? (m) => host.beats!(m) : null,
+      soundStarts: host?.soundStarts ? (m) => host.soundStarts!(m) : null,
     })) h.set(name, handler);
     // Masks, clip frames and chroma key (api/effectsApi.ts).
     for (const [name, handler] of effectsHandlers({

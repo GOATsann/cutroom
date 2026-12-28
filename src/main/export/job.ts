@@ -6,6 +6,7 @@ import type { ExportOptions, TextDrawingMessage } from '../../shared/export';
 import { colorReading, type ColorReading } from '../../shared/colorMatrix';
 import { colorTags } from '../colorTags';
 import { makeReverseProxy } from '../reverseProxy';
+import { logLine } from '../logLine';
 import { buildExportPlan, type HdrPlan, type SdrPiece, type TextImage } from './plan';
 import { filterGraphFlag, limiterHasLatency, type RenderTarget, type StepVideo } from './target';
 import { SEGMENT_BYTES, TONEMAP_4K_SEGMENT_BYTES, TONEMAP_SEGMENT_BYTES, pieceSeconds } from './atOnce';
@@ -179,7 +180,7 @@ export async function runExport(input: ExportJobInput, target: RenderTarget, eve
     const pictureSizes = new Map<string, { width: number; height: number }>();
     const sources = new Map<string, HdrTransfer>();
     const hdrNotes: string[] = [];
-    const say = input.log ?? ((line: string) => console.info(line));
+    const say = input.log ?? logLine;
     const apple = options.dynamicRange === 'sdr' ? (input.apple !== undefined ? input.apple : await findAppleHelper()) : null;
     if (apple) copies = new HdrCopyCache(input.hdrCopyDir ?? join(workDir, 'sdr'));
     const hdrMedia = doc.media.filter((m) => m.kind === 'video' && doc.clips.some((c) => c.mediaId === m.id));

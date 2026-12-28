@@ -8,18 +8,29 @@ import { Check, Copy, GitCompare, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { previewMerge, timelineData, timelineList, type Doc, type Proposal } from '../../../core';
 import { TIMELINES } from '../strings';
 import { Menu, useMenu, type MenuItem } from './ui';
+import { NO_SELECTION, clickSelection, pruneSelection, type ListSelection } from '../listSelection';
+import { canDeleteTimelines } from '../timelineTabs';
 import '../styles/timelines.css';
 
 interface TabsProps {
   doc: Doc;
   onSwitch(id: string): void;
   onAdd(): void;
-  onDuplicate(id: string): void;
+  /** Duplicate these timelines (several: one undo step). */
+  onDuplicate(ids: string[]): void;
   onRename(id: string, name: string): void;
-  onDelete(id: string): void;
+  /** Delete these timelines (several: one undo step). */
+  onDelete(ids: string[]): void;
 }
 
-/** The tab of a timeline is the timeline itself; a proposal shows on its timeline's tab (the bar over the preview has it). */
+/** Cmd on a Mac, Ctrl elsewhere (on a Mac, Ctrl+click is a right-click). */
+const isMac = typeof window !== 'undefined' && window.cutroom?.platform === 'darwin';
+
+/**
+ * The tab of a timeline is the timeline itself; a proposal shows on its timeline's tab (the bar over the preview has it).
+ * A click shows a timeline. Cmd or Ctrl+click and Shift+click select several tabs (the shown one
+ * stays shown); the menu's Duplicate and Delete then act on all of them.
+ */
 export function TimelineTabs({ doc, onSwitch, onAdd, onDuplicate, onRename, onDelete }: TabsProps) {
   const list = useMemo(() => timelineList(doc), [doc]);
   const active = doc.activeTimeline ?? 'main';
@@ -27,8 +38,23 @@ export function TimelineTabs({ doc, onSwitch, onAdd, onDuplicate, onRename, onDe
   // While a proposal is shown, its timeline's tab stays the selected one.
   const selected = activeEntry?.proposal ? activeEntry.proposal.of : active;
   const visible = list.filter((t) => !t.proposal);
+  const orderKey = visible.map((t) => t.id).join('\n');
+  const order = useMemo(() => orderKey.split('\n'), [orderKey]);
+  // The tabs selected together (none: the menu is about the one tab it was opened on).
+  const [pickedRaw, setPicked] = useState<ListSelection>(NO_SELECTION);
+  const picked = pruneSelection(order, pickedRaw);
+  useEffect(() => {
+    if (picked !== pickedRaw) setPicked(picked);
+  }, [picked, pickedRaw]);
   const menu = useMenu();
-  const [menuFor, setMenuFor] = useState<string | null>(null);
+  const [menuFor, setMenuFor] = useState<string[] | null>(null);
+  const openMenu = (id: string): string[] => {
+    // A selected tab's menu is about the whole selection; any other tab's menu is about that tab alone.
+    const ids = picked.ids.length > 1 && picked.ids.includes(id) ? picked.ids : [id];
+    if (ids.length === 1) setPicked(NO_SELECTION);
+    setMenuFor(ids);
+    return ids;
+  };
   const [renaming, setRenaming] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const input = useRef<HTMLInputElement>(null);
@@ -47,16 +73,33 @@ export function TimelineTabs({ doc, onSwitch, onAdd, onDuplicate, onRename, onDe
     const name = draft.trim();
     if (name && name !== list.find((t) => t.id === id)?.name) onRename(id, name);
   };
+  const many = (menuFor?.length ?? 0) > 1;
+  const canDelete = menuFor ? canDeleteTimelines(doc, menuFor) : false;
+  const act = (run: (ids: string[]) => void) => () => {
+    if (!menuFor) return;
+    setPicked(NO_SELECTION);
+    run(menuFor);
+  };
   const items: MenuItem[] = menuFor
     ? [
-        { label: TIMELINES.duplicate, icon: Copy, title: TIMELINES.duplicateTip, testId: 'timeline-menu-duplicate', onSelect: () => onDuplicate(menuFor) },
-        { label: TIMELINES.rename, icon: Pencil, testId: 'timeline-menu-rename', onSelect: () => startRename(menuFor) },
-        { label: TIMELINES.delete, icon: Trash2, danger: true, disabled: visible.length <= 1, testId: 'timeline-menu-delete', section: '', onSelect: () => onDelete(menuFor) },
+        { label: many ? TIMELINES.duplicateMany(menuFor.length) : TIMELINES.duplicate, icon: Copy, title: many ? TIMELINES.duplicateManyTip : TIMELINES.duplicateTip, testId: 'timeline-menu-duplicate', onSelect: act(onDuplicate) },
+        // One name at a time: Rename is for a single tab.
+        { label: TIMELINES.rename, icon: Pencil, disabled: many, testId: 'timeline-menu-rename', onSelect: () => startRename(menuFor[0]) },
+        {
+          label: many ? TIMELINES.deleteMany(menuFor.length) : TIMELINES.delete,
+          icon: Trash2,
+          danger: true,
+          disabled: !canDelete,
+          title: canDelete ? undefined : TIMELINES.keepOne,
+          testId: 'timeline-menu-delete',
+          section: '',
+          onSelect: act(onDelete),
+        },
       ]
     : [];
 
   return (
-    <div className="tl-tabs" role="tablist" aria-label={TIMELINES.tabs} data-testid="timeline-tabs">
+    <div className="tl-tabs" role="tablist" aria-label={TIMELINES.tabs} aria-multiselectable="true" data-testid="timeline-tabs">
       {visible.map((t) => {
         const on = t.id === selected;
         const proposals = list.filter((p) => p.proposal?.of === t.id).length;
@@ -80,21 +123,39 @@ export function TimelineTabs({ doc, onSwitch, onAdd, onDuplicate, onRename, onDe
             />
           );
         }
+        const isPicked = picked.ids.includes(t.id);
         return (
           <button
             key={t.id}
             type="button"
             role="tab"
-            aria-selected={on}
-            className={`tl-tab${on ? ' on' : ''}`}
+            // The shown tab; while several are selected (the tab list takes several), exactly those, and the shown one is "current".
+            aria-selected={picked.ids.length ? isPicked : on}
+            aria-current={on && picked.ids.length > 0 ? 'true' : undefined}
+            className={`tl-tab${on ? ' on' : ''}${isPicked ? ' picked' : ''}`}
             title={TIMELINES.tabTip}
             data-testid="timeline-tab"
             data-timeline={t.id}
-            onClick={() => (t.id === active ? undefined : onSwitch(t.id))}
-            onDoubleClick={() => startRename(t.id)}
+            data-picked={isPicked ? 'true' : undefined}
+            onClick={(e) => {
+              const toggle = isMac ? e.metaKey : e.ctrlKey;
+              if (toggle || e.shiftKey) {
+                // Selecting starts from the tab on screen: it is part of the first selection.
+                const from: ListSelection = picked.ids.length ? picked : toggle ? { ids: [selected], anchor: selected } : { ids: [], anchor: selected };
+                setPicked(clickSelection(order, from, t.id, { toggle, range: e.shiftKey }));
+                return;
+              }
+              // A plain click shows the timeline, as always, and ends a selection.
+              setPicked(NO_SELECTION);
+              if (t.id !== active) onSwitch(t.id);
+            }}
+            onDoubleClick={(e) => {
+              if (e.shiftKey || e.metaKey || e.ctrlKey) return;
+              startRename(t.id);
+            }}
             onContextMenu={(e) => {
               e.preventDefault();
-              setMenuFor(t.id);
+              openMenu(t.id);
               menu.openAt(e.clientX, e.clientY);
             }}
             onKeyDown={(e) => {
@@ -103,8 +164,13 @@ export function TimelineTabs({ doc, onSwitch, onAdd, onDuplicate, onRename, onDe
                 startRename(t.id);
               } else if ((e.shiftKey && e.key === 'F10') || e.key === 'ContextMenu') {
                 e.preventDefault();
-                setMenuFor(t.id);
+                openMenu(t.id);
                 menu.open(e.currentTarget);
+              } else if (e.key === 'Escape' && picked.ids.length) {
+                // Escape ends the selection of tabs first (and goes no further).
+                e.preventDefault();
+                e.stopPropagation();
+                setPicked(NO_SELECTION);
               }
             }}
           >
@@ -120,7 +186,7 @@ export function TimelineTabs({ doc, onSwitch, onAdd, onDuplicate, onRename, onDe
         <Menu
           anchor={menu.anchor}
           items={items}
-          label={TIMELINES.menu(list.find((t) => t.id === menuFor)?.name ?? '')}
+          label={many ? TIMELINES.menuMany(menuFor.length) : TIMELINES.menu(list.find((t) => t.id === menuFor[0])?.name ?? '')}
           onClose={() => {
             menu.close();
             setMenuFor(null);

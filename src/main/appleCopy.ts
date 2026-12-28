@@ -6,6 +6,7 @@ import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { FORMAT_WHITELIST, findTool, probeSlot, toolOverrideIsAllowed } from './ffprobe';
 import { spawnGuarded } from './guardedSpawn';
+import { logLine } from './logLine';
 
 /**
  * macOS: the preview's SDR copy of an HDR file made by Apple's own engine.
@@ -131,7 +132,7 @@ export interface AppleHelperPlaces {
 
 let places: AppleHelperPlaces | null = null;
 let found: Promise<AppleHelper | null> | null = null;
-let say: (line: string) => void = (line) => console.info(line);
+let say: (line: string) => void = logLine;
 
 /** Tell where the helper is (the app does, at startup). Until then no helper is used. */
 export function setAppleHelperPlaces(p: AppleHelperPlaces | null, log?: (line: string) => void): void {

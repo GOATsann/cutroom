@@ -9,6 +9,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { copyFile, lstat, mkdir, readFile, readdir, rename, rm, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { ACTIVITY_HOP, ENHANCE_FILTERS, detectBeats, speechSpans, type BeatResult } from '../core/audioKit';
+import { SYNC_MAX_SEC, SYNC_RATE, SoundPrinter, lineUpSounds, type SoundPrint } from '../core/soundSync';
 import { soundEffect, soundEffectFile } from '../shared/sfx';
 import { FORMAT_WHITELIST, findTool } from './ffprobe';
 import { spawnTool } from './guardedSpawn';
@@ -98,16 +99,17 @@ export class SharedJobs<T> {
 /**
  * Run ffmpeg decoding a file's sound to mono 32-bit float samples, handing each chunk to `onData`
  * as it comes (nothing is kept here). Stopped when it sends nothing for STALL_MS, after
- * DECODE_MAX_MS, or on the signal. Resolves true when it finished.
+ * DECODE_MAX_MS, or on the signal. Resolves true when it finished. `keepTime` fills in a late start
+ * and gaps with silence, so sample n is always the sound at n / sampleRate in the file.
  */
-function decodeStream(path: string, sampleRate: number, maxSec: number, onData: (samples: Float32Array) => void, signal?: AbortSignal): Promise<boolean> {
+function decodeStream(path: string, sampleRate: number, maxSec: number, onData: (samples: Float32Array) => void, signal?: AbortSignal, keepTime = false): Promise<boolean> {
   return new Promise((done) => {
     const ffmpeg = findTool('ffmpeg');
     if (!ffmpeg || !isAbsolute(path) || signal?.aborted) {
       done(false);
       return;
     }
-    const args = ['-v', 'error', '-nostdin', '-protocol_whitelist', 'file', '-format_whitelist', FORMAT_WHITELIST, '-i', `file:${path}`, '-t', String(maxSec), '-vn', '-sn', '-dn', '-ac', '1', '-ar', String(sampleRate), '-f', 'f32le', 'pipe:1'];
+    const args = ['-v', 'error', '-nostdin', '-protocol_whitelist', 'file', '-format_whitelist', FORMAT_WHITELIST, '-i', `file:${path}`, '-t', String(maxSec), '-vn', '-sn', '-dn', ...(keepTime ? ['-af', 'aresample=async=1:first_pts=0'] : []), '-ac', '1', '-ar', String(sampleRate), '-f', 'f32le', 'pipe:1'];
     const child = spawnTool(ffmpeg, args, { stdio: ['ignore', 'pipe', 'ignore'] });
     let carry: Buffer | null = null;
     let stall = setTimeout(() => child.kill('SIGKILL'), STALL_MS);
@@ -216,6 +218,30 @@ export function beatsOf(path: string, stamp: string, signal?: AbortSignal): Prom
     },
     signal,
   );
+}
+
+/**
+ * Sync by audio: where each file's recording starts on the first one's clock, in seconds (null: no
+ * clear match, or its sound can't be read). See core/soundSync.ts.
+ */
+export function soundStarts(paths: readonly string[], signal?: AbortSignal): Promise<(number | null)[] | null> {
+  // One at a time, whoever asks: a sync reads whole files and keeps what it heard in memory.
+  const job = lastSync.then(() => (signal?.aborted ? null : listenAndMatch(paths, signal)));
+  lastSync = job.catch(() => undefined);
+  return job;
+}
+
+let lastSync: Promise<unknown> = Promise.resolve();
+
+async function listenAndMatch(paths: readonly string[], signal?: AbortSignal): Promise<(number | null)[] | null> {
+  const prints: (SoundPrint | null)[] = [];
+  for (const path of paths) {
+    const printer = new SoundPrinter();
+    const ok = await decodeStream(path, SYNC_RATE, SYNC_MAX_SEC, (x) => printer.push(x), signal, true);
+    if (signal?.aborted) return null;
+    prints.push(ok ? printer.finish() : null);
+  }
+  return lineUpSounds(prints, () => new Promise((next) => setImmediate(next)));
 }
 
 // ------------------------------------------------------------------ Enhance voice copies
@@ -340,17 +366,49 @@ export function setSoundEffectsDir(candidates: readonly string[]): void {
   sfxRoot = candidates.find((d) => existsSync(join(d, 'whoosh.ogg'))) ?? null;
 }
 
-/** The library folder: set by the app, else found next to this code (the checkout, tests, the headless server). */
+/**
+ * Where the library may be, seen from the folder of the running code: `resources/sfx` beside each
+ * of the four folders above it, nearest first, then under the working folder. The code's own place
+ * differs by how it runs (src/main in tests, out/main in the built app, out/main/chunks when the
+ * bundler puts this file in a chunk the app and `cutroom mcp` share), and `cutroom mcp` is started
+ * from any folder, so the working folder is only the last try.
+ */
+export function soundEffectsCandidates(codeDir: string, cwd: string = process.cwd()): string[] {
+  const out: string[] = [];
+  let dir = resolve(codeDir);
+  for (let i = 0; i < 4; i += 1) {
+    const up = dirname(dir);
+    if (up === dir) break;
+    dir = up;
+    out.push(join(dir, 'resources', 'sfx'));
+  }
+  out.push(resolve(cwd, 'resources', 'sfx'));
+  return out;
+}
+
+/** The library folder: set by the app, else found from this code's place (the checkout, tests, the headless server). */
 export function soundEffectsDir(): string | null {
-  if (sfxRoot === undefined) setSoundEffectsDir([resolve(__dirname, '..', '..', 'resources', 'sfx'), resolve(__dirname, '..', 'resources', 'sfx'), resolve(process.cwd(), 'resources', 'sfx')]);
+  if (sfxRoot === undefined) setSoundEffectsDir(soundEffectsCandidates(__dirname));
   return sfxRoot ?? null;
 }
 
-/** The bundled file of an effect, or null for an unknown name. */
+/** The bundled file of an effect, or null for an unknown name (or when the library was not found). */
 export function soundEffectPath(name: unknown): string | null {
   const s = soundEffect(name);
   const dir = soundEffectsDir();
   return s && dir ? join(dir, soundEffectFile(s)) : null;
+}
+
+/** Cutroom's own sound effect files are not where they should be (a broken install or checkout): not an unknown name. */
+export class SoundEffectsMissingError extends Error {
+  constructor(name: string, dir: string | null) {
+    super(
+      dir
+        ? `The file of the sound effect "${name}" is missing from Cutroom's own files (${dir}). Install Cutroom again.`
+        : `Cutroom can't find its sound effect files. Install Cutroom again, or in a source checkout make sure the resources/sfx folder is there.`,
+    );
+    this.name = 'SoundEffectsMissingError';
+  }
 }
 
 /** A project that has no folder yet (a new project before its first write). */
@@ -382,8 +440,11 @@ async function ownFolder(path: string): Promise<void> {
  */
 export async function copySoundEffect(name: unknown, projectDir: string | null): Promise<string> {
   const s = soundEffect(name);
-  const from = soundEffectPath(name);
-  if (!s || !from) throw new Error(`There is no sound effect called "${String(name).slice(0, 40)}".`);
+  if (!s) throw new Error(`There is no sound effect called "${String(name).slice(0, 40)}".`);
+  // A known name whose file is not there is Cutroom's own problem, and says so.
+  const library = soundEffectsDir();
+  const from = library ? join(library, soundEffectFile(s)) : null;
+  if (!from || !existsSync(from)) throw new SoundEffectsMissingError(s.name, library);
   if (!projectDir) throw new NoProjectFolderError();
   const media = join(projectDir, 'media');
   const dir = join(media, 'sfx');

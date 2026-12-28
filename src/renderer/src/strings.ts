@@ -319,6 +319,9 @@ export const TIMELINE = {
   // Clip menu
   showInMedia: 'Show in Media',
   separateSound: 'Separate audio',
+  syncSound: 'Sync by audio',
+  syncSoundPick: 'Select the clips to line up first (Shift+click), then choose this',
+  syncSoundTip: 'Line up the selected clips with this one by their audio',
   /** The menu item (the industry word); its tooltip says what it does in plain words. */
   deleteCloseGap: 'Ripple delete',
   deleteCloseGapTip: 'Delete and close the gap',
@@ -413,6 +416,16 @@ export const TOASTS = {
   selectToDelete: 'Select a clip first (click it), then press Delete.',
   pasteNothing: "Can't paste here: the copied clips use tracks or media this project doesn't have.",
   separatedSound: 'Moved the audio to its own track',
+  syncListening: 'Listening to the clips…',
+  synced: (n: number, to: string) => `Synced ${n === 1 ? '1 clip' : `${n} clips`} to "${to}"`,
+  syncAlready: 'These clips are already in sync.',
+  syncTrimmed: (seconds: string) => `The first ${seconds} s before the timeline starts were trimmed.`,
+  syncNoMatch: (names: string) => `No clear match in the audio of ${names}, so it stayed where it was. Check that it was recorded at the same time.`,
+  syncOutside: (names: string) => `${names} ended before the timeline starts, so it stayed where it was. Move the other clips right, then sync again.`,
+  syncSpeed: 'Sync by audio needs clips at normal speed. Reset the speed first.',
+  syncTooMany: (max: number) => `Select clips from at most ${max} files, then sync again.`,
+  syncFailed: "Couldn't read the audio of these clips.",
+  syncChanged: 'The timeline changed while Cutroom was listening. Sync again.',
   showDetails: 'Show details',
   renameFailedTitle: "Couldn't rename the project's file",
   draftRestored: 'Put back the caption text you were typing.',
@@ -882,6 +895,16 @@ export const TIMELINES = {
   renameLabel: 'Timeline name',
   delete: 'Delete',
   deleted: (name: string) => `Deleted the timeline "${name}".`,
+  // Several tabs selected (Cmd or Ctrl+click, Shift+click): the menu acts on all of them, as one undo step.
+  menuMany: (n: number) => `${n} timelines`,
+  duplicateMany: (n: number) => `Duplicate ${n} timelines`,
+  duplicateManyTip: 'A copy of each selected timeline',
+  deleteMany: (n: number) => `Delete ${n} timelines`,
+  deletedMany: (n: number) => `Deleted ${n} timelines.`,
+  keepOne: 'A project keeps at least one timeline.',
+  /** History lines. */
+  deletedLine: (n: number) => `Deleted ${n} timelines`,
+  duplicatedLine: (n: number) => `Duplicated ${n} timelines`,
   undo: 'Undo',
   // The Export dialog's Timelines section (which timelines to export; replaces Export all).
   exportTimelines: 'Timelines',
@@ -1119,6 +1142,33 @@ export const TEMPLATES = {
     animPresets: 'None yet. Use Save text animation in the Animation sheet of a text clip.',
     exportPresets: 'None yet. Use Save export preset in the Export dialog.',
   },
+} as const;
+
+/** The Media panel: selecting files, adding them to the timeline and removing them from the project. */
+export const MEDIA = {
+  list: 'Media files',
+  /** The menu's name for screen readers: the file, or how many are selected. */
+  menu: (n: number, name: string) => (n > 1 ? `${n} files` : name || 'Media'),
+  selected: (n: number) => `${n} selected`,
+  add: 'Add to timeline',
+  selectAll: 'Select all',
+  selectUnused: 'Select unused media',
+  selectUnusedTip: 'Files that no timeline uses',
+  noneUnused: 'Every file is used on a timeline.',
+  remove: 'Remove from project',
+  /** Under Remove from project: the files themselves are never deleted. */
+  removeHint: (n: number) => (n > 1 ? 'The files stay on your computer.' : 'The file stays on your computer.'),
+  removed: (names: readonly string[]) =>
+    names.length === 1 ? `Removed "${names[0]}" from the project. The file is still on your computer.` : `Removed ${names.length} files from the project. The files are still on your computer.`,
+  /** History lines. */
+  removedLine: (n: number) => `Removed ${n} files from the project`,
+  addedLine: (n: number) => `Added ${n} files to the timeline`,
+  /** Files that stayed because a timeline uses them: the core's line for each (at most three), then how many more. */
+  kept: (whys: readonly string[]) => {
+    const more = whys.length - 3;
+    return [...whys.slice(0, 3), ...(more > 0 ? [`${more} more ${more === 1 ? 'file is' : 'files are'} still used too.`] : [])].join(' ');
+  },
+  undo: 'Undo',
 } as const;
 
 /** Home: what Cutroom shows every time it starts. */

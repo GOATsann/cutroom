@@ -28,6 +28,7 @@ import {
   listProjects,
   renameProjectAt,
   storeHomeThumb,
+  thumbFromPicks,
   trashTargets,
   type ThumbPick,
 } from './homeList';
@@ -130,18 +131,28 @@ export function registerHomeIpc(deps: HomeDeps): HomeService {
     return { root, projects, ...(truncated ? { truncated } : {}) };
   };
 
-  /** Make one row's thumbnail (in the background queue): only from a file the project may read without asking. */
+  /**
+   * Make one row's thumbnail (in the background queue): only from a file the project may read
+   * without asking. When the picked file is gone or can't be read, the next picture on the timeline
+   * is tried, under the same rule (thumbFromPicks).
+   */
   const thumb = async (path: string): Promise<string | null> => {
     const meta = await index.meta(path);
-    const pick = meta?.pick;
-    if (!pick) return null;
-    const k = await keyFor(pick);
-    if (!k) return null;
-    const cached = await cachedHomeThumb(thumbDir, k.key);
-    if (cached) return cached;
-    const checks = await checkProjectMedia(dirname(path), [pick.path]);
-    const allowed = await deps.allowedMedia(path, checks);
-    if (!allowed.includes(k.real)) return null;
+    if (!meta?.pick) return null;
+    const more = Array.isArray(meta.morePicks) ? meta.morePicks.filter((p) => p && typeof p.path === 'string' && typeof p.seconds === 'number' && (p.kind === 'video' || p.kind === 'image')) : [];
+    return thumbFromPicks([meta.pick, ...more], {
+      find: keyFor,
+      cached: (k) => cachedHomeThumb(thumbDir, k.key),
+      allowed: async (pick, k) => {
+        const checks = await checkProjectMedia(dirname(path), [pick.path]);
+        return (await deps.allowedMedia(path, checks)).includes(k.real);
+      },
+      make: makeThumb,
+    });
+  };
+
+  /** The picture of one picked frame, made by ffmpeg (one at a time); null when the file gives no picture. */
+  const makeThumb = (pick: ThumbPick, k: { real: string; stamp: string; key: string }): Promise<string | null> => {
     const running = making.get(k.key);
     if (running) return running;
     const job = thumbQueue.add(async (signal) => {

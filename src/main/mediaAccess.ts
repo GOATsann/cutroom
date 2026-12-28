@@ -38,15 +38,24 @@ export async function resolveMediaFile(path: string): Promise<string | null> {
 }
 
 export interface FileId {
+  /** The disk's number. macOS (and some Linux setups) give a disk a new one at every restart. */
   dev: number;
   ino: number;
   size: number;
+  /** When the file was made (whole ms). With it, the same file is known again after a restart. */
+  born?: number;
+}
+
+/** The same file: same place on the same disk and same size. A disk with a new number is the same when the file was also made at the same moment. */
+function sameFile(a: FileId, b: FileId): boolean {
+  return a.ino === b.ino && a.size === b.size && (a.dev === b.dev || (a.born !== undefined && a.born === b.born));
 }
 
 export async function fileIdentity(real: string): Promise<FileId | null> {
   try {
     const s = await stat(real);
-    return { dev: s.dev, ino: s.ino, size: s.size };
+    const born = Math.floor(s.birthtimeMs);
+    return { dev: s.dev, ino: s.ino, size: s.size, ...(born > 0 ? { born } : {}) };
   } catch {
     return null;
   }
@@ -189,7 +198,7 @@ export class TrustStore {
       for (const f of Array.isArray(raw.files) ? raw.files.slice(0, MAX_ENTRIES) : []) {
         if (typeof f?.path === 'string' && isAbsolute(f.path) && hasMediaExtension(f.path) && isNum(f.dev) && isNum(f.ino) && isNum(f.size)) {
           const project = typeof f.project === 'string' && isAbsolute(f.project) ? f.project : null;
-          this.files.push({ path: f.path, dev: f.dev, ino: f.ino, size: f.size, project });
+          this.files.push({ path: f.path, dev: f.dev, ino: f.ino, size: f.size, ...(isNum(f.born) && f.born > 0 ? { born: f.born } : {}), project });
         }
       }
       for (const d of Array.isArray(raw.folders) ? raw.folders.slice(0, MAX_ENTRIES) : []) if (typeof d === 'string' && isAbsolute(d)) this.folders.add(d);
@@ -205,9 +214,27 @@ export class TrustStore {
 
   hasFile(real: string, id: FileId | null, project: string | null): boolean {
     if (!id) return false;
-    return this.files.some(
-      (f) => f.path === real && f.dev === id.dev && f.ino === id.ino && f.size === id.size && (f.project === null || f.project === project),
-    );
+    const f = this.files.find((x) => x.path === real && sameFile(x, id) && (x.project === null || x.project === project));
+    if (!f) return false;
+    // Kept up to date: the disk's number now, and the time an older version did not keep.
+    if (f.dev !== id.dev || (f.born === undefined && id.born !== undefined)) {
+      f.dev = id.dev;
+      if (id.born !== undefined) f.born = id.born;
+      this.saveSoon();
+    }
+    return true;
+  }
+
+  private saving: Promise<void> | null = null;
+
+  /** One save for all the entries brought up to date together. */
+  private saveSoon(): void {
+    this.saving ??= Promise.resolve()
+      .then(() => {
+        this.saving = null;
+        return this.save();
+      })
+      .catch(() => undefined);
   }
 
   hasFolder(realDir: string): boolean {

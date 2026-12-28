@@ -487,6 +487,8 @@ export interface AudioKitBridge {
   speech(path: string): Promise<[number, number][] | null>;
   /** Beats of a media file (seconds), its tempo, and the beats guessed to be drops (not in `beats`). */
   beats(path: string): Promise<{ bpm: number; beats: number[]; drops: number[] } | null>;
+  /** Sync by audio: where each file's recording starts on the first one's clock, in seconds (null: no clear match). */
+  soundStarts(paths: string[]): Promise<(number | null)[] | null>;
   /** The Enhance voice copy of a media file (made once), granted to the preview. */
   enhanced(path: string): Promise<string | null>;
   /** A bundled sound effect's file, granted to the preview (for the panel's preview). */

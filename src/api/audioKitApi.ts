@@ -11,6 +11,9 @@ import {
   framesToSeconds,
   mergeBleeps,
   newId,
+  planSync,
+  syncClips,
+  SYNC_MAX_FILES,
   nextTrackName,
   addMarker,
   clipMarkers,
@@ -57,6 +60,8 @@ export interface AudioKitContext {
   addMedia(file: { path: string; name: string; kind: 'audio' | 'video' | 'image'; probe: MediaItem['probe'] }): Promise<MediaItem>;
   /** Detect beats in a media file (the host decodes it); null: not available here. */
   beats: ((media: MediaItem) => Promise<{ bpm: number; beats: number[]; drops?: number[] }>) | null;
+  /** Where each file's recording starts on the first one's clock (the host listens to them); null: not available here. */
+  soundStarts: ((media: readonly MediaItem[]) => Promise<(number | null)[]>) | null;
 }
 
 type Handler = (...args: unknown[]) => unknown;
@@ -253,6 +258,32 @@ export function audioKitHandlers(c: AudioKitContext): Map<string, Handler> {
     const { clip, frame } = markerAt(ref, at);
     c.run({ type: 'setClipAudioKit', clipId: clip.id, ...removeBeat(clip.audioKit, nearest(clip, frame).at) });
     return c.clipOut(clip.id);
+  });
+
+  h.set('syncByAudio', async (refs, o) => {
+    const { to } = opts(o, 'syncByAudio options', ['to']);
+    if (!Array.isArray(refs) || refs.length < 1) fail('syncByAudio takes a list of clips, for example cutroom.syncByAudio([camera, phone]).');
+    const ids = refs.map((r) => c.clipById(r).id);
+    const doc = c.doc();
+    const first = to !== undefined ? c.clipById(to).id : ids[0];
+    const { anchorId, clips, media, skipped } = syncClips(doc, ids, first);
+    const why = (id: string) => skipped.find((s) => s.clipId === id)?.why;
+    if (why(anchorId)) fail(why(anchorId) === 'speed' ? 'The clip the others are lined up with must play at normal speed.' : 'The clip the others are lined up with has no audio. Pass to: a clip with sound.');
+    if (media.length < 2) fail('Sync by audio needs clips from at least two recordings with sound, at normal speed.');
+    if (media.length > SYNC_MAX_FILES) fail(`Sync by audio takes at most ${SYNC_MAX_FILES} files at a time.`);
+    if (!c.soundStarts) fail('Sync by audio is not available here.');
+    const starts = await c.soundStarts(media);
+    const plan = planSync(doc, clips, anchorId, new Map(media.map((m, i) => [m.id, starts[i]])));
+    for (const body of plan.commands) c.run(body);
+    return {
+      synced: plan.synced.map((id) => c.clipOut(id)),
+      notSynced: [
+        ...plan.unmatched.map((id) => ({ id, reason: 'noMatch' as const })),
+        ...plan.outside.map((id) => ({ id, reason: 'beforeStart' as const })),
+        ...skipped.map((s) => ({ id: s.clipId, reason: s.why })),
+      ],
+      trimmedFrames: plan.trimmed,
+    };
   });
 
   h.set('cutToBeats', (ref, o) => {

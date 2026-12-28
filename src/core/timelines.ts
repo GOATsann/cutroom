@@ -169,6 +169,53 @@ export function mediaInUse(doc: Doc): Map<string, string[]> {
   return used;
 }
 
+/** One timeline that uses a file in Media, and how many of its clips do. */
+export interface MediaUse {
+  timeline: string;
+  /** The timeline's name (a version waiting for review: the name of the timeline it was made from). */
+  name: string;
+  clips: number;
+  /** Set on a version waiting for review: whose it is. */
+  versionBy?: string;
+}
+
+/** Where a file in Media is used: every timeline with clips of it (tab order; versions waiting for review too). */
+export function mediaUses(doc: Doc, mediaId: string): MediaUse[] {
+  const all = allTimelines(doc);
+  const out: MediaUse[] = [];
+  for (const t of all) {
+    let clips = 0;
+    for (const c of t.data.clips) {
+      if (c.mediaId === mediaId) clips += 1;
+      for (const h of c.hiddenCaptions ?? []) if (h.mediaId === mediaId) clips += 1;
+    }
+    if (!clips) continue;
+    const of = t.proposal ? all.find((x) => x.id === t.proposal!.of) : undefined;
+    out.push({ timeline: t.id, name: t.proposal ? (of?.name ?? t.name) : t.name, clips, ...(t.proposal ? { versionBy: t.proposal.by.name } : {}) });
+  }
+  return out;
+}
+
+/** The files in Media that no timeline uses (their ids, in Media's order). */
+export function unusedMedia(doc: Doc): string[] {
+  const used = mediaInUse(doc);
+  return doc.media.filter((m) => !used.has(m.id)).map((m) => m.id);
+}
+
+/**
+ * Why a file can't be removed from the project, or null when no timeline uses it:
+ * `"talk.mp4" is still used on the timeline "Main" (3 clips) and on the timeline "Hook 2" (1 clip). Delete those clips first.`
+ */
+export function mediaUseRefusal(doc: Doc, mediaId: string): string | null {
+  const uses = mediaUses(doc, mediaId);
+  if (!uses.length) return null;
+  const name = doc.media.find((m) => m.id === mediaId)?.name ?? mediaId;
+  const where = uses.map((u) => `on ${u.versionBy ? `${u.versionBy}'s version of "${short(u.name, 40)}"` : `the timeline "${short(u.name, 40)}"`} (${u.clips} clip${u.clips === 1 ? '' : 's'})`);
+  const list = where.length > 1 ? `${where.slice(0, -1).join(', ')} and ${where[where.length - 1]}` : where[0];
+  const total = uses.reduce((n, u) => n + u.clips, 0);
+  return `"${short(name, 60)}" is still used ${list}. Delete ${total === 1 ? 'that clip' : 'those clips'} first.`;
+}
+
 /** Find a comment on any timeline. */
 export function findCommentAnywhere(doc: Doc, id: string): Comment | undefined {
   for (const t of allTimelines(doc)) {

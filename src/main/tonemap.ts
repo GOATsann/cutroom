@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { spawnTool } from './guardedSpawn';
+import { logLine } from './logLine';
 import { randomBytes } from 'node:crypto';
 import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
@@ -168,8 +169,8 @@ onToolsChanged(() => {
   picked = null;
 });
 
-/** Called once per ffmpeg with the path that will be used (the app logs it). */
-let report: (line: string) => void = (line) => console.info(line);
+/** Called once per ffmpeg with the path that will be used. It is logged to standard error (never standard output: see logLine). */
+let report: (line: string) => void = logLine;
 export function onToneMapPath(listener: (line: string) => void): void {
   report = listener;
 }

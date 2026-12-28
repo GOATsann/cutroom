@@ -34,6 +34,7 @@ export { changeFrameRate, changeSize, convertFrames, fpsLabel } from './projectS
 export { clipProblem } from './clipRules';
 export { UNTITLED, PROJECT_NAME_MAX, safeProjectName, nameFromFileName, numberedName, nameCandidates, firstFreeName, autoProjectName, isEmptyProject } from './projectName';
 export { duplicateToNewTracks } from './recipes';
+export { planSync, syncClips, SYNC_MAX_FILES, type SyncPlan, type SyncSkip } from './syncClips';
 export { newId } from './ids';
 export {
   LIMITS,
