@@ -381,7 +381,7 @@ test('cutroom mcp started from another folder: only its messages on standard out
   // A name that is not in the library is still told apart from a missing file.
   const again = JSON.parse(textOf(await client.callTool({ name: 'read_project', arguments: {} })));
   const bad = await client.callTool({ name: 'run_script', arguments: { version: again.version, code: `await cutroom.addSoundEffect({ name: 'kazoo', at: 0 });` } });
-  expect(textOf(bad)).toMatch(/no sound effect called "kazoo"/i);
+  expect(textOf(bad)).toMatch(/no sound effect called \\*"kazoo/i);
 
   // A preview render picks the HDR tone map (its log line used to go to standard output).
   const prev = await client.callTool({ name: 'render_preview', arguments: { from: 0, to: 30, frames: 1 } });

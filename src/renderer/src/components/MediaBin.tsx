@@ -321,6 +321,12 @@ export function MediaBin({ doc, mediaProblems, onImport, onAddToTimeline, onRemo
         tabIndex={-1}
         data-testid="media-list"
         onKeyDown={onKeyDown}
+        onMouseDown={(e) => {
+          // A press on the empty part of the list leaves Media: keys such as Delete act on the timeline again.
+          if (e.target !== e.currentTarget) return;
+          e.preventDefault();
+          (document.activeElement as HTMLElement | null)?.blur();
+        }}
         onClick={(e) => {
           // A click on the empty part of the list selects nothing.
           if (e.target === e.currentTarget) setSel(NO_SELECTION);

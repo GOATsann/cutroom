@@ -586,7 +586,19 @@ export async function setTheme(page: Page, theme: 'dark' | 'light' | 'system') {
 
 /** Resize the editor window and wait for the page to follow. */
 export async function setSize(app: ElectronApplication, page: Page, w: number, h: number) {
-  await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows().find((w) => w.isVisible())!.setSize(size[0], size[1]), [w, h]);
+  // (On a busy computer the window can become visible a moment after its page is there.)
+  await expect
+    .poll(() =>
+      app.evaluate(
+        ({ BrowserWindow }, size) => {
+          const win = BrowserWindow.getAllWindows().find((x) => x.isVisible());
+          win?.setSize(size[0], size[1]);
+          return Boolean(win);
+        },
+        [w, h],
+      ),
+    )
+    .toBe(true);
   await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(w);
 }
 
