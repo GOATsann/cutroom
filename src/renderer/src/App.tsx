@@ -47,6 +47,7 @@ import {
   type Clip,
   type CommandBody,
   type Doc,
+  type HistoryEntry,
   type MediaItem,
   type TrackKind,
   checkLoop,
@@ -95,7 +96,7 @@ import { activeTasks } from '../../shared/tasks';
 import { ChatPanel, useChat } from './components/ChatPanel';
 import { Timeline, type ClipAction, type Strip } from './components/Timeline';
 import { ProposalBar, TimelineTabs } from './components/Timelines';
-import { MARKERS, TIMELINES } from './strings';
+import { MARKERS, MEDIA, TIMELINES } from './strings';
 import { allTimelines, copyName, defaultTracks, openPersonComments, personComments, noteSpot, notePlace, nextMarkerName, newTimelineName, timelineData, timelineList, uniqueTimelineName, viewOf } from '../../core';
 import { ClipBar, TOOL_ICON, type AddAction } from './components/ClipBar';
 import { RightRail, type PanelTab } from './components/RightRail';
@@ -140,7 +141,9 @@ import { toggleKeys, valueChange } from './keyframeEdits';
 import { BorderSheet, ChromaKeySheet, MaskSheet } from './components/EffectSheets';
 import type { MaskValues } from './components/EffectHandles';
 import { EFFECTS, type SettingsTarget } from './strings';
-import { nearestFreeStart, rippleInsert } from './placement';
+import { nearestFreeStart } from './placement';
+import { addMediaPlan, removeMediaPlan } from './mediaActions';
+import { deleteTimelinesPlan, duplicateTimelinesPlan } from './timelineTabs';
 import { clearTextOnPress, selectedText } from './textSelection';
 import { isShortcut, matchShortcut, type ShortcutId } from './shortcuts';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
@@ -190,10 +193,6 @@ function basename(path: string): string {
 function describeReplace(doc: Doc, clip: Clip, media: MediaItem, length: 'clip' | 'media'): string {
   const d = doc.media.some((m) => m.id === media.id) ? doc : { ...doc, media: [...doc.media, media] };
   return describeCommand(d, { type: 'replaceClipMedia', clipId: clip.id, mediaId: media.id, length });
-}
-
-function trackEnd(doc: Doc, trackId: string): number {
-  return doc.clips.filter((c) => c.trackId === trackId).reduce((end, c) => Math.max(end, clipEnd(c)), 0);
 }
 
 function useEditorState(editor: Editor) {
@@ -391,6 +390,8 @@ export function App() {
   const tapBeatRef = useRef<(kind?: MarkerKind) => boolean>(() => false);
   const cutToBeatRef = useRef<() => void>(() => undefined);
   const [mediaDrag, setMediaDrag] = useState<MediaDragInfo | null>(null);
+  const mediaDragRef = useRef<MediaDragInfo | null>(null);
+  mediaDragRef.current = mediaDrag;
   /** "Show in media bin": the row to scroll to and flash. */
   const [reveal, setReveal] = useState<{ mediaId: string; n: number } | null>(null);
   const { settings, change: changeSettings, importFont, setAccess, setDefaultMode } = useSettings();
@@ -1040,47 +1041,57 @@ export function App() {
   );
 
   const addMediaToTimeline = useCallback(
-    (mediaId: string, trackId?: string, atFrame?: number) => {
+    (mediaId: string | readonly string[], trackId?: string, atFrame?: number) => {
+      const ids = typeof mediaId === 'string' ? [mediaId] : mediaId;
       // A sound effect dragged from its panel (its id says so): copied into the project, then placed.
-      if (mediaId.startsWith('sfx:')) {
-        void addSoundEffect(mediaId.slice(4), trackId, atFrame);
+      if (ids.length === 1 && ids[0].startsWith('sfx:')) {
+        void addSoundEffect(ids[0].slice(4), trackId, atFrame);
         return;
       }
       const d = editorRef.current.doc;
-      const media = d.media.find((m) => m.id === mediaId);
-      if (!media) return;
-      const commands: CommandBody[] = [];
-      let track = trackId ? d.tracks.find((t) => t.id === trackId) : undefined;
-      if (!track) {
-        const kind: TrackKind = media.kind === 'audio' ? 'audio' : 'video';
-        track = d.tracks.find((t) => t.kind === kind);
-        if (!track) {
-          track = { id: newId('track'), name: nextTrackName(d.tracks, kind), kind, autoName: true };
-          commands.push({ type: 'addTrack', track, index: insertIndexFor(d.tracks, kind) });
-        }
-      }
-      const length = defaultLength(media, d.settings.fps);
       // "Add to timeline" appends to the end of the track. A drop goes exactly where it was
       // dropped; on a spot that is taken it goes right after the clip it was dropped on, and the
       // later clips on that track move right to make room (their linked audio and their captions
-      // follow them: the core's rules for a moved picture). One undo step, nothing refused.
-      const wanted = atFrame ?? trackEnd(d, track.id);
-      const insert = rippleInsert(d.clips.filter((c) => c.trackId === track!.id), wanted, length);
-      const start = insert?.start ?? wanted;
-      if (insert?.moves.length) commands.push({ type: 'moveClips', moves: insert.moves });
-      const clipId = newId('clip');
-      commands.push({
-        type: 'addClip',
-        clip: { id: clipId, trackId: track.id, mediaId: media.id, start, in: 0, out: length },
-        // New footage from Media takes a template's house styles (a paste never does).
-        house: true,
-      });
-      const label = insert ? TOASTS.insertedAfter(media.name, insert.after.mediaId ? `"${clipName(d, insert.after)}"` : clipName(d, insert.after), insert.moves.length) : `Added "${media.name}" to the timeline`;
-      if (dispatch(commands.length === 1 ? commands[0] : { type: 'batch', label, commands })) {
-        selectClip(clipId);
+      // follow them: the core's rules for a moved picture). Several files go in the list's order,
+      // one after the other. One undo step, nothing refused (mediaActions.ts).
+      const plan = addMediaPlan(d, ids, { trackId, atFrame });
+      if (!plan) return;
+      const first = plan.media[0];
+      const insert = plan.insert;
+      const label =
+        plan.media.length > 1
+          ? MEDIA.addedLine(plan.media.length)
+          : insert
+            ? TOASTS.insertedAfter(first.name, insert.after.mediaId ? `"${clipName(d, insert.after)}"` : clipName(d, insert.after), insert.moved)
+            : `Added "${first.name}" to the timeline`;
+      if (!dispatch(plan.commands.length === 1 ? plan.commands[0] : { type: 'batch', label, commands: plan.commands })) return;
+      if (plan.clipIds.length === 1) selectClip(plan.clipIds[0]);
+      else {
+        flushDraft();
+        setSelectedClipIds(plan.clipIds);
       }
     },
-    [addSoundEffect, dispatch],
+    [addSoundEffect, dispatch, flushDraft],
+  );
+
+  /** A step's Undo in its toast: it undoes that step, never whatever is newest by then. */
+  const undoStepRef = useRef<(entry: HistoryEntry) => void>(() => undefined);
+  /**
+   * Remove files from the project (the Media panel's menu and Delete key). The files on disk are
+   * never touched. A file a clip on any timeline still uses stays, and a toast says which timelines
+   * use it and how many clips; the others go in one undo step.
+   */
+  const removeMediaFiles = useCallback(
+    (ids: readonly string[]) => {
+      flushDraft();
+      const plan = removeMediaPlan(editorRef.current.doc, ids, MEDIA.removedLine);
+      if (plan.command && dispatch(plan.command)) {
+        const entry = editorRef.current.history.at(-1)!;
+        toast(MEDIA.removed(plan.removed.map((m) => m.name)), false, { label: MEDIA.undo, testId: 'toast-undo-media', run: () => undoStepRef.current(entry) });
+      }
+      if (plan.kept.length) toast(MEDIA.kept(plan.kept.map((k) => k.why)), true);
+    },
+    [dispatch, flushDraft, toast],
   );
 
   const addTrack = useCallback(
@@ -2291,6 +2302,47 @@ export function App() {
       });
     },
     [dispatch, flushDraft, toast, undo, showTimeline],
+  );
+  // The Undo of a toast (a removed file, deleted timelines): that step, and only while it is the next one to undo.
+  undoStepRef.current = (entry) => {
+    const ed = editorRef.current;
+    const on = entry.timeline ?? ed.activeTimeline;
+    if (entry.undone || ed.nextUndoOn(on)?.id !== entry.id) {
+      toast(TIMELINES.undoLater);
+      return;
+    }
+    if (on !== ed.activeTimeline) showTimeline(on);
+    undo();
+  };
+  /** Duplicate from the tabs' menu: one tab as always; several selected tabs as one undo step. */
+  const duplicateTimelineTabs = useCallback(
+    (ids: string[]) => {
+      if (ids.length === 1) return duplicateTimelineTab(ids[0]);
+      flushDraft();
+      const plan = duplicateTimelinesPlan(editorRef.current.doc, ids, () => newId('tl'), TIMELINES.duplicatedLine);
+      if (!plan) return;
+      // Each copy starts with the view of the timeline it came from.
+      for (const c of plan.copies) timelineViews.copy(c.from, c.id);
+      dispatch(plan.command);
+    },
+    [dispatch, duplicateTimelineTab, flushDraft, timelineViews],
+  );
+  /** Delete from the tabs' menu: one tab as always; several selected tabs as one undo step (one timeline always stays). */
+  const deleteTimelineTabs = useCallback(
+    (ids: string[]) => {
+      if (ids.length === 1) return deleteTimelineTab(ids[0]);
+      flushDraft();
+      const plan = deleteTimelinesPlan(editorRef.current.doc, ids, TIMELINES.deletedLine);
+      if (!plan) {
+        toast(TIMELINES.keepOne, true);
+        return;
+      }
+      if (!dispatch(plan.command)) return;
+      setSelectedClipIds([]);
+      const entry = editorRef.current.history.at(-1)!;
+      toast(TIMELINES.deletedMany(plan.names.length), false, { label: TIMELINES.undo, testId: 'toast-undo-timeline', run: () => undoStepRef.current(entry) });
+    },
+    [deleteTimelineTab, dispatch, flushDraft, toast],
   );
   const acceptProposal = useCallback(
     (id: string) => {
@@ -3744,7 +3796,7 @@ export function App() {
               {leftTab === 'sfx' ? (
                 <SoundEffectsPanel onAdd={(name) => void addSoundEffect(name)} onMediaDrag={setMediaDrag} />
               ) : (
-                <MediaBin doc={doc} mediaProblems={mediaProblems} onImport={() => void importViaDialog()} onAddToTimeline={(id) => addMediaToTimeline(id)} onMediaDrag={setMediaDrag} reveal={reveal} sdrStates={sdrStates} sdrSummary={sdrUpdate.summary} onRetrySdr={retrySdr} />
+                <MediaBin doc={doc} mediaProblems={mediaProblems} onImport={() => void importViaDialog()} onAddToTimeline={(ids) => addMediaToTimeline(ids)} onRemove={removeMediaFiles} onMediaDrag={setMediaDrag} reveal={reveal} sdrStates={sdrStates} sdrSummary={sdrUpdate.summary} onRetrySdr={retrySdr} />
               )}
               {sheetEl && (
                 <SheetSplit
@@ -3957,9 +4009,9 @@ export function App() {
                 doc={doc}
                 onSwitch={showTimeline}
                 onAdd={addTimelineTab}
-                onDuplicate={duplicateTimelineTab}
+                onDuplicate={duplicateTimelineTabs}
                 onRename={renameTimelineTab}
-                onDelete={deleteTimelineTab}
+                onDelete={deleteTimelineTabs}
               />
             }
             doc={doc}
@@ -3996,7 +4048,11 @@ export function App() {
             onSelectComment={(id) => setSelectedCommentId(id)}
             onSeek={seek}
             dispatch={dispatch}
-            onDropMedia={addMediaToTimeline}
+            onDropMedia={(id, trackId, at) => {
+              // Several files selected in Media were dragged together: all of them, in the list's order.
+              const together = mediaDragRef.current?.ids;
+              addMediaToTimeline(together && together.length > 1 && together.includes(id) ? together : id, trackId, at);
+            }}
             onAddTrack={addTrack}
             onAddCaption={(trackId) => addCaption(trackId)}
             onClipAction={clipAction}

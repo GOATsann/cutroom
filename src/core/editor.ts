@@ -20,6 +20,7 @@ import {
   hasTimelineCommand,
   isTimelineCommand,
   mediaInUse,
+  mediaUseRefusal,
   mergeProposal,
   remapVersionMedia,
   replayed,
@@ -75,6 +76,7 @@ import {
   type Author,
   type Doc,
   type HistoryEntry,
+  type MediaItem,
   type ProjectFile,
   type Track,
   type TrackKind,
@@ -205,6 +207,22 @@ function mergeShared(now: Doc, from: Doc, to: Doc, restored: Doc): Pick<Doc, 'se
     // Nothing else changed the media: exactly the list as it was.
     if (now.media === from.media && media.length === to.media.length && media.every((m) => toById.get(m.id) === m)) media = to.media;
   }
+  // A file removed from Media since then, that the timelines this step brings back use again, comes
+  // back with them (at its old place in the list): a clip never points at a file that is not in Media.
+  const have = new Set(media.map((m) => m.id));
+  const back: MediaItem[] = [];
+  for (const id of mediaInUse(restored).keys()) {
+    if (have.has(id)) continue;
+    const m = to.media.find((x) => x.id === id) ?? from.media.find((x) => x.id === id);
+    if (m) back.push(m);
+  }
+  if (back.length) {
+    media = [...media];
+    for (const m of back) {
+      const at = to.media.findIndex((x) => x.id === m.id);
+      media.splice(at < 0 ? media.length : Math.min(at, media.length), 0, m);
+    }
+  }
   let transcripts = now.transcripts;
   if (now.transcripts === from.transcripts) transcripts = to.transcripts;
   else if (from.transcripts !== to.transcripts) {
@@ -218,6 +236,12 @@ function mergeShared(now: Doc, from: Doc, to: Doc, restored: Doc): Pick<Doc, 'se
     });
     for (const b of to.transcripts ?? []) if (!fromBy.has(b.mediaId) && !list.some((t) => t.mediaId === b.mediaId)) list.push(b);
     transcripts = list.length ? list : undefined;
+  }
+  // The transcripts of files that came back come back too (removing a file drops its transcript).
+  if (back.length) {
+    const kept = new Set((transcripts ?? []).map((t) => t.mediaId));
+    const old = (to.transcripts ?? []).filter((t) => back.some((m) => m.id === t.mediaId) && !kept.has(t.mediaId));
+    if (old.length) transcripts = [...(transcripts ?? []), ...old];
   }
   const ids = new Set(media.map((m) => m.id));
   if (transcripts) transcripts = transcripts.filter((t) => ids.has(t.mediaId));
@@ -578,6 +602,15 @@ export class Editor {
       if (leaves.some((b) => b.type === 'setSettings')) throw new CommandError(`The project name, size and frame rate are shared by every timeline, so they can't change in ${by}'s version.`);
       if (leaves.some((b) => b.type === 'removeMedia')) throw new CommandError(`Files in Media are shared by every timeline, so they can't be removed in ${by}'s version.`);
       if (leaves.some((b) => b.type === 'setKit')) throw new CommandError(`The notes for Claude, the template styles and the export settings are shared by every timeline, so they can't change in ${by}'s version.`);
+    }
+    // Removing files and nothing else: a file any timeline still uses stays, and the refusal names
+    // every timeline that uses it and how many clips (the command itself sees only one timeline).
+    const removals = flattenCommands(body);
+    if (removals.every((b) => b.type === 'removeMedia')) {
+      for (const b of removals) {
+        const why = b.type === 'removeMedia' ? mediaUseRefusal(doc, b.mediaId) : null;
+        if (why) throw new CommandError(why);
+      }
     }
     const before = bareTimeline(doc, timeline);
     const after = checkedApply(before, body, state.ctx, this._history.length);
