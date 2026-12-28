@@ -3492,6 +3492,9 @@ textarea.input {
   opacity: 0.55;
 }
 .queued-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   padding-right: 2px;
 }
 .msg-agent {
