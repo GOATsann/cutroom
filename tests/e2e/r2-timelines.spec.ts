@@ -152,7 +152,7 @@ test('walkthrough: "make 3 versions with different hooks" from the chat, then ex
   }
   // A second export of them never replaces: the names get a number.
   // (Toasts close on their own after a while, so the second batch is waited for by its batch line, then its files.)
-  await expect(page.getByTestId('export-start')).toHaveText('Export 4 videos…');
+  await expect(page.getByTestId('export-start')).toHaveText('Export again');
   await page.getByTestId('export-start').click();
   await expect(page.getByTestId('export-batch')).toContainText(/\d of 4 · /, { timeout: 60_000 });
   await expect(page.getByTestId('export-batch')).toHaveCount(0, { timeout: 480_000 });
@@ -203,6 +203,15 @@ test('the Export dialog checks which timelines to export; two of three make exac
   await expect(page.locator('[data-testid=task-row][data-kind=export]').filter({ hasText: 'Export Hook C.mp4' })).toHaveCount(1, { timeout: 240_000 });
   await expect(page.getByTestId('toast').filter({ hasText: 'Exported 2 timelines.' })).toBeVisible({ timeout: 240_000 });
   expect(readdirSync(outDir).filter((f) => f.endsWith('.mp4')).sort()).toEqual(['Hook C.mp4', 'Main.mp4']);
+  // The footer says that it worked: the main button shows the files, Export again is beside it.
+  await expect(page.getByTestId('export-success')).toHaveText('2 videos exported');
+  await expect(page.getByTestId('export-reveal')).toHaveText('Show in folder');
+  await expect(page.getByTestId('export-start')).toHaveText('Export again');
+  await shot(page, 'r3-export-success');
+  // A new choice is a new export.
+  await box('Hook B').check();
+  await expect(page.getByTestId('export-success')).toHaveCount(0);
+  await expect(page.getByTestId('export-start')).toHaveText('Export 3 videos…');
   expect(errors).toEqual([]);
 });
 

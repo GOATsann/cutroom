@@ -32,6 +32,7 @@ function mockCaptionAnswer(prompt: string): string {
  * short scripted turn that calls Cutroom's real tools in process, so the chat
  * panel, tool cards, live edits and Undo all are exercised end to end.
  *   "[slow]" in the message: waits until stopped.
+ *   "[wait]" in the message: works for two seconds, then answers.
  *   "[login]" / "[billing]" in the message: answers with that SDK error code.
  *   "[bash]" / "[read]" in the message: the model asks for a built-in tool (it must be refused).
  *   "[check]" in the message: renders a one-second preview (frames as pictures).
@@ -226,6 +227,12 @@ export function createMockSdk(record: MockCall[] = []): AgentSdk {
           yield { type: 'user', session_id: session, message: { content: [{ type: 'tool_result', tool_use_id: `toolu_check_${turnNo}`, is_error: Boolean(r.isError), content }] } };
           yield { type: 'assistant', session_id: session, message: { id: id(), content: [{ type: 'text', text: 'The first second looks right.' }] } };
           yield { type: 'result', subtype: 'success', is_error: false, result: 'ok', session_id: session };
+          return;
+        }
+        if (prompt.includes('[wait]')) {
+          await new Promise((resolve) => setTimeout(resolve, 2000));
+          yield { type: 'assistant', session_id: session, message: { id: id(), content: [{ type: 'text', text: 'I waited two seconds.' }] } };
+          yield { type: 'result', subtype: 'success', session_id: session };
           return;
         }
         if (prompt.includes('[slow]')) {

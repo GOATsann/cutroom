@@ -3487,6 +3487,13 @@ textarea.input {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* Written while Claude works: faded until it goes. */
+.msg-user.queued .bubble {
+  opacity: 0.55;
+}
+.queued-chip {
+  padding-right: 2px;
+}
 .msg-agent {
   max-width: 100%;
   min-width: 0;
@@ -3763,6 +3770,10 @@ textarea.input {
 }
 .composer-row {
   justify-content: flex-end;
+}
+/* Stop and the arrow side by side. */
+.send-btn + .send-btn {
+  margin-left: 0;
 }
 
 /* Markdown in chat messages (yours and Claude's). */

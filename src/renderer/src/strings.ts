@@ -913,6 +913,9 @@ export const TIMELINES = {
   exportPickHint: (n: number) => (n === 0 ? 'Check at least one timeline to export.' : n === 1 ? 'One file, saved where you pick.' : `${n} files, one per timeline and named after it, in a folder you pick.`),
   // The export redesign: the button says what it makes; the footer says how far a batch is.
   exportButton: (n: number) => (n > 1 ? `Export ${n} videos…` : 'Export video…'),
+  /** The footer after everything was exported, until a choice changes. */
+  exportedNow: (n: number) => (n > 1 ? `${n} videos exported` : 'Video exported'),
+  exportAgain: 'Export again',
   selectedCount: (n: number, of: number) => `${n} of ${of} selected`,
   selectAllShort: 'All',
   selectNoneShort: 'None',
@@ -1067,6 +1070,16 @@ export const CHAT_NAME = {
 /** A turn the person stopped with Stop: a quiet line, not an error. */
 export const CHAT_STOPPED = 'You stopped Claude.';
 
+/** A message written while Claude works: it waits under the chat and goes when Claude is done. */
+export const CHAT_QUEUE = {
+  queued: 'Queued',
+  tip: 'Claude gets this message when it is done with its work',
+  send: 'Queue this message (Enter)',
+  remove: 'Remove this queued message',
+  /** Too many files came back to the box at once. */
+  tooMany: 'Up to 5 attachments per message. The others were taken off.',
+} as const;
+
 export const CHAT_CONTINUED = {
   line: 'Continuing your last chat for this project',
   newChat: 'New chat',
@@ -1151,6 +1164,10 @@ export const MEDIA = {
   menu: (n: number, name: string) => (n > 1 ? `${n} files` : name || 'Media'),
   selected: (n: number) => `${n} selected`,
   add: 'Add to timeline',
+  /** Play one file (or look at a picture) without adding it. */
+  preview: 'Preview',
+  previewClose: 'Close',
+  previewFailed: 'Cutroom cannot show this file here. Add it to the timeline to see it.',
   selectAll: 'Select all',
   selectUnused: 'Select unused media',
   selectUnusedTip: 'Files that no timeline uses',

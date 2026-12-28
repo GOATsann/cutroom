@@ -227,6 +227,26 @@ async function mediaAdd(l: Launched) {
   expect(await selectedNames(page)).toEqual(['b-roll.mp4', 'cutaway.mp4', 'extra.mp4']);
   await shot(page, 'basics-media-selected');
 
+  // Preview is for one file: it plays in its own window, and nothing goes on the timeline.
+  await row(page, 'cutaway.mp4').click({ button: 'right' });
+  await expect(page.getByTestId('media-menu-add')).toBeVisible();
+  await expect(page.getByTestId('media-menu-preview')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await row(page, 'talk.mp4').click({ button: 'right' });
+  await page.getByTestId('media-menu-preview').click();
+  const player = page.getByTestId('media-preview-player');
+  await expect.poll(() => player.evaluate((v) => (v as HTMLVideoElement).currentTime)).toBeGreaterThan(0.2);
+  await shot(page, 'basics-media-preview');
+  // Space belongs to the player; Escape closes it.
+  await page.keyboard.press('Space');
+  await expect.poll(() => player.evaluate((v) => (v as HTMLVideoElement).paused)).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('media-preview')).toHaveCount(0);
+  expect((await adoc(page)).clips.length).toBe(clips);
+  await page.getByTestId('media-list').press('Escape');
+  await row(page, 'talk.mp4').click({ button: 'right' });
+  await page.getByTestId('media-menu-select-unused').click();
+
   // Add to timeline from the menu: all three, in the list's order, one after the other; one undo step.
   await row(page, 'cutaway.mp4').click({ button: 'right' });
   await page.getByTestId('media-menu-add').click();

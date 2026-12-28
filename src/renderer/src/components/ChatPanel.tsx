@@ -44,7 +44,7 @@ import { formatTimecode } from '../../../core';
 import { usePlayheadValue, type PlayheadSource } from '../playhead';
 import { DEFAULT_CHAT_MODEL, type ChatModel, type ChatModelOption } from '../../../shared/settings';
 import { modelName, modelOptions, splitModels, useChatModels } from '../chatModels';
-import { CHAT_ACCESS, CHAT_CONTINUED, CHAT_NAME, CHAT_STOPPED, CLAUDE_KEY } from '../strings';
+import { CHAT_ACCESS, CHAT_CONTINUED, CHAT_NAME, CHAT_QUEUE, CHAT_STOPPED, CLAUDE_KEY } from '../strings';
 import { SetupLinks, useChatSetup } from './ApiKeyField';
 
 
@@ -89,18 +89,57 @@ export interface ChatState {
   access: AccessLevel;
   /** Opening the project reopened this chat (its last one): a quiet line says so. */
   continued?: boolean;
+  /** Messages written while Claude works, in order: the first one goes when Claude is done. */
+  queue?: QueuedMessage[];
+  /** Queued messages that did not go (you pressed Stop, or Claude had an error): the box takes them back. */
+  returned?: QueuedMessage[];
+}
+
+/** An attachment that is ready to go with a message. */
+export type ReadyAttachment = Extract<AttachResult, { id: string }>;
+
+/** One message that waits for Claude: its text (with the comments it quotes) and its files. */
+export interface QueuedMessage {
+  id: string;
+  text: string;
+  attachments: ReadyAttachment[];
 }
 
 const INITIAL: ChatState = { items: [], working: false, sessionId: null, mode: 'default', access: 'web', continued: false };
 
-type Action = { type: 'event'; event: ChatEvent } | { type: 'clear' };
+type Action =
+  | { type: 'event'; event: ChatEvent }
+  | { type: 'clear' }
+  | { type: 'queue'; message: QueuedMessage }
+  | { type: 'unqueue'; id: string }
+  /** The first queued message goes now: the chat counts as working until the turn says so itself. */
+  | { type: 'sending'; id: string }
+  | { type: 'notSent'; message: QueuedMessage }
+  | { type: 'taken' };
+
+/** Nothing queued goes by itself any more: every waiting message goes back to the box, in order. */
+const giveBack = (s: ChatState, first: QueuedMessage[] = []): Pick<ChatState, 'queue' | 'returned'> => ({ queue: [], returned: [...(s.returned ?? []), ...first, ...(s.queue ?? [])] });
 
 export function reduceChat(state: ChatState, action: Action): ChatState {
-  if (action.type === 'clear') return { ...INITIAL, mode: state.mode, access: state.access };
+  switch (action.type) {
+    case 'clear':
+      return { ...INITIAL, mode: state.mode, access: state.access, ...giveBack(state) };
+    case 'queue':
+      return { ...state, queue: [...(state.queue ?? []), action.message] };
+    case 'unqueue':
+      return { ...state, queue: (state.queue ?? []).filter((m) => m.id !== action.id) };
+    case 'sending':
+      return { ...state, working: true, queue: (state.queue ?? []).filter((m) => m.id !== action.id) };
+    case 'notSent':
+      return { ...state, working: false, ...giveBack(state, [action.message]) };
+    case 'taken':
+      return { ...state, returned: [] };
+  }
   const e = action.event;
   switch (e.type) {
     case 'clear':
-      return { ...INITIAL, sessionId: state.sessionId, mode: state.mode, access: state.access };
+      // (Another chat or project opened: what waited was meant for the one before, so it does not go by itself.)
+      return { ...INITIAL, sessionId: state.sessionId, mode: state.mode, access: state.access, ...giveBack(state) };
     case 'status':
       return { ...state, working: e.state === 'working', sessionId: e.sessionId };
     case 'mode':
@@ -138,10 +177,11 @@ export function reduceChat(state: ChatState, action: Action): ChatState {
     case 'notice':
       return { ...state, items: [...state.items, { kind: 'notice', id: e.id, text: e.text }] };
     case 'error':
-      return { ...state, items: [...state.items, { kind: 'error', id: `e${state.items.length}`, message: e.message, login: e.login }] };
+      return { ...state, ...giveBack(state), items: [...state.items, { kind: 'error', id: `e${state.items.length}`, message: e.message, login: e.login }] };
     case 'done':
       return {
         ...state,
+        ...(e.stopped ? giveBack(state) : {}),
         sessionId: e.sessionId ?? state.sessionId,
         items: e.stopped && !(state.items.at(-1)?.kind === 'notice' && (state.items.at(-1) as { text?: string }).text === CHAT_STOPPED) ? [...state.items, { kind: 'notice', id: `s${state.items.length}`, text: CHAT_STOPPED }] : state.items,
       };
@@ -149,16 +189,41 @@ export function reduceChat(state: ChatState, action: Action): ChatState {
   return state;
 }
 
-/** Chat state lives in the app (so closing the panel keeps the conversation). */
-export function useChat() {
+/** The plain text of an error that came from the main process. */
+const plainError = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']*': (Error: )?/, '');
+
+/** Chat state lives in the app (so closing the panel keeps the conversation, and queued messages still go). */
+export function useChat(onNotice: (text: string) => void) {
   const [state, dispatch] = useReducer(reduceChat, INITIAL);
+  const notice = useRef(onNotice);
+  notice.current = onNotice;
+  // Claude is done: the first queued message goes. Once each, also when React runs an effect twice.
+  const next = state.working ? undefined : state.queue?.[0];
+  const sent = useRef<string | null>(null);
+  useEffect(() => {
+    if (!next || sent.current === next.id) return;
+    sent.current = next.id;
+    dispatch({ type: 'sending', id: next.id });
+    window.cutroom.chatSend(next.text, 'normal', next.attachments.map((a) => a.id)).then(
+      (ok) => {
+        if (!ok) dispatch({ type: 'notSent', message: next });
+      },
+      (e: unknown) => {
+        dispatch({ type: 'notSent', message: next });
+        notice.current(plainError(e));
+      },
+    );
+  }, [next]);
+  const queue = useCallback((text: string, attachments: ReadyAttachment[]) => dispatch({ type: 'queue', message: { id: `q${Date.now()}-${Math.random()}`, text, attachments } }), []);
+  const unqueue = useCallback((id: string) => dispatch({ type: 'unqueue', id }), []);
+  const taken = useCallback(() => dispatch({ type: 'taken' }), []);
   useEffect(() => window.cutroom?.onChatEvent?.((event) => dispatch({ type: 'event', event })), []);
   // The mode and access level the chat starts with (later changes arrive as events).
   useEffect(() => {
     void window.cutroom?.chatMode?.().then((m) => dispatch({ type: 'event', event: { type: 'mode', ...m } })).catch(() => undefined);
   }, []);
   const clear = useCallback(() => dispatch({ type: 'clear' }), []);
-  return { state, clear };
+  return { state, clear, queue, unqueue, taken };
 }
 
 /** What a script's result says (from run_script's JSON). */
@@ -243,6 +308,11 @@ interface PanelProps {
   /** Opened over the editor (narrow windows) instead of beside it. */
   overlay?: boolean;
   chat: ChatState;
+  /** A message written while Claude works waits in the chat's queue; it can be taken out again. */
+  onQueue(text: string, attachments: ReadyAttachment[]): void;
+  onUnqueue(id: string): void;
+  /** The box took back the messages that did not go. */
+  onTaken(): void;
   onClear(): void;
   onClose(): void;
   /** Open comments right now (for the "Do open comments" action). */
@@ -643,6 +713,23 @@ export function ChatPanel(p: PanelProps) {
     return () => window.clearTimeout(t);
   }, [working, p.chat.items]);
 
+  /** Messages that wait until Claude is done. */
+  const queued = p.chat.queue ?? [];
+  // Messages that did not go come back to the box, before what you type now, with their files.
+  const { returned } = p.chat;
+  const { onTaken, onNotice } = p;
+  const back = useRef<QueuedMessage[] | null>(null);
+  useEffect(() => {
+    if (!returned?.length || back.current === returned) return;
+    back.current = returned;
+    const files = [...returned.flatMap((m) => m.attachments), ...ready];
+    setDraft((d) => [...returned.map((m) => m.text), d].filter((x) => x.trim()).join('\n\n'));
+    setAttached((a) => [...files.slice(0, 5), ...a.filter((x) => 'pending' in x)]);
+    for (const extra of files.slice(5)) void window.cutroom.attachRemove(extra.id);
+    if (files.length > 5) onNotice(CHAT_QUEUE.tooMany);
+    onTaken();
+  }, [returned, ready, onTaken, onNotice]);
+
   /** Waiting for your go-ahead after Claude listed what it would do for the open comments. */
   const [confirmComments, setConfirmComments] = useState<'planning' | 'ready' | null>(null);
   useEffect(() => {
@@ -652,16 +739,21 @@ export function ChatPanel(p: PanelProps) {
     async (text: string, mode: 'normal' | 'plan' = 'normal') => {
       const t = text.trim();
       if (!t) return;
-      if (working) {
-        p.onNotice('Claude is working. Press Stop, or wait until it is done; your message stays in the box.');
-        return;
-      }
-      setSending(true);
       // Your own message always brings the view down (and sticks again).
       jumpDown();
       // Comments put in with Ask Claude go first, quoted, so Claude knows which ones you mean.
       const refs = mode === 'normal' && t !== DO_OPEN_COMMENTS && t !== PLAN_OPEN_COMMENTS && t !== CONFIRM_OPEN_COMMENTS ? p.references ?? [] : [];
       const message = refs.length ? `${refs.map((r) => `> ${r.text.replace(/\n/g, ' ')}`).join('\n>\n')}\n\n${t}` : t;
+      // Claude works (or other messages wait already): this one waits its turn, with its files and quoted comments.
+      if (working || queued.length > 0) {
+        if (mode === 'plan') return;
+        p.onQueue(message, ready);
+        if (refs.length) p.onClearReferences?.();
+        setAttached([]);
+        if (t === draft.trim()) setDraft('');
+        return;
+      }
+      setSending(true);
       try {
         const ids = mode === 'normal' ? ready.map((a) => a.id) : [];
         const ok = await window.cutroom.chatSend(message, mode, ids);
@@ -669,12 +761,13 @@ export function ChatPanel(p: PanelProps) {
         if (ok && ids.length) setAttached([]);
         if (ok && t !== DO_OPEN_COMMENTS && t !== PLAN_OPEN_COMMENTS && t !== CONFIRM_OPEN_COMMENTS) setDraft('');
       } catch (e) {
-        p.onNotice((e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']*': (Error: )?/, ''));
+        p.onNotice(plainError(e));
       } finally {
         setSending(false);
       }
     },
-    [working, p, jumpDown],
+    // (The files and the text change without a new `p`: a send must see the ones on screen.)
+    [working, p, jumpDown, ready, queued.length, draft],
   );
 
   /** This chat's name (from its first message, or the one you gave it); a click renames it. */
@@ -967,6 +1060,34 @@ export function ChatPanel(p: PanelProps) {
             }
             return <ToolCard key={item.id} item={item} {...card} />;
           })}
+          {queued.map((m) => (
+            <div key={m.id} className="msg-user queued" data-testid="chat-queued" title={CHAT_QUEUE.tip}>
+              <Markdown className="bubble" text={m.text} onLink={openLink} />
+              <div className="ctx-chips">
+                {m.attachments.map((a) => (
+                  <span key={a.id} className="ctx-chip">
+                    Attached {a.name}
+                  </span>
+                ))}
+                <span className="ctx-chip queued-chip">
+                  {CHAT_QUEUE.queued}
+                  <button
+                    type="button"
+                    className="chip-x"
+                    aria-label={CHAT_QUEUE.remove}
+                    title={CHAT_QUEUE.remove}
+                    data-testid="chat-queued-remove"
+                    onClick={() => {
+                      p.onUnqueue(m.id);
+                      for (const a of m.attachments) void window.cutroom.attachRemove(a.id);
+                    }}
+                  >
+                    <X size={10} strokeWidth={2.25} aria-hidden />
+                  </button>
+                </span>
+              </div>
+            </div>
+          ))}
           </div>
         )}
       </div>
@@ -1158,12 +1279,14 @@ export function ChatPanel(p: PanelProps) {
             </button>
             {attached.length > 0 && <span className="fg3 attach-note ellipsis">References only, not added to Media</span>}
             <span className="grow" />
-            {working ? (
+            {working && (
               <button type="button" className="send-btn stop" onClick={() => void window.cutroom.chatStop()} aria-label="Stop" title="Stop" data-testid="chat-stop">
                 <Square size={12} fill="currentColor" strokeWidth={0} aria-hidden />
               </button>
-            ) : (
-              <button type="button" className="send-btn" disabled={!draft.trim() || busyAttaching} onClick={() => void send(draft)} aria-label="Send" title="Send (Enter)" data-testid="chat-send">
+            )}
+            {/* While Claude works, the arrow is there once you typed something: that message waits its turn. */}
+            {(!working || draft.trim()) && (
+              <button type="button" className="send-btn" disabled={!draft.trim() || busyAttaching} onClick={() => void send(draft)} aria-label={working ? CHAT_QUEUE.send : 'Send'} title={working ? CHAT_QUEUE.send : 'Send (Enter)'} data-testid="chat-send">
                 <ArrowUp size={16} strokeWidth={2} aria-hidden />
               </button>
             )}

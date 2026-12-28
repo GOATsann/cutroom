@@ -3335,8 +3335,8 @@ function startChat(): void {
         const a = await job.promise;
         if (!a) throw new Error('Stopped.');
         prepared.set(a.chip.id, a);
-        // At most 20 prepared at a time (the oldest unsent ones go).
-        while (prepared.size > 20) dropAttachment(prepared.keys().next().value!);
+        // At most 60 prepared at a time, with those of queued messages (the oldest unsent ones go).
+        while (prepared.size > 60) dropAttachment(prepared.keys().next().value!);
         out.push(a.chip);
       } catch (e) {
         out.push({ error: e instanceof Error ? e.message : String(e) });

@@ -210,7 +210,24 @@ export function ExportDialog({ doc, state, onStart, onCancel, onOpen, onClose, s
   const [showDetails, setShowDetails] = useState(Boolean(showDetailsFirst));
   // The stacked (narrow) dialog folds the timelines into one line until Change opens the list.
   const [listOpen, setListOpen] = useState(false);
-  const set = (patch: Partial<ExportOptions>) => setOptions((o) => ({ ...o, ...patch }));
+  /** Everything was exported in this dialog, and nothing was changed since: the footer says so. */
+  const [finished, setFinished] = useState(false);
+  const exportingNow = running || batchRunning;
+  const wasExporting = useRef(exportingNow);
+  useEffect(() => {
+    if (wasExporting.current && !exportingNow) setFinished(true);
+    wasExporting.current = exportingNow;
+  }, [exportingNow]);
+  /** A choice of the person: the next export is a new one, so the footer offers Export again. */
+  const change = (next: (o: ExportOptions) => ExportOptions) => {
+    setFinished(false);
+    setOptions(next);
+  };
+  const pick = (ids: string[]) => {
+    setFinished(false);
+    onSelect?.(ids);
+  };
+  const set = (patch: Partial<ExportOptions>) => change((o) => ({ ...o, ...patch }));
   // From the click until the main process reports: drawing text, the save dialog, the job starting.
   const [starting, setStarting] = useState(false);
   const busy = (starting && !running) || batchRunning;
@@ -225,6 +242,7 @@ export function ExportDialog({ doc, state, onStart, onCancel, onOpen, onClose, s
 
   const run = async (opts: ExportOptions) => {
     setError(null);
+    setFinished(false);
     setStarting(true);
     try {
       if (picking) await onStart(opts, selected);
@@ -301,7 +319,19 @@ export function ExportDialog({ doc, state, onStart, onCancel, onOpen, onClose, s
       );
   }
 
-  const exporting = running || batchRunning;
+  // How many files the export that just ended made; 0 when one failed, was canceled or did not run.
+  const files = batch ? (batch.order.length > 0 && batch.order.every((id) => batch.rows[id]?.state === 'done') ? batch.order.length : 0) : p?.state === 'done' ? 1 : 0;
+  const success = finished && !busy && !running && !error && files > 0;
+  if (success) {
+    footStatus = (
+      <div className="export-foot-line" role="status" data-testid="export-success">
+        <Check size={16} strokeWidth={2} className="tone-success" aria-hidden />
+        <span className="export-foot-text done">{TIMELINES.exportedNow(files)}</span>
+      </div>
+    );
+  }
+
+  const exporting = exportingNow;
   const footer = (
     <>
       <div className="export-foot-status">{footStatus}</div>
@@ -319,9 +349,14 @@ export function ExportDialog({ doc, state, onStart, onCancel, onOpen, onClose, s
           <Button variant="ghost" onClick={onClose} testId="export-close">
             {p ? 'Close' : 'Cancel'}
           </Button>
-          <Button variant="primary" disabled={busy || (picking && selected.length === 0)} onClick={start} testId="export-start">
-            {TIMELINES.exportButton(picking ? selected.length : 1)}
+          <Button variant={success ? 'secondary' : 'primary'} disabled={busy || (picking && selected.length === 0)} onClick={start} testId="export-start">
+            {success ? TIMELINES.exportAgain : TIMELINES.exportButton(picking ? selected.length : 1)}
           </Button>
+          {success && (
+            <Button variant="primary" icon={FolderOpen} onClick={() => onOpen('reveal')} testId="export-reveal">
+              {EXPORTING.showInFolder}
+            </Button>
+          )}
         </>
       )}
     </>
@@ -382,10 +417,10 @@ export function ExportDialog({ doc, state, onStart, onCancel, onOpen, onClose, s
           <span className="export-tl-count" data-testid="export-timelines-count">
             {TIMELINES.selectedCount(selected.length, timelines.length)}
           </span>
-          <Button variant="ghost" size="sm" label={TIMELINES.selectAll} disabled={locked || selected.length === timelines.length} onClick={() => onSelect(timelines.map((t) => t.id))} testId="export-select-all">
+          <Button variant="ghost" size="sm" label={TIMELINES.selectAll} disabled={locked || selected.length === timelines.length} onClick={() => pick(timelines.map((t) => t.id))} testId="export-select-all">
             {TIMELINES.selectAllShort}
           </Button>
-          <Button variant="ghost" size="sm" label={TIMELINES.selectNone} disabled={locked || selected.length === 0} onClick={() => onSelect([])} testId="export-select-none">
+          <Button variant="ghost" size="sm" label={TIMELINES.selectNone} disabled={locked || selected.length === 0} onClick={() => pick([])} testId="export-select-none">
             {TIMELINES.selectNoneShort}
           </Button>
         </div>
@@ -394,7 +429,7 @@ export function ExportDialog({ doc, state, onStart, onCancel, onOpen, onClose, s
             const r = batch?.rows[t.id];
             return (
               <label key={t.id} className={`export-tl-row${locked ? ' locked' : ''}`} data-testid="export-timeline" data-timeline-id={t.id} data-timeline-name={t.name} data-state={r?.state ?? 'idle'}>
-                <input type="checkbox" checked={selected.includes(t.id)} disabled={locked} onChange={(e) => onSelect(toggleExportTimeline(timelines, selected, t.id, e.target.checked))} />
+                <input type="checkbox" checked={selected.includes(t.id)} disabled={locked} onChange={(e) => pick(toggleExportTimeline(timelines, selected, t.id, e.target.checked))} />
                 <span className="export-tl-main">
                   <span className="export-timeline-name" data-testid="export-timeline-name" title={t.name}>
                     {t.name}
@@ -434,7 +469,7 @@ export function ExportDialog({ doc, state, onStart, onCancel, onOpen, onClose, s
                     value={picked}
                     onChange={(name) => {
                       const p = presets.find((x) => x.name === name);
-                      if (p) setOptions(optionsFrom(p.options, doc, options.dynamicRange));
+                      if (p) change(() => optionsFrom(p.options, doc, options.dynamicRange));
                     }}
                     options={[{ value: '', label: TEMPLATES.presetNone }, ...presets.map((p) => ({ value: p.name, label: p.name }))]}
                   />
@@ -537,7 +572,7 @@ export function ExportDialog({ doc, state, onStart, onCancel, onOpen, onClose, s
                 label={EXPORT_ENCODER.label}
                 value={options.encoder ?? 'auto'}
                 onChange={(v) =>
-                  setOptions((o) => {
+                  change((o) => {
                     const { encoder: _e, ...rest } = o;
                     return v === 'quality' ? { ...rest, encoder: 'quality' } : rest;
                   })
@@ -558,7 +593,7 @@ export function ExportDialog({ doc, state, onStart, onCancel, onOpen, onClose, s
               label={AUDIO_KIT.loudness}
               value={options.loudness ? (String(options.loudness) as '-14' | '-16') : 'off'}
               onChange={(v) =>
-                setOptions((o) => {
+                change((o) => {
                   const { loudness: _l, ...rest } = o;
                   return v === 'off' ? rest : { ...rest, loudness: v === '-14' ? -14 : -16 };
                 })
@@ -592,9 +627,12 @@ export function ExportDialog({ doc, state, onStart, onCancel, onOpen, onClose, s
                 <Button variant="secondary" icon={Play} onClick={() => onOpen('open')} testId="export-open">
                   Open video
                 </Button>
-                <Button variant="ghost" icon={FolderOpen} onClick={() => onOpen('reveal')} testId="export-reveal">
-                  Show in folder
-                </Button>
+                {/* (Just exported: the footer has this button.) */}
+                {!success && (
+                  <Button variant="ghost" icon={FolderOpen} onClick={() => onOpen('reveal')} testId="export-reveal">
+                    {EXPORTING.showInFolder}
+                  </Button>
+                )}
               </div>
             </>
           )}

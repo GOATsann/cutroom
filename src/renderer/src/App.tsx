@@ -149,6 +149,7 @@ import { addMediaPlan, removeMediaPlan } from './mediaActions';
 import { deleteTimelinesPlan, duplicateTimelinesPlan } from './timelineTabs';
 import { clearTextOnPress, selectedText } from './textSelection';
 import { isShortcut, matchShortcut, type ShortcutId } from './shortcuts';
+import { MediaPreview } from './components/MediaPreview';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { acceptsMedia, clampZoom, defaultLength, freeOffset, insertIndexFor, placeOnEmptyTimeline } from './timelineMath';
 import { TimelineViews } from './timelineViews';
@@ -390,6 +391,8 @@ export function App() {
   // Audio kit: the left column's tab (Media or Sound effects), and Snap to beat.
   const [leftTab, setLeftTab] = useState<LeftTab>('media');
   const [snapBeats, setSnapBeats] = useState(false);
+  /** The file from Media that plays in its own window (Preview in its menu). */
+  const [previewed, setPreviewed] = useState<MediaItem | null>(null);
   const tapBeatRef = useRef<(kind?: MarkerKind) => boolean>(() => false);
   const cutToBeatRef = useRef<() => void>(() => undefined);
   const [mediaDrag, setMediaDrag] = useState<MediaDragInfo | null>(null);
@@ -398,7 +401,7 @@ export function App() {
   /** "Show in media bin": the row to scroll to and flash. */
   const [reveal, setReveal] = useState<{ mediaId: string; n: number } | null>(null);
   const { settings, change: changeSettings, importFont, setAccess, setDefaultMode } = useSettings();
-  const chat = useChat();
+  const chat = useChat((text) => toast(text));
   /**
    * The chat column (Cmd+J). Open by default at every window width (the other
    * panes shrink to make room); once you close or open it, that choice is remembered.
@@ -3840,7 +3843,7 @@ export function App() {
               {leftTab === 'sfx' ? (
                 <SoundEffectsPanel onAdd={(name) => void addSoundEffect(name)} onMediaDrag={setMediaDrag} />
               ) : (
-                <MediaBin doc={doc} mediaProblems={mediaProblems} onImport={() => void importViaDialog()} onAddToTimeline={(ids) => addMediaToTimeline(ids)} onRemove={removeMediaFiles} onMediaDrag={setMediaDrag} reveal={reveal} sdrStates={sdrStates} sdrSummary={sdrUpdate.summary} onRetrySdr={retrySdr} />
+                <MediaBin doc={doc} mediaProblems={mediaProblems} onImport={() => void importViaDialog()} onAddToTimeline={(ids) => addMediaToTimeline(ids)} onPreview={(m) => { engine.pause(); setPreviewed(m); }} onRemove={removeMediaFiles} onMediaDrag={setMediaDrag} reveal={reveal} sdrStates={sdrStates} sdrSummary={sdrUpdate.summary} onRetrySdr={retrySdr} />
               )}
               {sheetEl && (
                 <SheetSplit
@@ -4142,6 +4145,9 @@ export function App() {
             overlay={layout.chatMode === 'overlay'}
             chat={chat.state}
             onClear={chat.clear}
+            onQueue={chat.queue}
+            onUnqueue={chat.unqueue}
+            onTaken={chat.taken}
             onClose={() => setChatOpenTo(false)}
             openComments={personComments(doc.comments).length}
             foreignComments={personComments(doc.comments).filter((c) => !ownCommentsRef.current.has(c.id)).length}
@@ -4322,6 +4328,7 @@ export function App() {
           }}
         />
       )}
+      {previewed && <MediaPreview media={previewed} playPath={sdrForEngine.ready.get(previewed.path)} onClose={() => setPreviewed(null)} />}
       {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
       {templatesOpen && <TemplatesDialog onClose={() => setTemplatesOpen(false)} onOpened={openFromTemplates} toast={(text, kind) => toast(text, kind)} />}
       {notesOpen && (
