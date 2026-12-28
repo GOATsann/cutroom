@@ -91,6 +91,8 @@ export interface ChatState {
   continued?: boolean;
   /** Messages written while Claude works, in order: the first one goes when Claude is done. */
   queue?: QueuedMessage[];
+  /** How many turns Claude finished (not the stopped ones). */
+  turns?: number;
   /** Queued messages that did not go (you pressed Stop, or Claude had an error): the box takes them back. */
   returned?: QueuedMessage[];
 }
@@ -132,7 +134,7 @@ const giveBack = (s: ChatState, first: QueuedMessage[] = []): Pick<ChatState, 'q
 export function reduceChat(state: ChatState, action: Action): ChatState {
   switch (action.type) {
     case 'clear':
-      return { ...INITIAL, mode: state.mode, access: state.access, ...giveBack(state) };
+      return { ...INITIAL, mode: state.mode, access: state.access, turns: state.turns, ...giveBack(state) };
     case 'queue':
       return { ...state, queue: [...(state.queue ?? []), action.message] };
     case 'unqueue':
@@ -149,7 +151,7 @@ export function reduceChat(state: ChatState, action: Action): ChatState {
   switch (e.type) {
     case 'clear':
       // (Another chat or project opened: what waited was meant for the one before, so it does not go by itself.)
-      return { ...INITIAL, sessionId: state.sessionId, mode: state.mode, access: state.access, ...giveBack(state) };
+      return { ...INITIAL, sessionId: state.sessionId, mode: state.mode, access: state.access, turns: state.turns, ...giveBack(state) };
     case 'status':
       return { ...state, working: e.state === 'working', sessionId: e.sessionId };
     case 'mode':
@@ -191,7 +193,7 @@ export function reduceChat(state: ChatState, action: Action): ChatState {
     case 'done':
       return {
         ...state,
-        ...(e.stopped ? giveBack(state) : {}),
+        ...(e.stopped ? giveBack(state) : { turns: (state.turns ?? 0) + 1 }),
         sessionId: e.sessionId ?? state.sessionId,
         items: e.stopped && !(state.items.at(-1)?.kind === 'notice' && (state.items.at(-1) as { text?: string }).text === CHAT_STOPPED) ? [...state.items, { kind: 'notice', id: `s${state.items.length}`, text: CHAT_STOPPED }] : state.items,
       };
@@ -645,7 +647,8 @@ export function ChatPanel(p: PanelProps) {
   const needsSetup = !setupClosed && setup !== null && setup.state === 'none';
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
-  const { working } = p.chat;
+  // (A message that is about to go counts already: the status never says Idle in between.)
+  const working = p.chat.working || Boolean(p.chat.queue?.length);
 
   // Stick to the bottom only while you are there. Scrolled up, nothing new moves the view;
   // "New messages" (or End) goes down and sticks again. The rule is chatView.ts's.
@@ -732,9 +735,10 @@ export function ChatPanel(p: PanelProps) {
   }, [working, p.chat.items]);
 
   /** Waiting for your go-ahead after Claude listed what it would do for the open comments. */
-  const [confirmComments, setConfirmComments] = useState<'asked' | 'planning' | 'ready' | null>(null);
+  const [confirmComments, setConfirmComments] = useState<{ after: number } | 'ready' | null>(null);
+  const turns = p.chat.turns ?? 0;
   /** Messages that wait until Claude is done. */
-  const queued = working ? (p.chat.queue ?? []) : [];
+  const queued = p.chat.working ? (p.chat.queue ?? []) : [];
   // Messages that did not go come back to the box, before what you type now, with their files.
   const { returned } = p.chat;
   const { onTaken, onNotice } = p;
@@ -753,10 +757,9 @@ export function ChatPanel(p: PanelProps) {
   }, [returned, ready, onTaken, onNotice]);
 
   useEffect(() => {
-    // Asked, then Claude works on the list, then it is there to read.
-    if (confirmComments === 'asked' && p.chat.working) setConfirmComments('planning');
-    if (confirmComments === 'planning' && !p.chat.working) setConfirmComments('ready');
-  }, [confirmComments, p.chat.working]);
+    // Ready once the turn that makes the list is finished (counted: a fast turn may never show as working).
+    if (confirmComments && confirmComments !== 'ready' && turns > confirmComments.after && !working) setConfirmComments('ready');
+  }, [confirmComments, turns, working]);
   const send = useCallback(
     (text: string, mode: 'normal' | 'plan' = 'normal') => {
       const t = text.trim();
@@ -1149,7 +1152,7 @@ export function ChatPanel(p: PanelProps) {
               onClick={() => {
                 // Comments that came with the file (maybe from someone else): plan first, act after you confirm.
                 if (p.foreignComments > 0) {
-                  setConfirmComments('asked');
+                  setConfirmComments({ after: turns });
                   send(PLAN_OPEN_COMMENTS, 'plan');
                 } else send(DO_OPEN_COMMENTS);
               }}
