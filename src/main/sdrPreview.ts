@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, renameSync, rmSync, statSync, utimesSync } from 
 import { cpus } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { makeAppleCopy, type AppleHelper } from './appleCopy';
-import { FORMAT_WHITELIST, findTool, probeSlot } from './ffprobe';
+import { FORMAT_WHITELIST, audioDecoders, findTool, pickSoundStream, probeSlot } from './ffprobe';
 import { spawnGuarded, spawnTool } from './guardedSpawn';
 import { isOwnCacheFile } from './reverseProxy';
 import { toneMapFilters, type ToneMap } from './tonemap';
@@ -68,11 +68,15 @@ export function sdrPreviewName(r: Pick<SdrPreviewRequest, 'path' | 'stamp' | 'to
   return `preview-${createHash('sha256').update(key).digest('hex').slice(0, 32)}.mp4`;
 }
 
-/** The sound to keep: the first stream Chromium can play (copied), else the first one (made AAC). */
-export function pickAudio(streams: readonly { index: number; codec_name?: string }[]): { map: string; copy: boolean } | null {
+/**
+ * The sound to keep: the first stream Chromium can play (copied), else the file's sound stream (the
+ * first one ffmpeg can decode with `decoders`, ffprobe.ts pickSoundStream; the first one when they
+ * are not given), made AAC.
+ */
+export function pickAudio(streams: readonly { index: number; codec_name?: string }[], decoders: ReadonlySet<string> | null = null): { map: string; copy: boolean } | null {
   const playable = streams.findIndex((s) => PLAYABLE_AUDIO.has(s.codec_name ?? ''));
   if (playable >= 0) return { map: `0:a:${playable}`, copy: true };
-  return streams.length ? { map: '0:a:0', copy: false } : null;
+  return streams.length ? { map: `0:a:${pickSoundStream(streams, decoders)}`, copy: false } : null;
 }
 
 /** How the copy is decoded and encoded. */
@@ -290,7 +294,8 @@ export async function makeSdrPreview(r: SdrPreviewRequest, dir: string, progress
     }
   }
   const part = `${target}.part`;
-  const audio = pickAudio(await audioStreams(r.path));
+  const sounds = await audioStreams(r.path);
+  const audio = pickAudio(sounds, sounds.length > 1 ? await audioDecoders() : null);
   const first = o.encoder ?? (await pickPreviewEncoder());
   // Cancelled while ffprobe or the encoder trial ran: nothing starts.
   if (signal?.aborted) return { failed: 'stopped' };

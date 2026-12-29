@@ -15,6 +15,7 @@ import { LocalFfmpegTarget } from '../main/export/target';
 import { FORMAT_WHITELIST, findTool, probeSlot } from '../main/ffprobe';
 import { spawnTool } from '../main/guardedSpawn';
 import { HeifError, probeMediaFile, readablePath } from '../main/heif';
+import { FfmpegStderr, ffmpegErrorText } from '../main/ffmpegError';
 import { ToneMapUnavailable, toneMapFor, type ToneMap } from '../main/tonemap';
 import { TIME_SLACK, composeSheet, flatten, frameOnScreen, fullSize, planSheets, sampleTimes, timeLabel, type Sample } from './footageSheet';
 import { runFfmpeg } from './mediaOps';
@@ -189,7 +190,7 @@ function planRange(req: LookRequest, total: number, fps: number, frameOf: (v: un
 // ------------------------------------------------------------------ frames from ffmpeg
 
 /** Run ffmpeg writing raw frames of `bytes` bytes to its output: the last whole frame, or what went wrong. */
-function grab(args: string[], bytes: number, signal?: AbortSignal): Promise<Buffer | string> {
+export function grab(args: string[], bytes: number, signal?: AbortSignal): Promise<Buffer | string> {
   const ffmpeg = findTool('ffmpeg');
   if (!ffmpeg) return Promise.resolve('ffmpeg was not found. Install ffmpeg to look at footage.');
   if (signal?.aborted) return Promise.resolve(CANCELED);
@@ -197,7 +198,7 @@ function grab(args: string[], bytes: number, signal?: AbortSignal): Promise<Buff
     const child = spawnTool(ffmpeg, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     let chunks: Buffer[] = [];
     let total = 0;
-    let err = '';
+    const err = new FfmpegStderr();
     child.stdout.on('data', (d: Buffer) => {
       chunks.push(d);
       total += d.length;
@@ -208,10 +209,9 @@ function grab(args: string[], bytes: number, signal?: AbortSignal): Promise<Buff
         total -= drop;
       }
     });
-    // The end of what ffmpeg said (a graphics driver may print a lot before it).
-    child.stderr.on('data', (d: Buffer) => {
-      err = (err + d.toString()).slice(-2000);
-    });
+    // What ffmpeg said, without what a graphics driver prints around it (kept whole lines: the end of
+    // the output alone could begin inside the driver's lines, which then read as the error).
+    child.stderr.on('data', (d: Buffer) => err.add(d));
     const timer = setTimeout(() => child.kill('SIGKILL'), FRAME_TIMEOUT_MS);
     const onAbort = () => child.kill('SIGKILL');
     signal?.addEventListener('abort', onAbort);
@@ -224,7 +224,7 @@ function grab(args: string[], bytes: number, signal?: AbortSignal): Promise<Buff
       if (signal?.aborted) return resolve(CANCELED);
       const whole = Math.floor(total / bytes);
       if (whole > 0) return resolve(Buffer.concat(chunks).subarray((whole - 1) * bytes, whole * bytes));
-      resolve(code === 0 ? EMPTY : `ffmpeg failed: ${err.trim().split('\n').slice(-2).join(' ').slice(0, 300) || 'it stopped'}`);
+      resolve(code === 0 ? EMPTY : `ffmpeg failed: ${ffmpegErrorText(err.text(), 300) || 'it stopped'}`);
     };
     child.on('error', () => finish(1));
     child.on('close', finish);

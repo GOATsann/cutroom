@@ -11,6 +11,7 @@ import type { Loudness, LoudnessTarget } from '../export/loudness';
 import type { TranscribeResult } from '../stt/run';
 import { findTool, FORMAT_WHITELIST } from '../ffprobe';
 import { spawnTool } from '../guardedSpawn';
+import { soundMap } from '../soundStream';
 import { cleanRemoteText } from './protocol';
 import { mbText } from './units';
 import { cutSegment, type Segment } from './segment';
@@ -167,11 +168,12 @@ export interface RemoteCaptionsRequest {
 }
 
 /** Cut the sound of [from, to) to a small 16 kHz mono WAV on this computer (the only thing sent). */
-export function cutAudio(file: string, from: number, to: number, out: string, signal: AbortSignal): Promise<void> {
+export async function cutAudio(file: string, from: number, to: number, out: string, signal: AbortSignal): Promise<void> {
   const ffmpeg = findTool('ffmpeg');
-  if (!ffmpeg) return Promise.reject(new Error('ffmpeg was not found.'));
+  if (!ffmpeg) throw new Error('ffmpeg was not found.');
+  const sound = await soundMap(file);
   return new Promise((resolve, reject) => {
-    const child = spawnTool(ffmpeg, ['-v', 'error', '-nostdin', '-y', '-protocol_whitelist', 'file', '-format_whitelist', FORMAT_WHITELIST, '-ss', from.toFixed(6), '-t', Math.max(0.05, to - from).toFixed(6), '-i', `file:${file}`, '-vn', '-sn', '-dn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', '-f', 'wav', `file:${out}`], { stdio: ['ignore', 'ignore', 'pipe'] });
+    const child = spawnTool(ffmpeg, ['-v', 'error', '-nostdin', '-y', '-protocol_whitelist', 'file', '-format_whitelist', FORMAT_WHITELIST, '-ss', from.toFixed(6), '-t', Math.max(0.05, to - from).toFixed(6), '-i', `file:${file}`, '-vn', '-sn', '-dn', ...sound, '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', '-f', 'wav', `file:${out}`], { stdio: ['ignore', 'ignore', 'pipe'] });
     let err = '';
     child.stderr.on('data', (d: Buffer) => {
       if (err.length < 1000) err += d.toString();

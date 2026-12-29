@@ -12,6 +12,14 @@ The first public version.
 
 ### Added
 
+- Errors: "ffmpeg failed" also gives the last error when a long run printed errors it got over first (a damaged file, then a full disk), a failed frame of look_at_footage never gives a graphics driver's lines, and control characters are taken out of the text.
+- Sound: a file with two or more sound streams has its stream named in every read, the first one too (left to itself ffmpeg takes the stream with the most channels, which can be one it cannot decode). A file that cannot be read is not asked again on every call, and an answer made while ffmpeg did not respond is not kept.
+- render_preview says when its range starts at or inside a crossfade, which is then not in the pictures or is drawn shorter.
+- A phone clip recorded with spatial audio (its first sound stream is one ffmpeg cannot read) is read by its stereo stream everywhere, not only in the export: the waveform, speech-to-text, beats, line up by sound, the sound at a cut, Enhance voice, media operations, speed copies and chat attachments. The codec shown for the clip is that stream's. Files with one sound stream are read as before.
+- Export: a zoom or push-in on a clip that also fades to black, has a drop shadow or a mask renders (it stopped with "Invalid argument").
+- Export: a phone clip recorded with spatial audio exports. Its first sound stream is one ffmpeg cannot read, and that stopped the whole export; the stereo stream beside it is used.
+- Claude's preview of a range that starts right at a transition renders (it was refused as a damaged project).
+- When a render fails, the message says what went wrong (the first line that names the cause), not the last lines a graphics driver printed.
 - Feedback: tell your agent what bothers you about Cutroom, and it writes a report. You read it, change it and post it as an issue on GitHub; Cutroom sends nothing by itself.
 - Export: a cut inside a stretch where nothing moves (a screen recording) shows its picture, not black.
 - Skills: Claude and outside agents open know-how before a job (how to edit footage, how to write an animation), the chat shows which skill was used, and Settings > Agents > Skills turns each one off.
