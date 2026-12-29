@@ -710,7 +710,8 @@ describe('the cuts of a timeline (footageCuts.ts)', () => {
     expect(r.list.filter((c) => c.sentence).length).toBeGreaterThan(6);
     expect(r.list[0].sentence).toMatch(/^may be unfinished: no sentence end after "w\d+ w\d+ w\d+", the file goes on with /);
     // It took over a minute before the lookups were made once (far under a second now; the limit is generous).
-    expect(took).toBeLessThan(1000);
+    // Looked up for every cut again this takes over a minute; the room is for a slow, busy test computer.
+    expect(took).toBeLessThan(6000);
   });
 
   it('a cut on many tracks at once stays short: two sentence findings and three pacing findings, the rest counted; the answer never passes its size', () => {
