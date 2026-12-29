@@ -406,7 +406,7 @@ function ToolCard({ item, onShowClips, onUndoEdit, editState, onNotice, aspect }
     else label = `Edited the timeline · ${changes.length} change${changes.length === 1 ? '' : 's'}`;
   }
   if (item.name === 'render_preview' && failed) label = "The preview didn't work";
-  if (item.name === 'look_at_footage' && failed) label = "Couldn't look at the footage";
+  if (item.name === 'look_at_footage' && failed) label = "Couldn't see the footage";
   // A contact sheet has its own shape, not the project's.
   const shapes = item.name === 'look_at_footage' ? res?.pictures?.map((p) => (p.width && p.height ? p.width / p.height : 0)) : undefined;
   const ToolIcon = known?.icon ?? Sparkle;

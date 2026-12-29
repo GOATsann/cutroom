@@ -62,7 +62,7 @@ function frameIn(rgb: Buffer, width: number, x0: number, y0: number, w: number, 
 
 function ffmpeg(args: string[], input?: Buffer): Buffer {
   const r = spawnSync('ffmpeg', ['-v', 'error', '-y', ...args], { input, timeout: 120_000, maxBuffer: 1 << 28 });
-  if (r.status !== 0) throw new Error(`ffmpeg failed: ${String(r.stderr).slice(-600)}`);
+  if (r.status !== 0) throw new Error(`ffmpeg failed (status ${r.status}, signal ${r.signal}, ${r.error?.message ?? 'no spawn error'}): ${String(r.stderr).slice(-600)}`);
   return r.stdout as Buffer;
 }
 
