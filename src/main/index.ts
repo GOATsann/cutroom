@@ -3052,7 +3052,7 @@ function startCaptions(): void {
       }, abort.signal, (w) => row.where(w));
       row.done();
       if (!r.cached && r.audioSec > 0) console.log(`[stt] ${model}: ${r.audioSec.toFixed(1)} s of audio in ${r.tookSec.toFixed(1)} s (${((r.tookSec / r.audioSec) * 60).toFixed(1)} s per minute)`);
-      return { language: r.language, words: r.words, model };
+      return { language: r.language, words: r.words, ...(r.unheard?.length ? { unheard: r.unheard } : {}), model };
     } catch (e) {
       row.fail(abort.signal.aborted || (e instanceof TranscribeError && e.reason === 'stopped') ? 'Stopped.' : e instanceof SttSetupError ? setupWords(e) : e instanceof TranscribeError ? e.message : "Couldn't make captions.");
       if (abort.signal.aborted || (e instanceof TranscribeError && e.reason === 'stopped')) throw new Error('Stopped.');

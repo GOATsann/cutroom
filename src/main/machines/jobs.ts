@@ -191,7 +191,7 @@ export async function cutAudio(file: string, from: number, to: number, out: stri
 }
 
 /** A transcript from a machine, checked: words with text and times inside the range (shifted to the file's own times). */
-export function checkTranscript(raw: unknown, from: number, to: number): { language: string; words: TranscriptWord[]; audioSec: number; tookSec: number } {
+export function checkTranscript(raw: unknown, from: number, to: number): { language: string; words: TranscriptWord[]; unheard?: [number, number][]; audioSec: number; tookSec: number } {
   if (!raw || typeof raw !== 'object') throw new ResultError('The render machine sent no transcript.');
   const o = raw as Record<string, unknown>;
   if (!Array.isArray(o.words) || o.words.length > 200_000) throw new ResultError('The render machine sent a transcript Cutroom can\'t read.');
@@ -207,7 +207,16 @@ export function checkTranscript(raw: unknown, from: number, to: number): { langu
   }
   const language = typeof o.language === 'string' && /^[a-z]{2,3}(-[a-z]{2,4})?$|^auto$/.test(o.language) ? o.language : 'auto';
   const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0);
-  return { language, words, audioSec: num(o.audioSec), tookSec: num(o.tookSec) };
+  // Voice without words (a machine with an older Cutroom sends none): stretches inside the range, at most 500.
+  const unheard: [number, number][] = [];
+  if (Array.isArray(o.unheard)) {
+    for (const u of o.unheard.slice(0, 500)) {
+      if (!Array.isArray(u) || typeof u[0] !== 'number' || typeof u[1] !== 'number' || !Number.isFinite(u[0]) || !Number.isFinite(u[1])) continue;
+      if (u[0] < -0.5 || u[1] > span + 1 || u[1] < u[0]) continue;
+      unheard.push([Math.max(0, u[0]) + from, Math.max(0, u[1]) + from]);
+    }
+  }
+  return { language, words, ...(unheard.length ? { unheard } : {}), audioSec: num(o.audioSec), tookSec: num(o.tookSec) };
 }
 
 export async function remoteCaptions(runner: RemoteRunner, m: RenderMachine, r: RemoteCaptionsRequest, io: RemoteIo & { downloadDir: string }): Promise<TranscribeResult> {

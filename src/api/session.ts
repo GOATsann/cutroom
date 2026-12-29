@@ -84,6 +84,7 @@ import {
   type Track,
   type TrackKind,
 } from '../core';
+import { unheardIn, voiceNote } from '../core/hearAgain';
 import { toFrames } from './time';
 import { audioKitHandlers } from './audioKitApi';
 import { effectsHandlers } from './effectsApi';
@@ -110,7 +111,7 @@ import type { AdjustmentInfo as RangeEditInfo, ClipInfo, CommentInfo, MediaInfo,
 export interface CaptionHost {
   /** Start (or join) the transcription of part of a file and wait up to `waitMs` for it. */
   /** `owner`: the agent connection asking (its jobs are capped, and stop when it disconnects). */
-  transcribe(path: string, from: number, to: number, language: string, keywords: string, waitMs: number, owner: string): Promise<{ state: 'done'; result: { language: string; words: TranscriptWord[] }; model: string } | { state: 'running'; progress: number } | { state: 'failed'; error: string }>;
+  transcribe(path: string, from: number, to: number, language: string, keywords: string, waitMs: number, owner: string): Promise<{ state: 'done'; result: { language: string; words: TranscriptWord[]; unheard?: [number, number][] }; model: string } | { state: 'running'; progress: number } | { state: 'failed'; error: string }>;
   /** The model in use ("small", "best"), so a transcript already in the project is used when it matches. */
   model(): string;
   /** The Claude rules (Write in Latin letters, Expand acronyms): changed words by index. */
@@ -1764,18 +1765,22 @@ export class ScriptSession {
         progress += r.progress;
         continue;
       }
-      heard.set(j.media.id, mergeTranscript(have, { mediaId: j.media.id, language: r.result.language, model: r.model, ...(keywords ? { keywords } : {}), words: r.result.words, createdAt: new Date().toISOString(), span: [j.w!.from, j.w!.to] }));
+      heard.set(j.media.id, mergeTranscript(have, { mediaId: j.media.id, language: r.result.language, model: r.model, ...(keywords ? { keywords } : {}), words: r.result.words, ...(r.result.unheard?.length ? { unheard: r.result.unheard } : {}), createdAt: new Date().toISOString(), span: [j.w!.from, j.w!.to] }));
     }
     if (running) {
       return { status: 'transcribing', progress: Math.round((progress / running) * 100) / 100, note: 'Speech-to-text is running on this computer. Call generateCaptions again with the same options in a little while; nothing was changed yet.' };
     }
     for (const t of heard.values()) this.run({ type: 'setTranscript', transcript: t });
     const made: string[] = [];
+    const unheard: string[] = [];
     let detected = language;
     for (const j of jobs) {
       const t = this.ed.doc.transcripts?.find((x) => x.mediaId === j.media.id);
       if (!t) continue;
       detected = t.language;
+      // Voice in this clip's part that no word carries (often a line said twice): one line, in the file's time.
+      const voice = voiceNote(unheardIn(t.unheard, j.w!.from, j.w!.to), ` in "${cleanLabel(j.media.name, 80).replace(/["\\]/g, "'")}" (file time)`);
+      if (voice && !unheard.includes(voice)) unheard.push(voice);
       // Only the words of this clip's part (or the range on it), as the editor's sheet does.
       let words: TranscriptWord[] = wordsInWindow(t, j.w);
       if ((rules.latin || rules.acronyms) && host.ai) {
@@ -1803,7 +1808,7 @@ export class ScriptSession {
     }
     if (!made.length) fail(range ? 'No speech was found in the range.' : 'No speech was found.');
     const doc1 = this.ed.doc;
-    return { status: 'done', language: detected, captions: made.map((id) => clipInfo(doc1, doc1.clips.find((c) => c.id === id)!)) };
+    return { status: 'done', language: detected, captions: made.map((id) => clipInfo(doc1, doc1.clips.find((c) => c.id === id)!)), ...(unheard.length ? { note: unheard.slice(0, 4).join(' ') } : {}) };
   }
 
   private applyTextStyle(clipId: string, style: unknown): void {

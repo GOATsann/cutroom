@@ -479,6 +479,8 @@ export interface SttStatusMessage {
 export interface SttTranscribeResult {
   language: string;
   words: { text: string; start: number; end: number }[];
+  /** Voice no word carries, as [from, to] seconds in the file. */
+  unheard?: [number, number][];
   model: string;
 }
 

@@ -383,7 +383,7 @@ function captionLinkShape(c: Check, v: unknown, at: string): CaptionLink {
 
 /** What speech-to-text heard in one media file. */
 function transcriptShape(c: Check, v: unknown, at: string): Transcript {
-  const o = c.obj(v, at, { required: ['mediaId', 'language', 'model', 'covered', 'words', 'createdAt'], optional: ['keywords'] });
+  const o = c.obj(v, at, { required: ['mediaId', 'language', 'model', 'covered', 'words', 'createdAt'], optional: ['keywords', 'unheard'] });
   const sec = (x: unknown, w: string) => c.num(x, w, 0, LIMITS.maxDurationSec);
   const t: Transcript = {
     mediaId: c.id(o.mediaId, `${at}.mediaId`),
@@ -403,6 +403,16 @@ function transcriptShape(c: Check, v: unknown, at: string): Transcript {
   };
   if (!/^[a-z]{2,3}(-[a-z]{2,4})?$/.test(t.language)) c.fail(`${at}.language must be a language code such as "en".`);
   if (o.keywords !== undefined) t.keywords = c.str(o.keywords, `${at}.keywords`, CAPTION_LIMITS.maxKeywords);
+  if (o.unheard !== undefined) {
+    const unheard = c.arr(o.unheard, `${at}.unheard`, CAPTION_LIMITS.maxUnheard).map((x, i) => {
+      const p = c.arr(x, `${at}.unheard[${i}]`, 2);
+      if (p.length !== 2) c.fail(`${at}.unheard[${i}] must be [start, end].`);
+      const pair: [number, number] = [sec(p[0], `${at}.unheard[${i}][0]`), sec(p[1], `${at}.unheard[${i}][1]`)];
+      if (pair[1] < pair[0]) c.fail(`${at}.unheard[${i}] must not end before it starts.`);
+      return pair;
+    });
+    if (unheard.length) t.unheard = unheard;
+  }
   return t;
 }
 

@@ -377,13 +377,14 @@ describe('5f. a caption trimmed by hand keeps every word on screen', () => {
   it('its start trimmed to its last frame: the caption stays, one frame long, with all its words; Undo puts it back', () => {
     const { ed, run, caps } = setup();
     const c = caps()[0];
+    const all = caps().length;
     const len = c.out - c.in;
     expect(shown(c)).toBe(c.words!.length);
     // The handle stops one frame before the end; a trim past that is refused, never a delete.
     expect(() => run({ type: 'trimClip', clipId: c.id, edge: 'start', delta: len })).toThrow('at least one frame');
     run({ type: 'trimClip', clipId: c.id, edge: 'start', delta: len - 1 });
     const t = ed.doc.clips.find((x) => x.id === c.id)!;
-    expect(caps()).toHaveLength(2);
+    expect(caps()).toHaveLength(all);
     expect(t.out - t.in).toBe(1);
     expect(t.text).toBe(c.text);
     expect(t.words).toHaveLength(captionTokens(c.text!).length);
