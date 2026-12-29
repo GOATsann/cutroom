@@ -11,7 +11,7 @@ import { FileHost } from '../agent/fileHost';
 import { createMcpServer } from '../agent/mcpServer';
 import { renderPreview } from '../agent/preview';
 import { lookAtFootage } from '../agent/footage';
-import { PROJECT_TOOL_NAMES, agentName, type ProjectsAccess, type ToolResult } from '../agent/tools';
+import { PROJECT_TOOL_NAMES, agentName, feedbackOn, type ProjectsAccess, type ToolResult } from '../agent/tools';
 import { defaultUserDataDir, readAccess, readAppState } from '../agent/access';
 import { allowToolOverride } from '../main/ffprobe';
 import { CommandError } from '../core/commands';
@@ -175,7 +175,7 @@ export async function runCli(argv: string[]): Promise<number> {
         }
       },
     };
-  }, undefined, { projectTools: true });
+  }, undefined, { projectTools: true, feedback: feedbackOn(enabledSkills(shippedSkills(), skillsOff(userData))) });
   await server.connect(new StdioServerTransport());
   log(`serving ${projectPath} over stdio`);
   await new Promise<void>((resolve) => {

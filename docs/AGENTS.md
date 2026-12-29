@@ -47,7 +47,7 @@ scripts can connect from outside.
 
 Agents get six tools for editing, not dozens of fixed edit buttons (and `make_animation` for animations, below).
 The whole list of tools is short: `read_project`, `run_script`, `render_preview`, `look_at_footage`, `api_docs`, `make_animation`,
-`wait_for_animation`, `open_skill`, `list_projects`, `open_project` and `create_project`. The built-in chat also has
+`wait_for_animation`, `open_skill`, `write_feedback`, `list_projects`, `open_project` and `create_project`. The built-in chat also has
 `download_to_media` and three render machine tools, and does not get the three project tools.
 
 | Tool | What it does |
@@ -58,6 +58,7 @@ The whole list of tools is short: `read_project`, `run_script`, `render_preview`
 | `look_at_footage` | The agent's eyes, read-only: the pictures of any file in Media (by id or exact name, also one on no timeline) or of a timeline. The agent picks how close to look. **Wide**: `{ media: "IMG_1.MOV" }` alone gives contact sheets of the whole file: 30 small frames evenly spread (`frames`, at most 60), each with its time printed under it. **Closer**: `from` and `to` give a short range; a range of no more frames than `frames` shows every single frame. **One frame**: `at` gives that frame alone, full size, to judge sharpness and focus. **A part of the picture**: `area` (`{ x, y, width, height }`, fractions from 0 to 1) shows only that part in more detail, with `at` or a range: the faces in a wide shot, before the agent says anything about eyes. Without `media` it shows a timeline (`timeline`, default the one you see) as the viewer sees it, through the export path (crop, text, overlays, color): 12 frames (at most 24), each a small render; transitions and text animations are left out and the answer says so (`render_preview` shows them). The text of the answer says which time the times are (the **file's own time** for a file, ready for `addClip`'s `in` and `out`; **timeline time** for a timeline, with `frame` and the top picture `clip`), lists each frame's time and the words said from it to the next frame when the file has a transcript, and says how to look closer. Sizes: a sheet is at most 1568 px on its long side and about 1.15 megapixels, which is what a model sees without scaling it down (about 1,500 tokens a sheet; a 16:9 file is 15 frames a sheet, tiles 346 x 194); the default look at a file is two sheets, and 60 frames are three sheets of a 16:9 file (five of a square one); one frame alone is at most 1428 x 804 for 16:9. Color is the app's: HDR (HLG, PQ) goes through the same tone map as filmstrips; where the computer's ffmpeg has none, the frames are still shown and the answer says their colors are off. A turned phone clip is upright, a HEIC photo is read from its display copy, see-through parts are drawn as a gray checkerboard. A time shows the picture on screen then: the last one that starts at or before it, however long before (a screen recording holds one picture for a long time; the answer says where the picture does not change), and the first picture only when the file has none that early, which the answer says too. A sound-only file, a missing or untrusted file, an empty name, a name two files share, and a time past the end are each answered with what to do. A timeline is shown only when every file its frames use may be read now, also when the pictures are kept ones. A frame of a file is read with one seek (a few at a time, through the same queue as other ffmpeg jobs), so a long 4K clip gives its first sheets in seconds; pictures are kept by the file's real path and stamp in the previews folder (the newest 24 results, readable by this user only), so the same look again costs nothing. Looks at files run one at a time and at most six wait; a picture larger than 4096 x 4096 is read by one decoder at a time; one look is stopped after three minutes. The time labels come from a small built-in digit font, so they work with any ffmpeg (no text filter needed). It only reads media the project may read (the same trust rules as everything else) and writes nothing to the project. |
 | `api_docs` | The Cutroom API reference, generated from `src/api/types.ts`. The main page has everyday editing; `page` gives the rest by topic (`motion`, `look`, `audio`, `media`, `project`). |
 | `open_skill` | Know-how for one kind of job: the guide of a skill, or one of its files. Its description lists the skills. See [Skills](#skills-know-how-agents-open). |
+| `write_feedback` | A report about Cutroom, from what the person said: `title`, `happened`, `wanted`. It sends nothing. See [Feedback](#feedback-reports-about-cutroom). |
 
 The API covers everything you can do in the editor: tracks, clips, trim,
 split, move, ripple delete, slip, replace, duplicate, speed (0.1x to 100x) and speed ramps, reverse, freeze
@@ -866,7 +867,8 @@ agents over HTTP, and the headless `cutroom mcp`. In the chat a card shows which
 
 1. `resources/skills/`: Cutroom's own, for what needs Cutroom. `cutroom-editing` is the editing guide (where
    text goes, cuts, audio, picture, the `subjects`, `safeZones` and `pacing` lists and their fixes, the style
-   defaults by kind of video); `animations` is how to write a `make_animation` component.
+   defaults by kind of video); `animations` is how to write a `make_animation` component;
+   `feedback` is when to offer a report about Cutroom and how to write it.
 2. `resources/video-skills/`: a fixed copy of the generic video skills, which live in a repository of their
    own. `node scripts/sync-video-skills.mjs <path to its checkout> [ref]` writes it from git at that commit:
    every skill's `SKILL.md` and `references/*.md`, that repository's `LICENSE` and `CREDITS`, and
@@ -889,6 +891,25 @@ the working folder is never searched.
 **Turning one off.** Settings > Agents > Skills lists each skill with a switch. A skill that is off is not
 listed and cannot be opened, in the chat and for outside agents, from the next call on (the headless
 server reads the same setting).
+
+## Feedback: reports about Cutroom
+
+When a person explains in some detail what bothers them about Cutroom itself, their agent helps first and
+then asks once if it should write it down. After a yes it calls `write_feedback`, which returns the report and
+sends nothing. The person posts it, as a public issue on GitHub:
+
+- **In the chat** a card shows the whole text, with Open on GitHub, Edit, Copy and No thanks.
+- **Another agent** gets the text and a link, and shows both.
+
+The link opens the issue form of this repository (`.github/ISSUE_TEMPLATE/agent_feedback.yml`) with the fields
+filled in; `src/shared/feedback.ts` makes it, and the button in the card can open nothing else. Cutroom writes
+the line with the version, the system and the agent's name. It takes out paths, email addresses, keys and the
+`@` of names; the skill tells the agent to leave out names, files and what the footage shows. A report that is
+too long for a link opens with its title, and the chat copies the text.
+
+The skill `feedback` says when to offer a report and how to write it. Turned off in Settings > Agents > Skills,
+`write_feedback` is gone too. An outside agent that has its own access to GitHub could post by itself; the skill
+forbids it, and Cutroom cannot prevent it.
 
 ## Connect an agent while Cutroom is open (HTTP)
 
@@ -1129,7 +1150,7 @@ from their own apps.
   one) and Deny. Stop ends a waiting card. Cutroom adds no rules of its own;
   Cutroom's edit tools are pre-approved (edits are undoable), and Plan mode
   (also the open-comments planning turn) has no Cutroom edit tools: it has
-  `read_project`, `look_at_footage`, `api_docs` and `open_skill`, which never ask.
+  `read_project`, `look_at_footage`, `api_docs`, `open_skill` and `write_feedback`, which never ask.
 - **download_to_media(url, filename, license?, credit?)** (chat only, never
   offered to outside agents): one file from an https link into the project's
   `media/` folder. https only (every redirect too), no names or passwords in the

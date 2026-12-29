@@ -1,0 +1,27 @@
+name: Feedback written with an agent
+description: Your agent wrote this with you. Read it, change what you like, then submit.
+labels: ["agent feedback"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Check that the text names no person and nothing else private.
+
+        **Do not report security problems here.** Report them [privately](https://github.com/GOATsann/cutroom/security/advisories/new).
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: What you tried to do, and what was hard, wrong or missing.
+    validations:
+      required: true
+  - type: textarea
+    id: wanted
+    attributes:
+      label: What you would like instead
+  - type: input
+    id: about
+    attributes:
+      label: Version and system
+      description: Cutroom fills this in.
+      placeholder: "Cutroom 0.1.0, macOS, written with Claude in Cutroom"

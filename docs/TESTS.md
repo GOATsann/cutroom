@@ -142,6 +142,7 @@ together; it has no other meaning.
 | look_at_footage: contact sheets and single frames of a file or a timeline (the right frame, HDR, turned, uneven frame rate, one frame, sound only, missing, kept pictures, cancel, sizes) | chat | look-footage |
 | MCP over HTTP and stdio (started from any folder, only its messages on standard output), keys per agent, the Agents page | agents, m3, m41, basics | mcpHttp, m3-agent-keys, api, basics-stdio |
 | The API and the script sandbox | agents | api, sandbox, validate |
+| Feedback: the report's text and what is taken out, the link to the issue form, write_feedback for the chat and outside agents, its switch, the card | chat, agents | feedback |
 | Skills: the loader, what open_skill may return, the off switch, plan mode, the chat card, Settings > Agents > Skills, copying the video skills in | chat, agents | skills |
 | Media jobs for agents | agents | mediaJobs, mediaOps |
 | Render machines | r4-render | r4-render |

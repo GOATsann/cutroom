@@ -268,7 +268,7 @@ describe('the mode is shown on each turn and saved per chat', () => {
     expect(events.filter((e) => e.type === 'mode').at(-1)).toMatchObject({ type: 'mode', mode: 'plan', access: 'web' });
     // Plan mode is the plan turn: read tools only.
     await chat.send('look first');
-    expect(calls[1].tools).toEqual(['read_project', 'look_at_footage', 'api_docs', 'open_skill']);
+    expect(calls[1].tools).toEqual(['read_project', 'look_at_footage', 'api_docs', 'open_skill', 'write_feedback']);
     expect(calls[1].options.permissionMode).toBe('plan');
   });
 });

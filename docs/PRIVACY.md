@@ -1,8 +1,8 @@
 # Privacy: what Cutroom sends and downloads
 
 Cutroom edits on your computer. Your projects and footage stay there unless you send something
-yourself: a message in the chat, captions through one of the two caption rules that use Claude, or
-a job to a render machine you added. Cutroom has no account, no analytics and no crash reports.
+yourself: a message in the chat, captions through one of the two caption rules that use Claude, a job
+to a render machine you added, or a report about Cutroom that you post. Cutroom has no account, no analytics and no crash reports.
 This page lists every connection the app makes.
 
 ## The update check
@@ -99,6 +99,17 @@ Agents you connect yourself reach Cutroom through a server on `127.0.0.1`, which
 your computer can reach, with a key per agent. Such an agent sees the same project text as the
 chat, including media file paths. Where that text goes next depends on the agent you connected.
 Agent keys are stored in Cutroom's data folder, readable only by you.
+
+## Reports about Cutroom
+
+When you tell your agent what bothers you about Cutroom, it can write a report for you. Cutroom does not send
+it. "Open on GitHub" opens your browser at Cutroom's issue form with the report in the link, so GitHub gets the
+text at that moment, and it becomes a public issue when you submit the form.
+
+A report has a title, what happened, what you would like, and one line with the Cutroom version, the system
+(macOS, Windows or Linux) and the name of the agent. You see all of it before the form opens, and you can change
+it. Cutroom takes out file paths, email addresses and keys it recognizes. No project, media, picture or chat
+goes with it. Settings > Agents > Skills > Feedback turns this off.
 
 ## Files Cutroom downloads
 
