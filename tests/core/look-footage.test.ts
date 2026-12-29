@@ -688,8 +688,9 @@ describe.skipIf(!hasFfmpeg)('review findings', () => {
     expect(framesShown(sheet)).toEqual([29, 29, 29, 29]);
     expect(sheet.notes.filter((n) => n.includes('does not change'))).toHaveLength(1);
     // The picture starts one second after the sound: before it there is no picture, so the first one is shown, and said.
+    // Plain PCM sound: some ffmpeg versions start AAC sound a little before 0, which moves every time in the file.
     const late = join(dir, 'late.mkv');
-    ffmpeg(['-itsoffset', '1', '-i', makeClip('late-picture.mp4', 30), '-f', 'lavfi', '-i', 'sine=f=440:d=3', '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', late]);
+    ffmpeg(['-itsoffset', '1', '-i', makeClip('late-picture.mp4', 30), '-f', 'lavfi', '-i', 'sine=f=440:d=3', '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'pcm_s16le', late]);
     const q = await project({ l: late });
     const early = await shownAt(q, { media: 'l', at: '0.5s' });
     expect(early.frame).toBe(0);
