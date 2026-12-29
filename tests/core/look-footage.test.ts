@@ -652,9 +652,15 @@ describe('the cuts of a timeline (footageCuts.ts)', () => {
     expect(quiet.list[0].sound).toBe('-38 dB before, -38 dB after');
     expect(facts(ed, () => undefined).list[0].sound).toBe('not read before, not read after');
     // A fade out and a fade in at the cut.
-    exec({ type: 'setClipAudio', clipId: 'c1', fadeOut: 6 });
-    exec({ type: 'setClipAudio', clipId: 'c2', fadeIn: 6 });
+    exec({ type: 'setClipAudio', clipId: 'c1', fadeOut: 10 });
+    exec({ type: 'setClipAudio', clipId: 'c2', fadeIn: 10 });
     expect(facts(ed).list[0].sound).toBe('fades out before, fades in after');
+    // Two frames only stop a click: the music still breaks off.
+    exec({ type: 'setClipAudio', clipId: 'c1', fadeOut: 2 });
+    exec({ type: 'setClipAudio', clipId: 'c2', fadeIn: 2 });
+    expect(facts(ed).list[0].sound).toContain('loud sound is cut hard on both sides');
+    exec({ type: 'setClipAudio', clipId: 'c1', fadeOut: 10 });
+    exec({ type: 'setClipAudio', clipId: 'c2', fadeIn: 10 });
     // Music under all of it.
     clip('m', 0, 0, 330, 'music', audio);
     const r = facts(ed);
@@ -676,6 +682,14 @@ describe('the cuts of a timeline (footageCuts.ts)', () => {
     expect(r.list[2].sentence).toBe('may be unfinished: no sentence end after "We went", the file goes on with "to the"');
     // The words either side come from the timeline's words: four seconds each way, inside the cut's own two shots.
     expect(r.list[1].words).toBe('"90 210" | "210 240"');
+  });
+
+  it('a note about a sound ("[Dramatic music]") is no speech: a cut in it breaks no sentence', () => {
+    const { ed } = cutProject();
+    const noted: [string, number, number][] = [['[Dramatic', 0.2, 0.9], ['music]', 1, 1.5], ['Go!', 2.2, 2.6], ['[Applause]', 10.1, 10.6], ['We', 11, 11.2], ['won.', 11.3, 11.6]];
+    const doc = { ...ed.doc, transcripts: [transcript('talk', noted)] };
+    const r = cutReport(doc, timelineCuts(doc), { sound, words: () => [], issues: [] });
+    expect(r.list.map((c) => c.sentence)).toEqual([undefined, undefined, undefined, undefined]);
   });
 
   it('a sheet of cuts fits what a model sees for every shape: a row a cut, a bright line at the cut, the number and time above', () => {

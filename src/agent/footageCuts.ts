@@ -15,6 +15,8 @@ export const CUT_LEVEL_SECONDS = 0.05;
 export const CUT_LOUD_DB = -30;
 /** A clip that plays across a cut at or above this level is heard there: the sound runs on. */
 export const CUT_HEARD_DB = -45;
+/** A fade shorter than this takes a click away, but music or a sentence still breaks off. */
+export const CUT_FADE_SECONDS = 0.25;
 /** Without sentence marks in a transcript, speech that goes on within this many seconds is the same sentence. */
 export const SENTENCE_GAP_SECONDS = 0.6;
 /** Words listed either side of a cut, from at most this many seconds of its own two shots. */
@@ -140,8 +142,11 @@ function cutSound(doc: CutDoc, at: number, sound: CutSoundLookup): { text: strin
     const x = a ? sound(a) : undefined;
     return x ? rmsDb(x) + 20 * Math.log10(s.clip.volume ?? 1) : undefined;
   };
-  // A fade or a transition at the cut brings that side to silence: it is not a hard cut.
-  const fades = (s: Sounding) => (s.role === 'ends' ? Boolean((s.clip.fadeOut ?? 0) || s.clip.transitionOut) : s.role === 'starts' ? Boolean((s.clip.fadeIn ?? 0) || s.clip.transitionIn) : false);
+  // A fade or a transition people can hear brings that side to silence: nothing breaks off.
+  const fades = (s: Sounding) => {
+    const [fade, transition] = s.role === 'ends' ? [s.clip.fadeOut, s.clip.transitionOut] : s.role === 'starts' ? [s.clip.fadeIn, s.clip.transitionIn] : [];
+    return framesToSeconds(Math.max(fade ?? 0, transition?.length ?? 0), doc.settings.fps) >= CUT_FADE_SECONDS;
+  };
   const side = (which: 'before' | 'after') => {
     const there = list.filter((s) => s[which]);
     if (!there.length) return 'no sound';
@@ -168,14 +173,25 @@ const said = (w: readonly TranscriptTuple[]) => w.map(([text]) => cleanLabel(tex
 /** The next words of a sentence, a few: up to its end. */
 const onward = (w: readonly TranscriptTuple[]) => said(w.slice(0, w.findIndex((x) => SENTENCE_END.test(x[0].trim())) + 1 || w.length));
 
+/** The words people say: a speech-to-text note about a sound ("[Dramatic music]") is no speech. */
+function spoken(words: readonly TranscriptTuple[]): TranscriptTuple[] {
+  let note = false;
+  return words.filter(([text]) => {
+    const opens = text.trim().startsWith('[');
+    const inNote = note || opens;
+    note = inNote && !text.includes(']');
+    return !inNote;
+  });
+}
+
 /** Whether speech is cut at this frame: a clip with a transcript that stops before its sentence ends, or starts inside one. */
 function cutSentence(doc: CutDoc, at: number): string | undefined {
   const fps = doc.settings.fps;
   const out: string[] = [];
   const speech = doc.clips.flatMap((clip) => {
     const track = doc.tracks.find((t) => t.id === clip.trackId);
-    const words = doc.transcripts?.find((t) => t.mediaId === clip.mediaId)?.words;
-    return track && words?.length && clipHasSound(doc, clip, track) ? [{ clip, words, marks: words.some(([text]) => SENTENCE_END.test(text.trim())) }] : [];
+    const words = spoken(doc.transcripts?.find((t) => t.mediaId === clip.mediaId)?.words ?? []);
+    return track && words.length && clipHasSound(doc, clip, track) ? [{ clip, words, marks: words.some(([text]) => SENTENCE_END.test(text.trim())) }] : [];
   });
   const ended = (w: TranscriptTuple) => SENTENCE_END.test(w[0].trim());
   for (const { clip, words, marks } of speech) {
