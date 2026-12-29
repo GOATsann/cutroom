@@ -7,13 +7,13 @@ import { projectText } from './projectText';
 import { MAX_ANIMATION_WAIT_SECONDS, SUBJECT_WAIT_PREVIEW_MS, type AgentService } from './service';
 import { MAX_PREVIEW_FRAMES, MAX_PREVIEW_SECONDS, type PreviewRequest, type PreviewResult } from './preview';
 import { ANIMATION_GUIDE } from './animationGuide';
-import { EDITING_GUIDE_DOC } from './editingGuide';
+import { openSkill, shippedSkills, skillList, type Skill } from './skills';
 import { parseNewProjectSize, type NewProjectSize } from '../shared/home';
 import type { MachinesAccess } from './machineTools';
 
 /**
- * The tools every agent gets (over HTTP, stdio, or in the chat panel): the four of code mode, and
- * make_animation, whose argument is an animation's own code.
+ * The tools every agent gets (over HTTP, stdio, or in the chat panel): the four of code mode,
+ * make_animation, whose argument is an animation's own code, and open_skill for know-how.
  * Agentic design: a small set the model chooses from. Editing is code mode:
  * one run_script tool over the typed API, not dozens of fixed edit tools.
  */
@@ -45,6 +45,8 @@ export interface ToolEnv {
   machines?: MachinesAccess;
   /** The chat's access level this turn (a command on a render machine needs "full"). */
   access?: 'web' | 'full';
+  /** The skills this agent may see now (those not turned off in Settings). Absent: the ones that ship with the app. */
+  skills?(): readonly Skill[];
 }
 
 /** One project as list_projects gives it. */
@@ -78,6 +80,8 @@ export interface ToolDef {
 const text = (t: string, isError = false): ToolResult => ({ content: [{ type: 'text', text: t }], ...(isError ? { isError: true } : {}) });
 
 const timeArg = z.union([z.number(), z.string().max(40)]);
+
+export const OPEN_SKILL = 'open_skill';
 
 export const TOOLS: ToolDef[] = [
   {
@@ -221,18 +225,43 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'api_docs',
     title: 'Cutroom API reference',
-    description: 'The typed reference for the Cutroom API that run_script code calls (functions, their arguments and the shapes they return), with examples. Read the main page once before writing scripts: it has everyday editing and lists what the other pages have. Read a topic page before you use its calls: "motion" (speed curves, animated text, shapes, counters, animations), "look" (masks, borders, green screen, background removal), "audio" (sound effects, ducking, bleeps, beats), "media" (background jobs on files), "project" (timelines, proposals, templates, presets, safe zones, export). With { page: "editing" }: the editing guide (where text goes so it never covers a face or the action, pacing, audio, picture, and how to check your work); read it before editing footage.',
+    description: 'The typed reference for the Cutroom API that run_script code calls (functions, their arguments and the shapes they return), with examples. Read the main page once before writing scripts: it has everyday editing and lists what the other pages have. Read a topic page before you use its calls: "motion" (speed curves, animated text, shapes, counters, animations), "look" (masks, borders, green screen, background removal), "audio" (sound effects, ducking, bleeps, beats), "media" (background jobs on files), "project" (timelines, proposals, templates, presets, safe zones, export).',
     shape: {
-      page: z.enum(['api', 'motion', 'look', 'audio', 'media', 'project', 'editing']).optional().describe('"api" (the default): everyday editing, and what the topic pages have. "motion", "look", "audio", "media", "project": the rest of the API by topic. "editing": the editing guide.'),
+      page: z.enum(['api', 'motion', 'look', 'audio', 'media', 'project']).optional().describe('"api" (the default): everyday editing, and what the topic pages have. "motion", "look", "audio", "media", "project": the rest of the API by topic.'),
     },
     readOnly: true,
     async run(args) {
-      if (args.page === 'editing') return text(EDITING_GUIDE_DOC);
       const page = String(args.page ?? 'api');
       return text(Object.hasOwn(API_PAGES, page) ? API_PAGES[page as keyof typeof API_PAGES] : API_PAGES.api);
     },
   },
+  {
+    // Know-how, opened when a job needs it (agent/skills.ts). The list of skills is added to this description: toolDescription.
+    name: OPEN_SKILL,
+    title: 'Open a skill',
+    description:
+      "A skill is know-how for one kind of job: how to do it well, step by step. Open the skill that fits BEFORE you start a job it covers, and work by it. Where they differ, the person's words come first, then the project's template notes, then the skill. Returns the skill's guide and names its other files; `file` opens one of those. Without a name: the list of skills.",
+    shape: {
+      name: z.string().max(80).optional().describe('The skill to open, by its name in the list. Left out: the list.'),
+      file: z.string().max(200).optional().describe('One of the files the skill\'s guide names, like "references/sizes.md". Left out: the guide.'),
+    },
+    readOnly: true,
+    async run(args, env) {
+      const r = openSkill(skillsOf(env), args.name, args.file);
+      return text(r.text, r.isError);
+    },
+  },
 ];
+
+/** The skills an agent may see: its context's, else the ones that ship with the app. */
+export function skillsOf(env: Pick<ToolEnv, 'skills'>): readonly Skill[] {
+  return env.skills?.() ?? shippedSkills();
+}
+
+/** A tool's description as an agent gets it: open_skill's ends with the list of skills, one line each. */
+export function toolDescription(tool: ToolDef, skills: readonly Skill[]): string {
+  return tool.name === OPEN_SKILL ? `${tool.description}\nSkills:\n${skillList(skills)}` : tool.description;
+}
 
 const noProjects = () => text(JSON.stringify({ ok: false, error: 'Projects can be listed, opened and made only with Cutroom open. Start Cutroom, then call this again.' }), true);
 const asError = (e: unknown) => text(JSON.stringify({ ok: false, error: e instanceof Error ? e.message : String(e) }), true);

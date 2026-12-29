@@ -79,6 +79,8 @@ import { agentSnippet, cursorStdioSnippet, stdioLaunch } from '../shared/agentSn
 import { renderPreview } from '../agent/preview';
 import { setCutoutLookup } from '../api/session';
 import type { ToolEnv } from '../agent/tools';
+import { enabledSkills, shippedSkills } from '../agent/skills';
+import { skillLine, skillTitle, type SkillRow } from '../shared/skills';
 import { clearAppState, loadOrCreateAccess, newToken, readAccess, writeAccess, writeAppState, type AgentAccess } from '../agent/access';
 import type { AgentConnection } from '../shared/api';
 import { acquireProjectLock, lockPathFor, type ProjectLock } from '../agent/projectLock';
@@ -2541,6 +2543,8 @@ function toolEnvBase(): Omit<ToolEnv, 'author'> {
     fps: async () => (await host.snapshot()).file.doc.settings.fps,
     projects: agentProjects,
     ...(machines ? { machines: machinesForAgents() } : {}),
+    // Read on every call: a skill turned off in Settings is gone from the next list and cannot be opened.
+    skills: () => enabledSkills(shippedSkills(), settings.get().skills.off),
   };
 }
 
@@ -2751,6 +2755,12 @@ async function startAgents(): Promise<void> {
   ipcMain.handle('agents:list', (event) => {
     if (!trustedSender(event)) refuse();
     return keyList();
+  });
+  // Settings > Agents > Skills: every skill that ships with the app, and whether it is on.
+  ipcMain.handle('skills:list', (event): SkillRow[] => {
+    if (!trustedSender(event)) refuse();
+    const off = settings.get().skills.off;
+    return shippedSkills().map((s) => ({ name: s.name, title: skillTitle(s.name), line: skillLine(s.description), on: !off.includes(s.name) }));
   });
   ipcMain.handle('agents:create', async (event, name: unknown, client: unknown) => {
     if (!trustedSender(event)) refuse();

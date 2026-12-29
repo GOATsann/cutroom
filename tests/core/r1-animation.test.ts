@@ -275,12 +275,12 @@ describe('the agent API and the make_animation tool', () => {
     expect(ed.version).toBe(v);
   });
 
-  it('the guide gives what the model needs: three.js, frame-exact time, the size, alpha rules and project models, with the kit names that exist', () => {
+  it('the tool says what a render depends on: three.js, frame-exact time, the size, alpha rules and project models, with the kit names that exist (the craft is the skill animations: skills.test.ts)', () => {
     for (const w of ['three', 'useCurrentFrame', 'useVideoConfig', 'width x height', 'transparent', 'EMPTY', 'assets', 'useModel', 'modelParts', 'explode', 'toScreen', 'Scene3D', 'Math.random', 'keyframes']) expect(ANIMATION_GUIDE).toContain(w);
     const kit = readFileSync(join(root, 'src/renderer/anim/kit.tsx'), 'utf8');
     const exported = /return \{ ([\w, ]+) \};\s*\}\s*$/.exec(kit)![1].split(', ');
     for (const name of exported) expect(ANIMATION_GUIDE).toContain(name);
-    expect(ANIMATION_GUIDE.length).toBeLessThan(9000);
+    expect(ANIMATION_GUIDE.length).toBeLessThan(4500);
     expect(CHAT_SYSTEM_PROMPT).toContain('make_animation');
     // The imports the guide allows are the ones the player answers.
     const player = readFileSync(join(root, 'src/renderer/anim/compile.ts'), 'utf8');

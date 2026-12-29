@@ -13,6 +13,7 @@ import { PresetsSection } from './Presets';
 import { RenderMachinesSection } from './RenderMachines';
 import { Group, Row } from './SettingsRows';
 import type { AgentConnection, AgentKeyList, SttStatusMessage } from '../../../shared/api';
+import type { SkillRow } from '../../../shared/skills';
 import type { CaptionModel, Settings, ThemePref } from '../../../shared/settings';
 import { isSafeFamily, type ChatModel } from '../../../shared/settings';
 import { modelOptions, useChatModels } from '../chatModels';
@@ -25,7 +26,7 @@ import { Button, Segmented, Select, useDismiss, type Icon } from './ui';
 
 interface Props {
   settings: Settings;
-  onChange(change: { theme?: ThemePref; uiFont?: Settings['uiFont']; chat?: Settings['chat']; captions?: Settings['captions']; updates?: Settings['updates'] }): Promise<void>;
+  onChange(change: { theme?: ThemePref; uiFont?: Settings['uiFont']; chat?: Settings['chat']; captions?: Settings['captions']; updates?: Settings['updates']; skills?: Settings['skills'] }): Promise<void>;
   onImportFont(): Promise<unknown>;
   /** Forget all remembered trust and stop the open project's media. */
   onForgetTrust(): Promise<void>;
@@ -78,6 +79,7 @@ const SEARCH: { row: string; section: SettingsSection; label: string; also?: str
   { row: 'permission-mode', section: 'agents', label: SETTINGS.permissionMode, also: 'claude chat plan auto' },
   { row: 'connection', section: 'agents', label: SETTINGS.connection, also: 'outside agents address claude code codex cursor' },
   { row: 'keys', section: 'agents', label: SETTINGS.keys, also: 'outside agents page token' },
+  { row: 'skills', section: 'agents', label: SETTINGS.skills, also: 'claude chat outside agents know-how guide' },
   { row: 'presets', section: 'presets', label: TEMPLATES.presetsTitle, also: 'text styles text animations export settings' },
   { row: 'trusted', section: 'privacy', label: SETTINGS.trusted, also: 'privacy trust' },
   { row: 'forget', section: 'privacy', label: SETTINGS.forget, also: 'privacy trust' },
@@ -545,13 +547,17 @@ function CaptionsSection({ model, onModel }: { model: CaptionModel; onModel(m: C
 function AgentsSection({ settings, run, onChange, onAccess, onDefaultMode, onOpenAgents, error }: { settings: Settings; run: Run; onChange: Props['onChange']; onAccess?: Props['onAccess']; onDefaultMode?: Props['onDefaultMode']; onOpenAgents?(): void; error: string | null }) {
   const [conn, setConn] = useState<AgentConnection | null>(null);
   const [keys, setKeys] = useState<AgentKeyList | null>(null);
+  const [skills, setSkills] = useState<SkillRow[] | null>(null);
   useEffect(() => {
+    void window.cutroom.skillsList?.().then(setSkills).catch(() => undefined);
     void window.cutroom.agentConnection().then(setConn);
     void window.cutroom.agentsList?.().then(setKeys).catch(() => undefined);
   }, []);
   const models = useChatModels();
   const own = keys?.keys.filter((k) => k.client !== 'legacy') ?? [];
   const older = keys?.keys.find((k) => k.client === 'legacy');
+  const off = settings.skills.off;
+  const setSkill = (name: string, on: boolean) => void run(() => onChange({ skills: { off: on ? off.filter((n) => n !== name) : [...off, name] } }));
   return (
     <>
       <Group title={SETTINGS.builtIn} testId="chat-settings">
@@ -627,6 +633,25 @@ function AgentsSection({ settings, run, onChange, onAccess, onDefaultMode, onOpe
             </span>
           </Row>
         )}
+      </Group>
+      {/* Skills are for the chat and for outside agents alike: one that is off is not listed to them and cannot be opened. */}
+      <Group title={SETTINGS.skills} testId="skills-section">
+        <Row id="skills" label={SETTINGS.skillsRow} help={SETTINGS.skillsHelp}>
+          {skills?.length === 0 && <p className="set-text set-empty">{SETTINGS.skillsNone}</p>}
+          {skills && skills.length > 0 && (
+            <div className="skill-list set-wide" role="group" aria-label={SETTINGS.skills}>
+              {skills.map((s) => (
+                <label key={s.name} className="skill-row" data-testid="skill-row" data-skill={s.name}>
+                  <input type="checkbox" checked={!off.includes(s.name)} data-testid="skill-on" onChange={(e) => setSkill(s.name, e.target.checked)} />
+                  <span className="skill-main">
+                    <b>{s.title}</b>
+                    <span className="fg3">{s.line}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          )}
+        </Row>
       </Group>
     </>
   );

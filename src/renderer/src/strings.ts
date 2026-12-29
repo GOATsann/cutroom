@@ -1278,6 +1278,15 @@ export const CLAUDE_KEY = {
 } as const;
 
 /** The chat's access (Settings > Agents), its permission mode, approval cards and scrolling. */
+/** The chat's card for a skill Claude opened (open_skill). */
+export const CHAT_SKILL = {
+  opening: 'Opening a skill',
+  used: (title: string) => `Used skill: ${title}`,
+  usedSeveral: (titles: string) => `Used skills: ${titles}`,
+  list: 'Looked at the skills',
+  failed: 'Found no skill of that name',
+};
+
 export const CHAT_ACCESS = {
   section: 'Claude',
   model: 'Model',
@@ -1453,6 +1462,10 @@ export const SETTINGS = {
   agentsAt: (url: string) => `Agents on this computer connect at \`${url}\`, **each with its own key**. Their edits show up live under their name, and you can undo them like yours.`,
   agentsDown: "Agents can't connect right now: the agent server isn't running.",
   openAgents: 'Open the Agents page',
+  skills: 'Skills',
+  skillsRow: 'Turned on',
+  skillsHelp: 'Know-how that Claude and outside agents open **before a job**. A skill you turn off is hidden from them.',
+  skillsNone: 'This copy of Cutroom has no skills.',
   agentsHelp: 'Connect Claude Code, Codex, Cursor or another agent app, see which are connected, and **remove access**.',
   // Privacy
   trusted: 'Trusted files and folders',

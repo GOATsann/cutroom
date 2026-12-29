@@ -111,6 +111,7 @@ canvas, separate audio, range and adjustment.
 | Template | A reusable start for a project; Keep in template pins a clip for it | |
 | Render machine | Another computer that does heavy jobs for this one | |
 | Access | What the built-in chat may use: Project and Cutroom tools, or All files and tools | |
+| Skill | Know-how that Claude and outside agents open before a job. The chat's card reads "Used skill: Covers"; Settings > Agents > Skills turns each one on or off | |
 | Remove access | Take away an agent's key | revoke |
 
 Words that were already the industry words stay as they are: Speed, Reverse, Duplicate, Replace,
