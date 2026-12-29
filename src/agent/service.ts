@@ -230,8 +230,8 @@ export class AgentService {
     return pacingReportFor(doc, { from, to }, this.options.cutSound);
   }
 
-  /** Renders one at a time; at most a few wait. */
-  async preview(run: () => Promise<PreviewResult>, _req?: PreviewRequest): Promise<PreviewResult> {
+  /** Renders one at a time; at most a few wait (render_preview, and look_at_footage's timeline frames). */
+  async preview<T = PreviewResult>(run: () => Promise<T>, _req?: PreviewRequest): Promise<T> {
     if (this.waitingPreviews >= (this.options.maxWaitingPreviews ?? 2)) {
       throw new CommandError('Other previews are waiting to render. Try again when they are done.');
     }

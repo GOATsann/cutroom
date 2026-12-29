@@ -118,19 +118,12 @@ async function prune(dir: string, keep: number): Promise<void> {
 }
 
 /**
- * Render a short range through the export path (queued with the other ffmpeg
- * work, with a timeout) and pull a few frames as JPEG pictures.
+ * A sliced document made ready for the export path (render_preview, and look_at_footage's timeline
+ * frames): animations still rendering are named and left out, every media path becomes the real path
+ * of a file the host may read, and the captions and titles are drawn. Adds to `notes`; throws when
+ * nothing is left to render or a file may not be read.
  */
-export async function renderPreview(file: ProjectFile, req: PreviewRequest, env: PreviewEnv): Promise<PreviewResult> {
-  const fps = file.doc.settings.fps;
-  const total = timelineDuration(file.doc);
-  if (total <= 0) throw new CommandError('The timeline is empty: there is nothing to render.');
-  const from = Math.max(0, Math.min(req.from, total - 1));
-  const to = Math.min(total, req.to);
-  if (!(to > from)) throw new CommandError('The range must end after it starts (and start inside the timeline).');
-  if (framesToSeconds(to - from, fps) > MAX_PREVIEW_SECONDS) throw new CommandError(`A preview is at most ${MAX_PREVIEW_SECONDS} seconds. Render a shorter range.`);
-  const frameCount = Math.max(0, Math.min(MAX_PREVIEW_FRAMES, Math.round(req.frames)));
-  const { doc, notes } = sliceDoc(file, from, to);
+export async function readyForExport(doc: Doc, notes: string[], env: PreviewEnv): Promise<{ stamps: Map<string, string>; texts: TextDrawingMessage[]; cutouts: ReadonlyMap<string, { matte: string; from: number }> | undefined }> {
   // Animations still rendering (or failed) in the range: said by name, with how far they are, never as
   // an empty timeline (an agent that just made one would otherwise retry previews in a loop).
   const pending = pendingAnimations(doc, env);
@@ -160,6 +153,24 @@ export async function renderPreview(file: ProjectFile, req: PreviewRequest, env:
     if (env.drawTexts) texts = await env.drawTexts(doc);
     else notes.push('Captions and titles are not drawn in this preview (Cutroom draws text in its window; open the project in the app to see them).');
   }
+  return { stamps, texts, cutouts };
+}
+
+/**
+ * Render a short range through the export path (queued with the other ffmpeg
+ * work, with a timeout) and pull a few frames as JPEG pictures.
+ */
+export async function renderPreview(file: ProjectFile, req: PreviewRequest, env: PreviewEnv): Promise<PreviewResult> {
+  const fps = file.doc.settings.fps;
+  const total = timelineDuration(file.doc);
+  if (total <= 0) throw new CommandError('The timeline is empty: there is nothing to render.');
+  const from = Math.max(0, Math.min(req.from, total - 1));
+  const to = Math.min(total, req.to);
+  if (!(to > from)) throw new CommandError('The range must end after it starts (and start inside the timeline).');
+  if (framesToSeconds(to - from, fps) > MAX_PREVIEW_SECONDS) throw new CommandError(`A preview is at most ${MAX_PREVIEW_SECONDS} seconds. Render a shorter range.`);
+  const frameCount = Math.max(0, Math.min(MAX_PREVIEW_FRAMES, Math.round(req.frames)));
+  const { doc, notes } = sliceDoc(file, from, to);
+  const { stamps, texts, cutouts } = await readyForExport(doc, notes, env);
   await mkdir(env.dir, { recursive: true });
   await prune(env.dir, 8);
   const id = `preview-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
