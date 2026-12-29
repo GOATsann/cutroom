@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
+import { mkdtemp, open, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { cpus } from 'node:os';
 import { join } from 'node:path';
 import { killLeftover, spawnGuarded } from '../guardedSpawn';
@@ -6,6 +6,8 @@ import { FORMAT_WHITELIST } from '../ffprobe';
 import { soundMap } from '../soundStream';
 import { STT_MODELS, type SttModelId } from './assets';
 import type { TranscriptWord } from '../../core/captions';
+import { ACTIVITY_HOP, speechSpans } from '../../core/audioKit';
+import { endWithVoice, mergeHeard, piecesToHear, voiceRuns, voiceWithoutWords, type HeardWord, type Piece } from '../../core/hearAgain';
 
 /**
  * One run of speech-to-text: the audio of `file` from `from` to `to` seconds, turned
@@ -21,6 +23,10 @@ import type { TranscriptWord } from '../../core/captions';
  *   priority, never outliving Cutroom, with a pid file so a run left by a crash is stopped next time.
  * - A word starts at its first token's DTW time and ends at the next word's start or 80 ms after
  *   its last token's (estimated) end, whichever is first: never stretched over a pause.
+ * - What is said twice is in the transcript twice: where the voice goes on with no word to carry it
+ *   (a line said, dropped and said again comes out of whisper once), only that stretch is heard
+ *   again and its words are put in (core/hearAgain.ts). Voice still left without words is named in
+ *   the result (`unheard`).
  */
 export interface TranscribeRequest {
   bin: string;
@@ -41,11 +47,15 @@ export interface TranscribeRequest {
   /** 0..1 */
   progress?(done: number): void;
   threads?: number;
+  /** false: the first pass alone, nothing heard again (tests and measurements compare the two). */
+  again?: boolean;
 }
 
 export interface TranscribeResult {
   language: string;
   words: TranscriptWord[];
+  /** Voice no word carries, as [from, to] seconds in the file (after hearing those stretches again). */
+  unheard?: [number, number][];
   /** Seconds of audio transcribed, and how long it took (to report speed). */
   audioSec: number;
   tookSec: number;
@@ -99,6 +109,8 @@ interface WhisperToken {
   text?: string;
   offsets?: { from?: number; to?: number };
   t_dtw?: number;
+  /** How sure whisper was of the token (0..1). */
+  p?: number;
 }
 interface WhisperJson {
   result?: { language?: string };
@@ -114,37 +126,54 @@ const special = (t: WhisperToken) => /^\[_[A-Z]+_?\d*\]$/.test((t.text ?? '').tr
  * estimated end, whichever is first. Sound markers ("[MUSIC]") are left out; a piece with no
  * letters or digits (a lone comma) joins the word before it.
  */
-export function parseWhisperJson(raw: string, offsetSec: number): { language: string; words: TranscriptWord[] } {
+export function parseWhisperJson(raw: string, offsetSec: number): { language: string; words: (TranscriptWord & { p?: number })[] } {
   const j = JSON.parse(raw) as WhisperJson;
-  const pieces: { text: string; start: number; last: number; lastSec: number; segEnd: number }[] = [];
+  const pieces: { text: string; start: number; last: number; lastSec: number; segEnd: number; p?: number }[] = [];
+  /** Inside a sound marker of several words ("(upbeat", "music)"): the bracket that ends it. */
+  let marker = '';
   for (const s of j.transcription ?? []) {
     const text = (s.text ?? '').trim();
     const a = s.offsets?.from;
     const b = s.offsets?.to;
     if (!text || typeof a !== 'number' || typeof b !== 'number') continue;
-    if (/^[[(][^\])]*[\])]$/.test(text)) continue;
+    // Sound markers, however whisper writes them: "[MUSIC]", "(laughs)", "*beep*", "♪", "(upbeat music)".
+    if (marker) {
+      if (text.replace(/[.,!?]+$/, '').endsWith(marker)) marker = '';
+      continue;
+    }
+    if (/^[[(][^\])]*[\])][.,!?]?$/.test(text) || /^\*[^*]*\*[.,!?]?$/.test(text) || /^[♪♫\s]+$/.test(text)) continue;
+    if (/^[[(*][^\])*]*$/.test(text) && text.length > 1) {
+      marker = text[0] === '[' ? ']' : text[0] === '(' ? ')' : '*';
+      continue;
+    }
     // Punctuation tokens are timed at the pause after the word: only tokens with letters or digits count.
     const toks = (s.tokens ?? []).filter((t) => !special(t) && /[\p{L}\p{N}]/u.test(t.text ?? ''));
     const dtw = toks.map((t) => (typeof t.t_dtw === 'number' && t.t_dtw >= 0 ? Math.max(0, t.t_dtw / 100 - DTW_LEAD) : null));
     const firstDtw = dtw.find((v) => v !== null) ?? null;
     const lastDtw = [...dtw].reverse().find((v) => v !== null) ?? null;
     const start = firstDtw ?? a / 1000;
-    const last = Math.max(start, lastDtw ?? start);
+    // The pieces of one word are sometimes timed on two tellings of it (a line said twice, written
+    // once): the last piece then lies seconds after the first. A word's last piece starts no later
+    // than twice the length of the pieces before it, and 200 ms (3 seconds at most, whatever it is made of).
+    const lastAt = lastDtw === null ? -1 : dtw.lastIndexOf(lastDtw);
+    const before = toks.slice(0, Math.max(0, lastAt)).reduce((n, t) => n + tokenSeconds(t.text ?? ''), 0);
+    const last = Math.min(Math.max(start, lastDtw ?? start), start + Math.min(3, before * 2 + 0.2));
     // The last timed token's own text (the whole word when no token has a time).
-    const lastTok = lastDtw === null ? text : (toks[dtw.lastIndexOf(lastDtw)]?.text ?? text);
+    const lastTok = lastDtw === null ? text : (toks[lastAt]?.text ?? text);
     if (!/[\p{L}\p{N}]/u.test(text) && pieces.length) {
       const p = pieces[pieces.length - 1];
       p.text += text;
       p.segEnd = Math.max(p.segEnd, b / 1000);
       continue;
     }
-    pieces.push({ text, start, last, lastSec: tokenSeconds(lastTok), segEnd: Math.max(start + 0.02, b / 1000) });
+    const ps = toks.map((t) => t.p).filter((v): v is number => typeof v === 'number');
+    pieces.push({ text, start, last, lastSec: tokenSeconds(lastTok), segEnd: Math.max(start + 0.02, b / 1000), ...(ps.length ? { p: ps.reduce((n, v) => n + v, 0) / ps.length } : {}) });
   }
   const words: TranscriptWord[] = pieces.map((p, i) => {
     const next = pieces[i + 1]?.start ?? Infinity;
     const end = Math.max(p.start + 0.02, Math.min(next, p.last + p.lastSec + WORD_TAIL));
     const r = (v: number) => Math.round((offsetSec + v) * 1000) / 1000;
-    return { text: p.text, start: r(p.start), end: r(end) };
+    return { text: p.text, start: r(p.start), end: r(end), ...(p.p === undefined ? {} : { p: Math.round(p.p * 100) / 100 }) };
   });
   // DTW times are close to monotonic; keep them in order.
   for (let i = 1; i < words.length; i += 1) if (words[i].start < words[i - 1].start) words[i] = { ...words[i], start: words[i - 1].start, end: Math.max(words[i].end, words[i - 1].start + 0.02) };
@@ -203,6 +232,95 @@ function lastPrintedTime(text: string): number | null {
   return best;
 }
 
+/**
+ * How many stretches are heard again at most: 2, and one more for every 10 seconds, never over 12
+ * (each costs about as much as a second of the first pass's work on a 30 second stretch).
+ */
+export const hearLimit = (audioSec: number) => Math.min(12, 2 + Math.floor(audioSec / 10));
+
+/** whisper's audio context for a piece: 512 of its 1500 steps, 10.24 s (a piece is at most MAX_PIECE, 10 s, long). */
+const PIECE_AUDIO_CTX = 512;
+
+const WAV_RATE = 16000;
+/** Where the samples of a 16-bit mono WAV start and how many bytes they are (ffmpeg may write a LIST chunk before them). */
+async function wavData(path: string): Promise<{ at: number; bytes: number }> {
+  const fh = await open(path, 'r');
+  try {
+    const head = Buffer.alloc(4096);
+    const { bytesRead } = await fh.read(head, 0, head.length, 0);
+    const size = (await fh.stat()).size;
+    let p = 12;
+    while (p + 8 <= bytesRead) {
+      const len = head.readUInt32LE(p + 4);
+      if (head.toString('latin1', p, p + 4) === 'data') return { at: p + 8, bytes: Math.max(0, Math.min(len, size - (p + 8))) & ~1 };
+      p += 8 + len + (len & 1);
+    }
+    return { at: 44, bytes: Math.max(0, size - 44) & ~1 };
+  } finally {
+    await fh.close();
+  }
+}
+
+/** The 10 ms RMS levels (dBFS) of the cut audio, read in parts (the same numbers as the core's rmsLevels). */
+export async function wavLevels(path: string): Promise<Float32Array> {
+  const { at, bytes } = await wavData(path);
+  const n = Math.round(WAV_RATE * ACTIVITY_HOP);
+  const samples = bytes / 2;
+  const out = new Float32Array(Math.ceil(samples / n));
+  const fh = await open(path, 'r');
+  try {
+    const buf = Buffer.alloc(n * 2 * 4096);
+    let done = 0;
+    while (done < samples) {
+      const { bytesRead } = await fh.read(buf, 0, Math.min(buf.length, (samples - done) * 2), at + done * 2);
+      const got = bytesRead >> 1;
+      if (!got) break;
+      for (let i = 0; i < got; i += n) {
+        const end = Math.min(got, i + n);
+        let sum = 0;
+        for (let j = i; j < end; j += 1) {
+          const v = buf.readInt16LE(j * 2) / 32768;
+          sum += v * v;
+        }
+        const rms = Math.sqrt(sum / Math.max(1, end - i));
+        out[(done + i) / n] = rms > 1e-6 ? 20 * Math.log10(rms) : -120;
+      }
+      done += got;
+    }
+  } finally {
+    await fh.close();
+  }
+  return out;
+}
+
+/** [from, to) seconds of the cut audio as a WAV of its own, with quiet after it up to 1.2 s (whisper wants a second). */
+export async function writePiece(wav: string, out: string, from: number, to: number): Promise<void> {
+  const { at, bytes } = await wavData(wav);
+  const a = Math.min(bytes, Math.max(0, Math.round(from * WAV_RATE)) * 2);
+  const b = Math.min(bytes, Math.max(a, Math.round(to * WAV_RATE) * 2));
+  const data = Buffer.alloc(Math.max(b - a, Math.round(1.2 * WAV_RATE) * 2));
+  const fh = await open(wav, 'r');
+  try {
+    await fh.read(data, 0, b - a, at + a);
+  } finally {
+    await fh.close();
+  }
+  const head = Buffer.alloc(44);
+  head.write('RIFF', 0, 'latin1');
+  head.writeUInt32LE(36 + data.length, 4);
+  head.write('WAVEfmt ', 8, 'latin1');
+  head.writeUInt32LE(16, 16);
+  head.writeUInt16LE(1, 20);
+  head.writeUInt16LE(1, 22);
+  head.writeUInt32LE(WAV_RATE, 24);
+  head.writeUInt32LE(WAV_RATE * 2, 28);
+  head.writeUInt16LE(2, 32);
+  head.writeUInt16LE(16, 34);
+  head.write('data', 36, 'latin1');
+  head.writeUInt32LE(data.length, 40);
+  await writeFile(out, Buffer.concat([head, data]), { mode: 0o600 });
+}
+
 export async function transcribe(r: TranscribeRequest): Promise<TranscribeResult> {
   const started = Date.now();
   if (!isLanguage(r.language)) throw new TranscribeError(`Unknown language "${String(r.language).slice(0, 12)}". Use auto, or a language code such as en or es.`, 'failed');
@@ -257,9 +375,47 @@ export async function transcribe(r: TranscribeRequest): Promise<TranscribeResult
     } catch {
       throw new TranscribeError('Speech-to-text failed on this clip.', 'failed');
     }
-    const parsed = parseWhisperJson(raw, r.from ?? 0);
+    // Times in the cut audio first (the voice is measured there), in the file at the end.
+    const first = parseWhisperJson(raw, 0);
+    let words: TranscriptWord[] = first.words.map(({ text, start, end }) => ({ text, start, end }));
+    let unheard: [number, number][] = [];
+    const levels = await wavLevels(wav).catch(() => null);
+    if (levels && words.length) {
+      const span: [number, number] = [0, audioSec];
+      const runs = voiceRuns(levels, ACTIVITY_HOP);
+      const pieces = r.again === false ? [] : piecesToHear(words, runs, span, hearLimit(audioSec));
+      if (pieces.length) {
+        // The same command once more, on the pieces only (one start of the model for all of them), in
+        // the language the first pass heard (a piece of a second is too short to tell a language by) and
+        // without the retries at a higher temperature (-nf: over noise they take seconds and bring nothing).
+        // A piece is at most 10 s, so whisper looks at 10 s of sound for it, not 30 (-ac): a third of the work
+        // where there is no graphics card, the same words.
+        const files: string[] = [];
+        for (const [i, p] of pieces.entries()) {
+          const f = join(work, `piece-${i}.wav`);
+          await writePiece(wav, f, p.from, p.to);
+          files.push(f);
+        }
+        const again = await runGuarded(r.bin, ['-m', r.model, '-l', model.englishOnly ? 'en' : first.language, '-t', threads, '-ml', '1', '-sow', '-ojf', '-dtw', model.dtw, '-nfa', '-nf', '-ac', String(PIECE_AUDIO_CTX), ...(prompt ? ['--prompt', prompt] : []), ...files], work, 'whisper.pid', { signal: r.signal, stallMs: 180_000 });
+        if (r.signal?.aborted) throw new TranscribeError('Stopped.', 'stopped');
+        // A second hearing that failed leaves the first pass as it is.
+        if (again.code === 0 && !again.stalled) {
+          const heard: { piece: Piece; words: HeardWord[] }[] = [];
+          for (const [i, p] of pieces.entries()) {
+            const got = await readFile(`${files[i]}.json`, 'utf8').then((t) => parseWhisperJson(t, p.from).words).catch(() => [] as HeardWord[]);
+            heard.push({ piece: p, words: got.filter((w) => w.start < p.to) });
+          }
+          // From the last piece to the first, so the places of the earlier ones stay right.
+          for (const h of heard.reverse()) words = mergeHeard(words, h.piece, h.words, runs);
+        }
+      }
+      words = endWithVoice(words, speechSpans(levels, ACTIVITY_HOP));
+      unheard = voiceWithoutWords(words, runs, span);
+    }
+    const off = r.from ?? 0;
+    const at = (v: number) => Math.round((off + v) * 1000) / 1000;
     r.progress?.(1);
-    return { ...parsed, audioSec, tookSec: (Date.now() - started) / 1000 };
+    return { language: first.language, words: words.map((w) => ({ text: w.text, start: at(w.start), end: at(w.end) })), ...(unheard.length ? { unheard: unheard.map(([a, b]) => [at(a), at(b)] as [number, number]) } : {}), audioSec, tookSec: (Date.now() - started) / 1000 };
   } finally {
     await rm(work, { recursive: true, force: true }).catch(() => undefined);
   }

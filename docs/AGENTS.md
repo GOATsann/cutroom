@@ -305,6 +305,9 @@ await cutroom.removeBackground(talk);
 `cutroom.generateCaptions(options)` makes captions from speech, the same job and the same captions as
 the editor's Auto captions sheet. Speech-to-text runs in the Cutroom app on this computer
 (whisper.cpp, offline, with word times and language detection); nothing is sent to a speech service.
+What is said twice is written twice: whisper writes a line that was said, dropped and said again only
+once, so Cutroom hears the stretches where the voice goes on with no words a second time, each on its
+own, and puts their words in at their times (a talk without slips is heard once).
 
 | Option | What it does |
 |---|---|
