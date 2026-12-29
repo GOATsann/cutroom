@@ -31,6 +31,7 @@ scripts can connect from outside.
   - [Replace a clip's media](#replace-a-clips-media)
   - [Media operations are background jobs](#media-operations-are-background-jobs)
   - [Example scripts](#example-scripts)
+- [Skills: know-how agents open](#skills-know-how-agents-open)
 - [Connect an agent while Cutroom is open (HTTP)](#connect-an-agent-while-cutroom-is-open-http)
 - [Connect an agent with Cutroom closed (stdio)](#connect-an-agent-with-cutroom-closed-stdio)
 - [Who did what](#who-did-what)
@@ -46,7 +47,7 @@ scripts can connect from outside.
 
 Agents get four tools for editing, not dozens of fixed edit buttons (and `make_animation` for animations, below).
 The whole list of tools is short: `read_project`, `run_script`, `render_preview`, `api_docs`, `make_animation`,
-`wait_for_animation`, `list_projects`, `open_project` and `create_project`. The built-in chat also has
+`wait_for_animation`, `open_skill`, `list_projects`, `open_project` and `create_project`. The built-in chat also has
 `download_to_media` and three render machine tools, and does not get the three project tools.
 
 | Tool | What it does |
@@ -54,7 +55,8 @@ The whole list of tools is short: `read_project`, `run_script`, `render_preview`
 | `read_project` | The project as compact JSON: settings, tracks (codes `V1`, `A1`, `C1`, `T1`), clips in timeline frames, media, open comments, the playhead, selection and the range (In and Out marks), recent history, your background media jobs, and the **version token** (`"<project id>:<version>"`). A very long project is shortened to fit an agent's limit; `shortened` says what is left out. |
 | `run_script` | Runs JavaScript the agent writes against the Cutroom API, in a sandbox. All its changes land as **one undo step** tagged with the agent's name. If it throws, nothing changes. Send the `version` token from `read_project`: if the project changed since, or a different project is open now, the script is refused and the agent should read again. `description` becomes the History line. |
 | `render_preview` | Renders a short range (up to 20 s) through the export path to an MP4 and returns a few frames as pictures, so the agent can check its own work. `dynamicRange` picks what the Export dialog's Dynamic range picks: `"sdr"` (the default: H.264, HDR clips converted to SDR as an SDR export converts them: by Apple's engine on macOS in the app, the engine of the editor's own preview copies, and by libplacebo's tone map elsewhere and in the headless server) or `"hdr"` (HEVC Main 10, HLG with BT.2020; SDR clips, images, captions and text at HDR reference white, 75% HLG). The pictures returned are always SDR stills (an HDR render's are converted by the same tone map, like filmstrips). The answer also lists what the checks found in the range: `safeZones` (text under a platform's interface), `subjects` (captions, titles, stickers and pictures-in-picture that cover a face) and `pacing` (flash frames, black flashes, text too short to read and other cut problems, each with a fix). One render at a time (at most two wait; more are refused), with a timeout. |
-| `api_docs` | The Cutroom API reference, generated from `src/api/types.ts`. The main page has everyday editing; `page` gives the rest by topic (`motion`, `look`, `audio`, `media`, `project`) and the editing guide (`editing`). |
+| `api_docs` | The Cutroom API reference, generated from `src/api/types.ts`. The main page has everyday editing; `page` gives the rest by topic (`motion`, `look`, `audio`, `media`, `project`). |
+| `open_skill` | Know-how for one kind of job: the guide of a skill, or one of its files. Its description lists the skills. See [Skills](#skills-know-how-agents-open). |
 
 The API covers everything you can do in the editor: tracks, clips, trim,
 split, move, ripple delete, slip, replace, duplicate, speed (0.1x to 100x) and speed ramps, reverse, freeze
@@ -392,9 +394,10 @@ await cutroom.cutToBeats('V1', { every: 2 });
 
 Agents get a fifth tool, **`make_animation`**, for motion graphics over the footage: a 3D explainer (an
 exploded view of a model with labels), animated text, shapes or diagrams. The agent writes the animation as
-code (a Remotion component in TypeScript/JSX, the default export) and passes it as a plain argument; the
-tool's description is the guide (allowed imports, frame-exact time, the size, see-through rules, editable
-props, three.js through the `cutroom` kit, an exploded-view example).
+code (a Remotion component in TypeScript/JSX, the default export) and passes it as a plain argument. The
+tool's description holds what a render depends on (allowed imports, frame-exact time, the size, see-through
+rules, editable props, project files); the craft (layout and readable text, three.js through the `cutroom`
+kit, labels, an exploded-view example) is the skill `animations`.
 
 | Call | What it does |
 |---|---|
@@ -830,6 +833,62 @@ Times are frames (numbers) or strings like `"2.5s"`, `"75f"`, `"01:02.5"` or
 `"00:01:02:15"`. Clips, tracks, media and comments are passed by id or as the
 object a call returned.
 
+## Skills: know-how agents open
+
+The tools say what an agent can do. A **skill** says how to do one kind of job well. It is a folder
+with a `SKILL.md` (YAML frontmatter with `name` and `description`, then Markdown) and optional
+`references/*.md`: the open format Claude Code uses. Adding a skill is adding a folder; no code changes.
+
+```
+resources/skills/cutroom-editing/SKILL.md
+resources/skills/animations/SKILL.md
+resources/skills/animations/references/exploded-view.md
+```
+
+**How an agent finds one.** The description of `open_skill` ends with one line per skill, its name and its
+description, and the agent chooses. Nothing is opened for it. The chat's prompt and the server's
+instructions only point there (a client that loads tool descriptions late gets the same list from
+`open_skill()` with no arguments). They also say to open the skill that fits **before** a job it covers,
+and whose word comes first: the person's, then the project's template notes, then the skill.
+
+| Call | What it returns |
+|---|---|
+| `open_skill()` | The list: one line per skill. |
+| `open_skill({ name })` | That skill's guide (its `SKILL.md` without the frontmatter), and the names of its other files. An unknown name gets the list. |
+| `open_skill({ name, file })` | One of those files, like `"references/exploded-view.md"`. |
+
+Every agent has it: the chat at both access levels and in Plan mode (it only reads, so it never asks),
+agents over HTTP, and the headless `cutroom mcp`. In the chat a card shows which skill Claude used.
+
+**Where skills come from.** Sources are read in order, and the first skill of a name wins
+(`src/agent/skills.ts`):
+
+1. `resources/skills/`: Cutroom's own, for what needs Cutroom. `cutroom-editing` is the editing guide (where
+   text goes, cuts, audio, picture, the `subjects`, `safeZones` and `pacing` lists and their fixes, the style
+   defaults by kind of video); `animations` is how to write a `make_animation` component.
+2. `resources/video-skills/`: a fixed copy of the generic video skills, which live in a repository of their
+   own. `node scripts/sync-video-skills.mjs <path to its checkout> [ref]` writes it from git at that commit:
+   every skill's `SKILL.md` and `references/*.md`, that repository's `LICENSE` and `CREDITS`, and
+   `SOURCE.json` with the repository and the commit. It replaces the folder (a skill that is gone there is
+   gone here) and refuses a skill the loader would refuse. The app works without this folder.
+
+A later source (a person's own skills folder, skills inside a template) is one more entry in that list.
+
+**What the loader accepts.** The frontmatter has `name` and `description` and nothing else, each a plain
+value on one line, a quoted value, or a folded one (`>-` and indented lines); anything else is refused
+with the reason. The name is the folder's name: lowercase letters, digits and single hyphens. A file's page
+must fit one tool result (40,000 characters, the limit of an `api_docs` page). A folder that is refused is
+left out, the others load, and the reason goes to standard error.
+
+**What an agent can read.** Only `SKILL.md` and `references/*.md` of a loaded skill. They are read once
+into memory and `open_skill` answers from that map, so `file` is never joined to a folder: a path with
+`..`, an absolute path or any other name gets the list of the skill's files. Links are never followed, and
+the working folder is never searched.
+
+**Turning one off.** Settings > Agents > Skills lists each skill with a switch. A skill that is off is not
+listed and cannot be opened, in the chat and for outside agents, from the next call on (the headless
+server reads the same setting).
+
 ## Connect an agent while Cutroom is open (HTTP)
 
 Cutroom runs an MCP server on `127.0.0.1` while it is open. Open the **Agents
@@ -1066,7 +1125,8 @@ from their own apps.
   (sends back Claude Code's own suggested rule, offered only when it suggests
   one) and Deny. Stop ends a waiting card. Cutroom adds no rules of its own;
   Cutroom's edit tools are pre-approved (edits are undoable), and Plan mode
-  (also the open-comments planning turn) has no Cutroom edit tools.
+  (also the open-comments planning turn) has no Cutroom edit tools: it has
+  `read_project`, `api_docs` and `open_skill`.
 - **download_to_media(url, filename, license?, credit?)** (chat only, never
   offered to outside agents): one file from an https link into the project's
   `media/` folder. https only (every redirect too), no names or passwords in the
