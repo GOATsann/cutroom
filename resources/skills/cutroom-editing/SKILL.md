@@ -41,7 +41,7 @@ Two tiers. UNIVERSAL CRAFT is right for almost any edit. STYLE DEFAULTS depend o
 - Transitions sparingly; when used, the same kind throughout. Match color between clips of one scene.
 
 ## Process
-1. read_project first: the clips, the comments, the template notes, the safe zones. Then look_at_footage: the whole file or timeline, then closer at the parts that matter, then one frame full size for a cover frame or to check focus and eyes. It also shows files in Media that are on no timeline.
+1. read_project first: the clips, the comments, the template notes, the safe zones. Then look_at_footage: the whole file or timeline, then closer at the parts that matter, then one frame full size for a cover frame or to check focus. Before you say anything about eyes or an expression, look at that face alone (area). It also shows files in Media that are on no timeline.
 2. Small, undoable steps: one script per idea, with a clear description.
 3. After an edit, render_preview the moments you changed and LOOK at the pictures: text over a face or a hand, text cut off, a black frame, a jump. Fix, then preview again.
 4. Fix what "subjects", "safeZones" and "pacing" list, unless it is on purpose (the person asked, or a montage).

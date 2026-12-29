@@ -12,7 +12,7 @@ import { CommandError, PROJECT_SCHEMA, nextMarkerName, noteSpot, personComments,
 import { ScriptSession, type ScriptCommit } from '../../src/api/session';
 import type { ChatEvent } from '../../src/shared/chat';
 import { applySettingsChange, DEFAULT_SETTINGS } from '../../src/shared/settings';
-import { afterContent, afterJump, afterScroll, atBottom, groupImages, groupState, groupToolCards, STICK_START } from '../../src/renderer/src/chatView';
+import { afterContent, afterJump, afterScroll, atBottom, groupImages, groupState, groupToolCards, STICK_START, wasStopped } from '../../src/renderer/src/chatView';
 import { reduceChat, type ChatState } from '../../src/renderer/src/components/ChatPanel';
 import { AGENT, USER, basicEditor, media, newProjectEditor, run } from './helpers';
 import { buildSandboxWorker } from './workerBuild';
@@ -371,6 +371,11 @@ describe('chat view: grouped tool cards and the scroll rule', () => {
     expect(groupState([tool('a', 'x'), tool('b', 'x', 'running')])).toBe('running');
     expect(groupState([tool('a', 'x'), tool('b', 'x', 'error')])).toBe('error');
     expect(groupState([tool('a', 'x'), tool('b', 'x')])).toBe('done');
+    // One file without a picture among several looks is an answer; all of them failing is a failure.
+    expect(groupState([tool('a', 'look_at_footage'), tool('b', 'look_at_footage', 'error')])).toBe('done');
+    expect(groupState([tool('a', 'look_at_footage', 'error'), tool('b', 'look_at_footage', 'error')])).toBe('error');
+    expect(wasStopped("The user doesn't want to proceed with this tool use. The tool use was rejected")).toBe(true);
+    expect(wasStopped('{"ok":false,"error":"\"a.wav\" is sound only"}')).toBe(false);
   });
   it('sticks to the bottom only while you are there; scrolled up, new content never moves the view', () => {
     expect(atBottom({ scrollTop: 476, scrollHeight: 1000, clientHeight: 500 })).toBe(true);

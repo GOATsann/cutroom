@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { Editor, PROJECT_SCHEMA, emptyDoc, type CommandBody, type MediaItem, type ProjectFile } from '../../src/core';
 import { toFrames } from '../../src/api/time';
 import { PLAN_TOOLS } from '../../src/agent/chatAccess';
-import { LOOK_CACHE_RESULTS, LOOK_DEFAULT_FRAMES, LOOK_MAX_FRAMES, LOOK_TIMELINE_FRAMES, LOOK_TIMELINE_MAX_FRAMES, ONE_DECODER_PIXELS, decodersFor, failureNotes, findMedia, lookAtFootage, pruneLooks, type LookRequest, type LookResult } from '../../src/agent/footage';
+import { LOOK_CACHE_RESULTS, LOOK_DEFAULT_FRAMES, LOOK_MAX_FRAMES, LOOK_TIMELINE_FRAMES, LOOK_TIMELINE_MAX_FRAMES, ONE_DECODER_PIXELS, areaIn, decodersFor, failureNotes, findMedia, lookAtFootage, pruneLooks, type LookRequest, type LookResult } from '../../src/agent/footage';
 import { SHEET_MAX_PIXELS, SHEET_MAX_SIDE, composeSheet, drawLabel, flatten, frameOnScreen, fullSize, imageTokens, labelWidth, planSheets, sampleTimes, sheetLayout, tilePlace, timeLabel } from '../../src/agent/footageSheet';
 import { LOOK_TOOL, MAX_LOOK_CHARS, lookText } from '../../src/agent/lookTool';
 import type { PreviewEnv } from '../../src/agent/preview';
@@ -489,7 +489,7 @@ describe.skipIf(!hasFfmpeg)('every kind of file', () => {
     const text = JSON.parse(lookText(still)) as { shows: string; times: string; next?: string };
     expect(text.shows).toBe('The picture, 64x40.');
     expect(text.times).toBe('A still picture has no time.');
-    expect(text.next).toBeUndefined();
+    expect(text.next).toContain('area: { x, y, width, height }');
   }, 60_000);
 
   it('HDR footage goes through the app\'s tone map; without one it is still shown, and the answer says its colors are off', async () => {
@@ -583,7 +583,7 @@ describe('the tool', () => {
     expect(tool).toBe(LOOK_TOOL);
     expect(tool.readOnly).toBe(true);
     expect(PLAN_TOOLS).toContain('look_at_footage');
-    expect(Object.keys(tool.shape)).toEqual(['media', 'timeline', 'from', 'to', 'at', 'frames']);
+    expect(Object.keys(tool.shape)).toEqual(['media', 'timeline', 'from', 'to', 'at', 'area', 'frames']);
     expect(tool.description).toMatch(/Look BEFORE you choose a take, a moment, B-roll for what is said, or a cover frame/);
     expect(tool.description).toMatch(/Look wide first, then closer/);
     expect(tool.description).toContain('{ media: "IMG_1.MOV" }');
@@ -713,6 +713,32 @@ describe.skipIf(!hasFfmpeg)('review findings', () => {
     // The timeline keeps the API's rule (the nearest frame), and a time inside it is never past its last frame.
     expect((await shownAt(ed, { at: '2.99s' })).frame).toBe(89);
     expect(await message(look(ed, { at: '3s' }))).toMatch(/at is past the end/);
+  }, 60_000);
+
+  it('a part of the picture: exactly that part, in its own detail, for one frame, a range and a timeline; a wrong part says what to pass', async () => {
+    // The right half of the coded picture is its four low bits: the part shows them alone, not scaled up.
+    const bits = (rgb: Buffer, width: number, x0: number, y0: number, w: number, h: number) => [0, 1, 2, 3].map((b) => Number(rgb[((y0 + Math.floor(h / 2)) * width + x0 + Math.floor(((b + 0.5) / 4) * w)) * 3 + 1] > 128));
+    const low = (n: number) => [3, 2, 1, 0].map((b) => ((n + 1) >> b) & 1);
+    const area = { x: 0.5, y: 0.25, width: 0.5, height: 0.5 };
+    const e = env({ dir: join(dir, 'review') });
+    for (const req of [{ media: 'm1', at: '1s' }, { at: 30 }] as LookRequest[]) {
+      const r = await look(ed, { ...req, area }, e);
+      const pic = r.pictures[0];
+      expect([pic.width, pic.height]).toEqual([W / 2, H / 2]);
+      expect(bits(decode(pic.jpeg, pic.width, pic.height), pic.width, 0, 0, pic.width, pic.height)).toEqual(low(30));
+      expect(JSON.parse(lookText(r)).shows).toMatch(/^Part of the frame at/);
+    }
+    // The whole frame is another picture (never the kept part), and its answer says how to look at a part.
+    const whole = await look(ed, { media: 'm1', at: '1s' }, e);
+    expect(whole.pictures[0].width).toBe(W);
+    expect(JSON.parse(lookText(whole)).next).toContain('area: { x, y, width, height }');
+    const sheet = await look(ed, { media: 'm1', from: '1s', to: '1.2s', area }, e);
+    const pic = sheet.pictures[0];
+    const layout = planSheets(W / H, 6).layout;
+    const at = tilePlace(layout, 5);
+    expect(bits(decode(pic.jpeg, pic.width, pic.height), pic.width, at.x, at.y, layout.tileW, layout.tileH)).toEqual(low(35));
+    expect(areaIn({ width: 3840, height: 2160 }, { x: 0.9, y: 0.9, width: 0.5, height: 0.001 })).toEqual({ x: 1920, y: 1944, width: 1920, height: 16 });
+    for (const bad of [{ x: 0, y: 0, width: 0, height: 1 }, { x: 400, y: 0, width: 200, height: 200 }, { x: -0.1, y: 0, width: 1, height: 1 }]) expect(await message(look(ed, { media: 'm1', at: 1, area: bad }, e))).toMatch(/fractions from 0 to 1/);
   }, 60_000);
 
   it('an empty media or timeline name is refused, never read as "the timeline"', async () => {

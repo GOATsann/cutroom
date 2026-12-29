@@ -25,13 +25,14 @@ export function lookText(r: LookResult, max = MAX_LOOK_CHARS): string {
   const first = r.pictures[0]?.frames[0]?.at ?? r.from;
   const second = r.pictures[0]?.frames[1]?.at ?? r.to;
   const last = r.pictures[r.pictures.length - 1]?.frames.slice(-1)[0]?.at ?? r.to;
+  const onlyPart = r.area ? ' Only the part you asked for is shown.' : '';
   const shows = r.single
     ? r.media?.kind === 'image'
-      ? `The picture, ${r.pictures[0].width}x${r.pictures[0].height}.`
-      : `One frame at ${first}, ${r.pictures[0].width}x${r.pictures[0].height}.`
+      ? `${r.area ? 'Part of the picture' : 'The picture'}, ${r.pictures[0].width}x${r.pictures[0].height}.`
+      : `${r.area ? 'Part of the frame' : 'One frame'} at ${first}, ${r.pictures[0].width}x${r.pictures[0].height}.`
     : r.everyFrame
-      ? `Every frame from ${r.from} to ${r.to}: ${count} frames, in reading order, each with its time under it.`
-      : `${count} frames from ${r.from} to ${r.to}, one every ${seconds(r.step ?? 0)}, in reading order, each with its time under it.`;
+      ? `Every frame from ${r.from} to ${r.to}: ${count} frames, in reading order, each with its time under it.${onlyPart}`
+      : `${count} frames from ${r.from} to ${r.to}, one every ${seconds(r.step ?? 0)}, in reading order, each with its time under it.${onlyPart}`;
   const times =
     r.media?.kind === 'image'
       ? 'A still picture has no time.'
@@ -39,7 +40,9 @@ export function lookText(r: LookResult, max = MAX_LOOK_CHARS): string {
         ? `File time: every "at" is a time in this file, counted from its start, not a place on a timeline. It works as it is in cutroom.addClip({ media: ${JSON.stringify(r.media.id)}, start, in: "${first}"${count > 1 ? `, out: "${last}"` : ''} }) and in this tool's from, to and at.`
         : 'Timeline time: every "at" is a time on this timeline, and "frame" is the same moment in frames. Both work as they are in cutroom.split, trim, freeze, addMarker, in render_preview and in this tool\'s from, to and at. "clip" is the top picture clip there.';
   const next = r.single
-    ? undefined
+    ? r.area
+      ? undefined
+      : `A face or a detail that is small here: look at only that part, { ${ref}${r.media?.kind === 'image' ? '' : `, at: "${first}"`}, area: { x, y, width, height } } (fractions from 0 to 1). Do that before you judge eyes or an expression.`
     : r.everyFrame
       ? `One of these full size, to judge sharpness, eyes and focus: { ${ref}, at: "${first}" }.`
       : `${(r.step ?? 0) >= 2 ? `The frames are ${seconds(r.step ?? 0)} apart, so short moments fall between them. ` : ''}Look closer at a part: { ${ref}, from: "${first}", to: "${second}" } (a range of ${r.media ? LOOK_DEFAULT_FRAMES : LOOK_TIMELINE_FRAMES} frames or fewer shows every frame). One frame full size: { ${ref}, at: "${first}" }.`;
@@ -74,13 +77,14 @@ export const LOOK_TOOL: ToolDef = {
   name: 'look_at_footage',
   title: 'Look at footage',
   description:
-    `See the footage: the pictures of a file in Media, or of a timeline. Look BEFORE you choose a take, a moment, B-roll for what is said, or a cover frame: never pick from file names or words alone. Look wide first, then closer, as a person does. Wide: { media: "IMG_1.MOV" } gives contact sheets of the whole file (${LOOK_DEFAULT_FRAMES} small frames, each with its time printed under it). Closer: add from and to for a short range; a range of no more frames than "frames" shows every single frame. One frame: at gives that frame alone, full size and in true color, to judge sharpness, eyes and focus. \`media\` is a file's id or exact name from read_project, also a file that is on no timeline, and its times are the FILE's own time (use them as addClip's in and out). Without \`media\` you see a timeline as the viewer does (crop, text, overlays, color; ${LOOK_TIMELINE_FRAMES} frames, each one a small render), and its times are TIMELINE time. The answer says which time it is, lists each frame's time and the words said from it to the next frame (when the file has a transcript), and says how to look closer. HDR footage is converted to SDR as the app shows it. It only reads: nothing in the project changes. Use render_preview, not this, to check an edit in motion with its checks.`,
+    `See the footage: the pictures of a file in Media, or of a timeline. Look BEFORE you choose a take, a moment, B-roll for what is said, or a cover frame: never pick from file names or words alone. Look wide first, then closer, as a person does. Wide: { media: "IMG_1.MOV" } gives contact sheets of the whole file (${LOOK_DEFAULT_FRAMES} small frames, each with its time printed under it). Closer: add from and to for a short range; a range of no more frames than "frames" shows every single frame. One frame: at gives that frame alone, full size and in true color, to judge sharpness and focus. Closer still: area shows only a part of the picture in more detail, with at or with a short range: in a wide shot use it on each face before you say anything about eyes or an expression. \`media\` is a file's id or exact name from read_project, also a file that is on no timeline, and its times are the FILE's own time (use them as addClip's in and out). Without \`media\` you see a timeline as the viewer does (crop, text, overlays, color; ${LOOK_TIMELINE_FRAMES} frames, each one a small render), and its times are TIMELINE time. The answer says which time it is, lists each frame's time and the words said from it to the next frame (when the file has a transcript), and says how to look closer. HDR footage is converted to SDR as the app shows it. It only reads: nothing in the project changes. Use render_preview, not this, to check an edit in motion with its checks.`,
   shape: {
     media: z.string().max(512).optional().describe('A file in Media: its id or its exact name (read_project lists both). Left out: a timeline.'),
     timeline: z.string().max(128).optional().describe('Without media: the timeline to look at (an id or a name); default: the one the person sees.'),
     from: timeArg.optional().describe('Start of the range to show (default: the start). A string like "12.5s" or "1:02.5"; a number is frames at the project\'s frame rate.'),
-    to: timeArg.optional().describe('End of the range (default: the end).'),
+    to: timeArg.optional().describe('End of the range (default: the end). The frame at this very time is not in it: go a little past a change you want to see.'),
     at: timeArg.optional().describe('Instead of from and to: ONE frame at this time, full size.'),
+    area: z.object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() }).optional().describe('Only this part of the picture, in more detail (with at, a range or a still picture). Fractions of the picture from 0 to 1, x and y the top left corner: { x: 0.4, y: 0.1, width: 0.2, height: 0.3 }.'),
     frames: z.number().optional().describe(`How many frames to show, evenly spread over the range (default ${LOOK_DEFAULT_FRAMES} for a file, at most ${LOOK_MAX_FRAMES}; default ${LOOK_TIMELINE_FRAMES} for a timeline, at most ${LOOK_TIMELINE_MAX_FRAMES}).`),
   },
   readOnly: true,
@@ -89,7 +93,7 @@ export const LOOK_TOOL: ToolDef = {
     if (!look) return error('This connection cannot look at footage.');
     // (An empty name is passed on and refused there: it must never mean "the timeline".)
     const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
-    const req: LookRequest = { media: str(args.media), timeline: str(args.timeline), from: args.from ?? undefined, to: args.to ?? undefined, at: args.at ?? undefined, frames: typeof args.frames === 'number' ? args.frames : undefined };
+    const req: LookRequest = { media: str(args.media), timeline: str(args.timeline), from: args.from ?? undefined, to: args.to ?? undefined, at: args.at ?? undefined, frames: typeof args.frames === 'number' ? args.frames : undefined, area: (args.area as LookRequest['area']) ?? undefined };
     try {
       // A timeline's frames are renders: they wait their turn with render_preview's. Looks at files go one at a time, and only a few wait.
       const r = req.media !== undefined ? await env.service.look(() => look(req, signal)) : await env.service.preview(() => look(req, signal));

@@ -247,6 +247,8 @@ export function createMockSdk(record: MockCall[] = []): AgentSdk {
           yield { type: 'assistant', session_id: session, message: { id: id(), content: [{ type: 'tool_use', id: `toolu_look_${turnNo}`, name: 'mcp__cutroom_chat__look_at_footage', input }] } };
           const r = await call('look_at_footage', input);
           const content = r.content.map((c) => (c.type === 'text' ? c : { type: 'image', source: { type: 'base64', media_type: c.mimeType, data: c.data } }));
+          // (As Claude Code does: a line after the answer for each picture it saved.)
+          content.push({ type: 'text', text: '[Image: source: /tmp/picture-1.jpg]' });
           yield { type: 'user', session_id: session, message: { content: [{ type: 'tool_result', tool_use_id: `toolu_look_${turnNo}`, is_error: Boolean(r.isError), content }] } };
           yield { type: 'assistant', session_id: session, message: { id: id(), content: [{ type: 'text', text: r.isError ? 'I could not look at the footage.' : 'I looked at the footage.' }] } };
           yield { type: 'result', subtype: 'success', is_error: false, result: 'ok', session_id: session };

@@ -61,6 +61,14 @@ const CANCELED = 'Looking at the footage was canceled.';
 /** ffmpeg ran and gave no frame. */
 const EMPTY = 'no frame';
 
+/** A part of the picture, as fractions of its width and height (0 to 1) from the top left corner. */
+export interface Area {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface LookRequest {
   /** A file in Media: its id or its exact name. Left out: a timeline. */
   media?: string;
@@ -70,6 +78,8 @@ export interface LookRequest {
   to?: unknown;
   /** One frame, full size. */
   at?: unknown;
+  /** Only this part of the picture (of every frame shown), in more detail. */
+  area?: Area;
   frames?: number;
 }
 
@@ -99,6 +109,8 @@ export interface LookResult {
   single: boolean;
   /** Every frame of the range is shown. */
   everyFrame: boolean;
+  /** Only this part of each frame is shown. */
+  area?: Area;
   from: string;
   to: string;
   /** Seconds from one frame to the next (sheets only). */
@@ -220,12 +232,23 @@ function grab(args: string[], bytes: number, signal?: AbortSignal): Promise<Buff
 }
 
 /** The filters from a decoded picture to a `w` x `h` RGBA one (bars where the shape differs), in the colors the app shows. */
-function pictureFilters(w: number, h: number, tone: ToneMap | null, read: { matrix: string; range: string } | null): string {
-  const fit = `scale=w=${w}:h=${h}:force_original_aspect_ratio=decrease:flags=bicubic`;
+function pictureFilters(w: number, h: number, tone: ToneMap | null, read: { matrix: string; range: string } | null, part: Area | null = null): string {
+  const fit = `${part ? `crop=${part.width}:${part.height}:${part.x}:${part.y}:exact=1,` : ''}scale=w=${w}:h=${h}:force_original_aspect_ratio=decrease:flags=bicubic`;
   const pad = `pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:color=black`;
   // HDR: the tone map leaves BT.709 in limited range, whatever the file's tags were.
   if (tone) return [`${fit}:force_divisible_by=2`, ...tone.filters, 'scale=in_color_matrix=bt709:in_range=tv', 'format=rgba', pad].join(',');
   return [`${fit}:in_color_matrix=${read?.matrix ?? 'auto'}:in_range=${read?.range ?? 'auto'}`, 'format=rgba', pad].join(',');
+}
+
+/** The part of a picture of this size that `area` names, in whole pixels inside it (at least 16 on a side). */
+export function areaIn(size: { width: number; height: number }, area: Area): Area {
+  const side = (from: number, length: number, all: number): [number, number] => {
+    const n = Math.min(all, Math.max(16, Math.round(length * all)));
+    return [Math.min(all - n, Math.max(0, Math.round(from * all))), n];
+  };
+  const [x, width] = side(area.x, area.width, size.width);
+  const [y, height] = side(area.y, area.height, size.height);
+  return { x, y, width, height };
 }
 
 interface Source {
@@ -238,6 +261,8 @@ interface Source {
   read: { matrix: string; range: string } | null;
   /** Where the file's own clock starts (asked once, only when a frame has to be searched for). */
   start?: Promise<number>;
+  /** Only this part of the picture. */
+  part: Area | null;
 }
 
 const HEAD = ['-v', 'error', '-nostdin'];
@@ -285,7 +310,7 @@ async function pictureBefore(src: Source, limit: number, signal?: AbortSignal): 
  * picture for a long time). One seek in a file with even frames; a search through the packets else.
  */
 async function mediaFrame(src: Source, seconds: number, w: number, h: number, signal?: AbortSignal): Promise<Shot> {
-  const filters = pictureFilters(w, h, src.tone, src.read);
+  const filters = pictureFilters(w, h, src.tone, src.read, src.part);
   const global = src.tone?.global ?? [];
   if (src.kind === 'image') return { rgba: await grab([...HEAD, ...INPUT, ...stillInput(src.path, src.codec), '-i', `file:${src.path}`, '-frames:v', '1', '-vf', filters, ...RAW_OUT], w * h * 4, signal) };
   const read = (seek: string[], first: string, rest: string[]) => grab([...HEAD, ...global, ...INPUT, ...seek, '-i', `file:${src.path}`, '-map', '0:v:0', '-an', '-sn', '-dn', '-vf', `${first}${filters}`, ...rest, ...RAW_OUT], w * h * 4, signal);
@@ -547,8 +572,9 @@ async function lookAtMedia(file: ProjectFile, req: LookRequest, env: PreviewEnv,
   }
   const tags = kind === 'video' && !tone ? await colorTags(path) : null;
   const read = tags ? colorReading({ matrix: tags.matrix, range: tags.range, pixFmt: tags.pixFmt, height: tags.height }) : null;
-  const src: Source = { path, kind, codec: probe.videoCodec, fps, tone, read };
-  const made = await makePictures(env, ['media', real, stamp, tone?.key ?? '', read], range.samples, size, range.single, decodersFor(size.width, size.height), (s, w, h, signal) => mediaFrame(src, s.seconds, w, h, signal), timeLimitMs);
+  const part = req.area ? areaIn(size, req.area) : null;
+  const src: Source = { path, kind, codec: probe.videoCodec, fps, tone, read, part };
+  const made = await makePictures(env, ['media', real, stamp, tone?.key ?? '', read, part], range.samples, part ?? size, range.single, decodersFor(size.width, size.height), (s, w, h, signal) => mediaFrame(src, s.seconds, w, h, signal), timeLimitMs);
   notes.push(...made.notes);
   // The words, from the project as it is now (the pictures may be kept ones).
   const transcript = kind === 'video' ? file.doc.transcripts?.find((t) => t.mediaId === item.id) : undefined;
@@ -561,6 +587,7 @@ async function lookAtMedia(file: ProjectFile, req: LookRequest, env: PreviewEnv,
   return {
     media: { id: item.id, name, kind, ...(kind === 'video' ? { seconds: Math.round(probe.durationSec * 1000) / 1000, fps: Math.round(fps * 1000) / 1000 } : {}), ...size, ...(probe.hdr ? { hdr: true as const } : {}) },
     ...share(range, fps, frames, made.pictures),
+    ...(req.area ? { area: req.area } : {}),
     notes,
   };
 }
@@ -618,8 +645,9 @@ async function lookAtTimeline(file: ProjectFile, req: LookRequest, env: PreviewE
   exportAnimations(asked);
   const real = await resolveUsedMedia(asked, env);
   // What makes the pictures: the timeline as it is, its files (the real ones) as they are, and what the host can draw.
-  const keyParts = ['timeline', doc.settings, doc.tracks, doc.clips, doc.media, [...real], Boolean(env.drawTexts), [...(env.cutouts?.(doc) ?? [])]];
-  const made = await makePictures(env, keyParts, range.samples, size, range.single, 1, async (s, w, h, signal) => {
+  const part = req.area ? areaIn(size, req.area) : null;
+  const keyParts = ['timeline', part, doc.settings, doc.tracks, doc.clips, doc.media, [...real], Boolean(env.drawTexts), [...(env.cutouts?.(doc) ?? [])]];
+  const made = await makePictures(env, keyParts, range.samples, part ?? size, range.single, 1, async (s, w, h, signal) => {
     if (!shown(s.frame).length) return { rgba: blackFrame(w, h), notes: [`Nothing is on the timeline at ${s.label}: that picture is black.`] };
     const slice = sliceDoc(viewed, s.frame, s.frame + 1);
     const said = holdStill(slice.doc) ? ['Transitions and text animations are left out: each picture is one frame rendered on its own. render_preview shows a range with them.'] : [];
@@ -635,7 +663,7 @@ async function lookAtTimeline(file: ProjectFile, req: LookRequest, env: PreviewE
         signal,
       );
       for (const n of [...slice.notes, ...exportNotes]) said.push(n.replace(/this preview/g, 'these pictures'));
-      return { notes: said, rgba: await grab([...HEAD, ...INPUT, '-i', `file:${outFile}`, '-map', '0:v:0', '-an', '-frames:v', '1', '-vf', pictureFilters(w, h, null, { matrix: 'bt709', range: 'tv' }), ...RAW_OUT], w * h * 4, signal), };
+      return { notes: said, rgba: await grab([...HEAD, ...INPUT, '-i', `file:${outFile}`, '-map', '0:v:0', '-an', '-frames:v', '1', '-vf', pictureFilters(w, h, null, { matrix: 'bt709', range: 'tv' }, part), ...RAW_OUT], w * h * 4, signal), };
     } finally {
       await rm(outFile, { force: true }).catch(() => undefined);
       await rm(workDir, { recursive: true, force: true }).catch(() => undefined);
@@ -655,6 +683,7 @@ async function lookAtTimeline(file: ProjectFile, req: LookRequest, env: PreviewE
   return {
     timeline: { id, name: cleanLabel(timelineList(file.doc).find((t) => t.id === id)?.name ?? '', 80), seconds: Math.round(framesToSeconds(total, fps) * 1000) / 1000, fps, ...size },
     ...share(range, fps, frames, made.pictures),
+    ...(req.area ? { area: req.area } : {}),
     notes: [...notes],
   };
 }
@@ -665,5 +694,9 @@ export async function lookAtFootage(file: ProjectFile, req: LookRequest, env: Pr
   if (req.timeline !== undefined && !req.timeline.trim()) fail('timeline is empty. Pass the id or name of a timeline, or leave it out for the one the person sees.');
   if (req.media !== undefined && req.timeline !== undefined) fail('Pass either media (a file in Media, in its own time) or timeline (what the viewer sees, in timeline time), not both.');
   if (!findTool('ffmpeg')) fail('ffmpeg was not found. Install ffmpeg to look at footage.');
+  if (req.area) {
+    const { x, y, width, height } = req.area;
+    if (![x, y, width, height].every((v) => Number.isFinite(v) && v >= 0 && v <= 1) || width === 0 || height === 0) fail('area is a part of the picture in fractions from 0 to 1: { x, y, width, height }, with x and y its top left corner. The upper right quarter is { x: 0.5, y: 0, width: 0.5, height: 0.5 }.');
+  }
   return req.media !== undefined ? lookAtMedia(file, req, env, timeLimitMs) : lookAtTimeline(file, req, env, timeLimitMs);
 }

@@ -40,7 +40,7 @@ import { CHAT_MODES, nextMode, type AccessLevel, type ApprovalState, type ChatEv
 import type { AttachResult } from '../../../shared/api';
 import { CHAT_BUSY, CONFIRM_OPEN_COMMENTS, DO_OPEN_COMMENTS, PLAN_OPEN_COMMENTS } from '../../../shared/chat';
 import { Button, Menu, useMenu, type Icon, type MenuItem } from './ui';
-import { afterContent, afterJump, afterScroll, groupImages, groupState, groupToolCards, skillLabel, STICK_START, type StickState, type ToolLike } from '../chatView';
+import { afterContent, afterJump, afterScroll, groupImages, groupState, groupToolCards, skillLabel, STICK_START, type StickState, type ToolLike, wasStopped } from '../chatView';
 import { Markdown } from './Markdown';
 import { formatTimecode } from '../../../core';
 import { usePlayheadValue, type PlayheadSource } from '../playhead';
@@ -258,7 +258,8 @@ export interface EditResult {
 function parseResult(text: string | undefined): EditResult | null {
   if (!text) return null;
   try {
-    const v = JSON.parse(text) as EditResult;
+    // (Claude Code can add lines of its own after the answer, for example where it saved the pictures.)
+    const v = JSON.parse(text.startsWith('{"') ? text.split('\n', 1)[0] : text) as EditResult;
     return typeof v === 'object' && v !== null ? v : null;
   } catch {
     return null;
@@ -311,6 +312,13 @@ function fallbackLabel(name: string, running: boolean): string {
 /** A tool's label when done (a group adds "×4"). */
 function doneLabel(name: string): string {
   return TOOL_LABELS[name]?.done ?? fallbackLabel(name, false);
+}
+
+/** A contact sheet has its own shape, not the project's: width / height of each picture (0: not known). */
+function pictureShapes(item: Extract<ChatItem, { kind: 'tool' }>): number[] | undefined {
+  if (item.name !== 'look_at_footage') return undefined;
+  const pictures = parseResult(item.result)?.pictures ?? [];
+  return (item.images ?? []).map((_, i) => (pictures[i]?.width && pictures[i]?.height ? pictures[i].width! / pictures[i].height! : 0));
 }
 
 /** Preview frames in boxes of the project's shape (or each picture's own, when `shapes` has it), so the view never shifts while they load. */
@@ -409,9 +417,8 @@ function ToolCard({ item, onShowClips, onUndoEdit, editState, onNotice, aspect }
     else label = `Edited the timeline · ${changes.length} change${changes.length === 1 ? '' : 's'}`;
   }
   if (item.name === 'render_preview' && failed) label = "The preview didn't work";
-  if (item.name === 'look_at_footage' && failed) label = "Couldn't see the footage";
-  // A contact sheet has its own shape, not the project's.
-  const shapes = item.name === 'look_at_footage' ? res?.pictures?.map((p) => (p.width && p.height ? p.width / p.height : 0)) : undefined;
+  if (item.name === 'look_at_footage' && failed) label = wasStopped(item.result) ? 'Stopped looking at the footage' : "Couldn't see the footage";
+  const shapes = pictureShapes(item);
   if (item.name === 'open_skill') label = skillLabel([item]);
   const ToolIcon = known?.icon ?? Sparkle;
   // The version token this script made ("<project id>:<version>"); the number is shown.
@@ -502,10 +509,9 @@ function ToolGroup({ id, name, items, open, onToggle, card }: { id: string; name
         <span className="tool-label" data-testid="tool-group-label">
           {label}
         </span>
-        <span className="grow" />
         {open ? <ChevronDown size={14} strokeWidth={2} aria-hidden /> : <ChevronRight size={14} strokeWidth={2} aria-hidden />}
       </button>
-      {!open && images.length > 0 && <Thumbs images={images} aspect={card.aspect} compact testId="tool-group-thumbs" />}
+      {!open && images.length > 0 && <Thumbs images={images} aspect={card.aspect} shapes={name === 'look_at_footage' ? items.flatMap((t) => pictureShapes(t) ?? []) : undefined} compact testId="tool-group-thumbs" />}
       {open && (
         <div className="group-items">
           {items.map((t) => (
