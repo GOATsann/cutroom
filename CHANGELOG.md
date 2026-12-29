@@ -12,6 +12,7 @@ The first public version.
 
 ### Added
 
+- Claude is told where a voice is left without words: when something is said that speech-to-text did not write down, the captions answer and a look at the footage name those stretches in one short line ("voice without words: 5.4–7.9 s; listen or look there"), so Claude looks there before it cuts.
 - Auto captions: a line you say twice (a slip and a new start) is in the transcript twice, each telling with its own times. Speech-to-text used to write it once, so the slip could not be seen in the words, and a caption word stood still over the other telling. Only the stretches where the voice goes on with no words are heard a second time: about a second more for a talk with slips, nothing for one without. A word now ends with its voice, never seconds later.
 - A phone clip recorded with spatial audio (its first sound stream is one ffmpeg cannot read) is read by its stereo stream everywhere, not only in the export: the waveform, speech-to-text, beats, line up by sound, the sound at a cut, Enhance voice, media operations, speed copies and chat attachments. The codec shown for the clip is that stream's. Files with one sound stream are read as before.
 - Export: a zoom or push-in on a clip that also fades to black, has a drop shadow or a mask renders (it stopped with "Invalid argument").

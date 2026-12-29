@@ -317,6 +317,12 @@ describe.skipIf(!hasFfmpeg)('looking at a media file', () => {
     const r = await lookAtFootage(file, { media: 'm1', frames: 3 }, env());
     expect(r.pictures[0].frames.map((f) => f.words?.join(' '))).toEqual(['w0 w1 w2 w3 w4 w5 w6 w7 w8 w9', 'w10 w11 w12 w13 w14 w15 w16 w17 w18 w19', 'w20 w21 w22 w23 w24 w25 w26 w27 w28 w29']);
     expect(r.notes.join(' ')).not.toContain('no transcript');
+    expect(r.notes.join(' ')).not.toContain('voice without words');
+    // Voice the transcript has no words for is named when the part looked at holds it.
+    file.doc.transcripts[0].unheard = [[1.2, 1.9]];
+    const voiced = await lookAtFootage(file, { media: 'm1', frames: 3 }, env());
+    expect(voiced.notes).toContain('Voice without words: 1.2–1.9 s; listen or look there (the words listed there are not all that is said).');
+    expect((await lookAtFootage(file, { media: 'm1', from: '2s', to: '2.9s', frames: 3 }, env())).notes.join(' ')).not.toContain('oice without words');
     const one = await lookAtFootage(file, { media: 'm1', at: '1.5s' }, env());
     expect(one.pictures[0].frames[0].words).toEqual(words.slice(0, 30).filter((w) => w[1] >= -0.5 && w[1] < 3.5).map((w) => w[0]));
     // A very wordy file: the words are cut, then left out, and the answer says so.

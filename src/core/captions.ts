@@ -43,6 +43,12 @@ export interface Transcript {
   covered: [number, number][];
   /** Each word as [text, start, end] (seconds, to the millisecond): compact in the project file. */
   words: TranscriptTuple[];
+  /**
+   * Voice no word carries, as [from, to] seconds in the file: something is said (or sounds) there
+   * that speech-to-text did not write down, also after hearing it again (core/hearAgain.ts).
+   * Absent: none, or a transcript made before this was noted.
+   */
+  unheard?: [number, number][];
   createdAt: string;
 }
 
@@ -95,6 +101,8 @@ export const CAPTION_LIMITS = {
   maxWordsPerWord: 6,
   maxWordText: 120,
   maxKeywords: 400,
+  /** Stretches of voice without words kept with one transcript. */
+  maxUnheard: 500,
   /** Characters per line: the setting's range. */
   minChars: 8,
   maxChars: 80,
@@ -853,6 +861,11 @@ export function mergeTranscript(old: Transcript | undefined, next: Omit<Transcri
   const keepOld = old && old.model === next.model && old.language === next.language && (old.keywords ?? '') === (next.keywords ?? '');
   const kept = keepOld ? transcriptWords(old!).filter((w) => w.start < a || w.start >= b) : [];
   const words = [...kept, ...next.words.filter((w) => w.start >= a - 0.05 && w.start < b + 0.05)].sort((x, y) => x.start - y.start);
-  const { span: _s, words: _w, ...rest } = next;
-  return { ...rest, covered: addCovered(keepOld ? old!.covered : [], [a, b]), words: packWords(words) };
+  // The voice without words of that part is replaced with it, like the words.
+  const unheard = [...(keepOld ? (old!.unheard ?? []).filter(([x]) => x < a || x >= b) : []), ...(next.unheard ?? []).filter(([x]) => x >= a - 0.05 && x < b + 0.05)]
+    .map(([x, y]): [number, number] => [ms(x), ms(y)])
+    .sort((x, y) => x[0] - y[0])
+    .slice(0, CAPTION_LIMITS.maxUnheard);
+  const { span: _s, words: _w, unheard: _u, ...rest } = next;
+  return { ...rest, covered: addCovered(keepOld ? old!.covered : [], [a, b]), words: packWords(words), ...(unheard.length ? { unheard } : {}) };
 }

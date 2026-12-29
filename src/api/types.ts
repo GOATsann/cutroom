@@ -815,7 +815,11 @@ export interface CutroomApi {
    * Captions track; they stick to the footage they were spoken in (moving, trimming, splitting,
    * speed and frame-rate changes keep them in sync). Generating again over the same clip and time
    * replaces the earlier captions; the transcript is saved in the project, so other rules or a
-   * style never run speech-to-text again. When speech-to-text is still running this returns
+   * style never run speech-to-text again. What is said twice (a slip and a new start) is in the
+   * words twice. Where voice is left that no word carries, `note` names those stretches in the
+   * file's time ("voice without words in "talk.mov" (file time): 5.4–7.9 s; listen or look there"):
+   * look there (look_at_footage with from and to) before you cut or trust the captions around it.
+   * When speech-to-text is still running this returns
    * { status: "transcribing", progress } and changes nothing: call it again with the same options.
    */
   generateCaptions(options?: {
@@ -829,7 +833,7 @@ export interface CutroomApi {
     lines?: 1 | 2;
     /** How long this call waits for speech-to-text, in SECONDS (default 20, at most 25). */
     wait?: number;
-  }): Promise<{ status: 'done'; language: string; captions: ClipInfo[] } | { status: 'transcribing'; progress: number; note: string }>;
+  }): Promise<{ status: 'done'; language: string; captions: ClipInfo[]; note?: string } | { status: 'transcribing'; progress: number; note: string }>;
 
   // ---------------- audio kit: sound effects, ducking, bleeps, Enhance voice, beats ----------------
   /** The bundled sound effects (CC0): name, label, length in seconds and search tags. */

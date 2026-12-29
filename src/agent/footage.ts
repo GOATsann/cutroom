@@ -5,6 +5,7 @@ import { cpus } from 'node:os';
 import { join } from 'node:path';
 import { CommandError, activeTimelineId, clipEnd, exportAnimations, framesToSeconds, sourceSeconds, timelineDuration, timelineList, viewOf, type Clip, type Doc, type MediaItem, type ProjectFile, type TranscriptTuple } from '../core';
 import { cleanLabel } from '../api/session';
+import { unheardIn, voiceNote } from '../core/hearAgain';
 import { toFrames } from '../api/time';
 import { timelineByRef } from '../api/timelineApi';
 import { colorReading } from '../shared/colorMatrix';
@@ -580,6 +581,10 @@ async function lookAtMedia(file: ProjectFile, req: LookRequest, env: PreviewEnv,
   // The words, from the project as it is now (the pictures may be kept ones).
   const transcript = kind === 'video' ? file.doc.transcripts?.find((t) => t.mediaId === item.id) : undefined;
   if (kind === 'video' && probe.hasAudio && !transcript) notes.push('No words are listed: this file has no transcript yet. cutroom.generateCaptions on a clip of it makes one.');
+  // Voice in the part looked at that the transcript has no words for (a line said twice, a laugh).
+  const first = range.samples[0]?.seconds ?? 0;
+  const voice = transcript ? voiceNote(unheardIn(transcript.unheard, range.single ? first - WORDS_AROUND_ONE_FRAME : first, range.single ? first + WORDS_AROUND_ONE_FRAME : range.to / fps)) : '';
+  if (voice) notes.push(`${voice[0].toUpperCase()}${voice.slice(1)} (the words listed there are not all that is said).`);
   const frames: LookFrame[] = range.samples.map((s, i) => {
     const until = range.single ? s.seconds + WORDS_AROUND_ONE_FRAME : (range.samples[i + 1]?.seconds ?? range.to / fps);
     const words = transcript ? wordsBetween(transcript.words, range.single ? s.seconds - WORDS_AROUND_ONE_FRAME : s.seconds, until) : [];
