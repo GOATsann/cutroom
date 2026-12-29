@@ -9,6 +9,7 @@ import { AgentService } from '../agent/service';
 import { FileHost } from '../agent/fileHost';
 import { createMcpServer } from '../agent/mcpServer';
 import { renderPreview } from '../agent/preview';
+import { lookAtFootage } from '../agent/footage';
 import { PROJECT_TOOL_NAMES, agentName, type ProjectsAccess, type ToolResult } from '../agent/tools';
 import { defaultUserDataDir, readAccess, readAppState } from '../agent/access';
 import { allowToolOverride } from '../main/ffprobe';
@@ -142,6 +143,7 @@ export async function runCli(argv: string[]): Promise<number> {
       owner: () => `stdio:${process.pid}`,
       fps: async () => (await host.load()).doc.settings.fps,
       preview: async (req, signal) => renderPreview(await host.load(), req, host.previewEnv(previewDir, signal)),
+      look: async (req, signal) => lookAtFootage(await host.load(), req, host.previewEnv(previewDir, signal)),
       projects,
       intercept: async (tool, args) => {
         // The projects go to the app whenever it runs (it may show Home); the rest only when it has this project open.

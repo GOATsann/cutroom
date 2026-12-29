@@ -59,7 +59,7 @@ describe('MCP over Streamable HTTP', () => {
   it('lists the tools (code mode and make_animation) and runs a script under the client name from initialize', async () => {
     const client = await connect('claude-code');
     const tools = await client.listTools();
-    expect(tools.tools.map((t) => t.name).sort()).toEqual(['api_docs', 'make_animation', 'read_project', 'render_preview', 'run_script', 'wait_for_animation']);
+    expect(tools.tools.map((t) => t.name).sort()).toEqual(['api_docs', 'look_at_footage', 'make_animation', 'read_project', 'render_preview', 'run_script', 'wait_for_animation']);
     const p = JSON.parse(textOf(await client.callTool({ name: 'read_project', arguments: {} })));
     expect(p.clips[0].id).toBe('c1');
     const docs = textOf(await client.callTool({ name: 'api_docs', arguments: {} }));

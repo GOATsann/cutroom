@@ -6,6 +6,8 @@ import { cleanLabel } from '../api/session';
 import { projectText } from './projectText';
 import { MAX_ANIMATION_WAIT_SECONDS, SUBJECT_WAIT_PREVIEW_MS, type AgentService } from './service';
 import { MAX_PREVIEW_FRAMES, MAX_PREVIEW_SECONDS, type PreviewRequest, type PreviewResult } from './preview';
+import type { LookRequest, LookResult } from './footage';
+import { LOOK_TOOL } from './lookTool';
 import { ANIMATION_GUIDE } from './animationGuide';
 import { EDITING_GUIDE_DOC } from './editingGuide';
 import { parseNewProjectSize, type NewProjectSize } from '../shared/home';
@@ -31,6 +33,8 @@ export interface ToolEnv {
   author(): Author;
   /** Render a short range (null when the host cannot render). */
   preview(req: PreviewRequest, signal?: AbortSignal): Promise<PreviewResult>;
+  /** Look at a media file or a timeline (look_at_footage); absent where the host cannot read footage. */
+  look?(req: LookRequest, signal?: AbortSignal): Promise<LookResult>;
   /** The project's frame rate right now (for time strings in render_preview). */
   fps(): Promise<number>;
   /** Answer a call somewhere else first (the headless server forwards calls to the app when it has the project open). */
@@ -164,6 +168,8 @@ export const TOOLS: ToolDef[] = [
       }
     },
   },
+  // Its eyes: contact sheets and single frames of any media file or timeline (lookTool.ts).
+  LOOK_TOOL,
   {
     // Animation clips: the code is a plain argument here (never JavaScript inside a script).
     name: 'make_animation',

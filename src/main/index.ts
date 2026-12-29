@@ -77,6 +77,7 @@ import { startMcpHttpServer, type McpHttpServer } from '../agent/mcpHttp';
 import { AgentKeyStore, KEYS_FILE } from '../agent/agentKeys';
 import { agentSnippet, cursorStdioSnippet, stdioLaunch } from '../shared/agentSnippets';
 import { renderPreview } from '../agent/preview';
+import { lookAtFootage } from '../agent/footage';
 import { setCutoutLookup } from '../api/session';
 import type { ToolEnv } from '../agent/tools';
 import { clearAppState, loadOrCreateAccess, newToken, readAccess, writeAccess, writeAppState, type AgentAccess } from '../agent/access';
@@ -2538,6 +2539,7 @@ function toolEnvBase(): Omit<ToolEnv, 'author'> {
   return {
     service: agentService!,
     preview: async (req, signal) => renderPreview((await host.snapshot()).file, req, host.previewEnv(signal)),
+    look: async (req, signal) => lookAtFootage((await host.snapshot()).file, req, host.previewEnv(signal)),
     fps: async () => (await host.snapshot()).file.doc.settings.fps,
     projects: agentProjects,
     ...(machines ? { machines: machinesForAgents() } : {}),
