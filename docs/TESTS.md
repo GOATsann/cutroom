@@ -139,6 +139,7 @@ together; it has no other meaning.
 |---|---|---|
 | The built-in chat (mocked): cards, undo, stop, attachments, chat names, the last chat per project | chat, m3, feedback-m25, r3-chat-projects | chat, agentService, m3-attachments, lastChat, r3-chat-models |
 | Chat access, permission modes, approval cards, download_to_media | r3-chat | r3-chat |
+| look_at_footage: contact sheets and single frames of a file or a timeline (the right frame, HDR, turned, uneven frame rate, one frame, sound only, missing, kept pictures, cancel, sizes) | chat | look-footage |
 | MCP over HTTP and stdio (started from any folder, only its messages on standard output), keys per agent, the Agents page | agents, m3, m41, basics | mcpHttp, m3-agent-keys, api, basics-stdio |
 | The API and the script sandbox | agents | api, sandbox, validate |
 | Media jobs for agents | agents | mediaJobs, mediaOps |
