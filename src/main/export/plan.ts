@@ -246,7 +246,7 @@ export interface PlanStep {
    * encoded by `encoder` when one is named, else by the reference encoder (export/sdrEncoder.ts):
    * the canonical form, which a render machine rewrites for its own hardware.
    */
-  build?: (encoder?: SdrEncoder) => { args: string[]; files: PlanFile[] };
+  build?: (encoder?: SdrEncoder) => { args: string[]; files: PlanFile[]; ends?: (number | undefined)[] };
   /** Output frames this step writes (for progress); the joining step writes none of its own. */
   frames: number;
   /** An SDR segment: what the target needs to pick its encoder and to run segments side by side (export/target.ts). */
@@ -1048,9 +1048,11 @@ export function buildExportPlan(project: Doc, options: ExportOptions, inputs: Pl
     const args: string[] = ['-v', 'error', '-nostdin', '-y', '-progress', 'pipe:1', '-stats_period', '0.25', ...(hdr ? hdr.encoder.global : sdrEncoder.global), ...(!hdr && inputs.toneMaps?.size ? inputs.toneMapGlobal ?? [] : [])];
     const graph: string[] = [];
     let inputCount = 0;
-    const addInput = (path: string, opts: string[] = []) => {
+    const ends: (number | undefined)[] = [];
+    const addInput = (path: string, opts: string[] = [], end?: number) => {
       if (!isAbsolute(path)) throw new Error('Media paths must be absolute.');
       args.push(...opts, '-protocol_whitelist', 'file', '-format_whitelist', FORMAT_WHITELIST, '-i', `file:${path}`);
+      ends.push(end);
       return inputCount++;
     };
     let n = 0;
@@ -1142,7 +1144,7 @@ export function buildExportPlan(project: Doc, options: ExportOptions, inputs: Pl
       const rd = readOf();
       if (!rd) return color;
       const read = readFrames(rd.from - cut.from, rd.to - cut.from, fps);
-      const mi = addInput(cut.matte, read.input);
+      const mi = addInput(cut.matte, read.input, read.end);
       graph.push(`[${mi}:v]${[...read.filters, ...rd.after, ...tail].join(',')}[${ml}]`);
       return multiplyAlpha(eg, color, [ml]);
     };
@@ -1176,7 +1178,7 @@ export function buildExportPlan(project: Doc, options: ExportOptions, inputs: Pl
         // One source frame (the in point), held: the picture the preview shows for it.
         const read = readFrames(clip.in, clip.in + 1, fps);
         sdrCopy = copyOf(clip.in, clip.in + 1);
-        idx = sdrCopy ? addInput(sdrCopy, [...COPY_TIMES, ...read.input]) : addInput(m.path, read.input);
+        idx = sdrCopy ? addInput(sdrCopy, [...COPY_TIMES, ...read.input], read.end) : addInput(m.path, read.input, read.end);
         chain.push(...read.filters);
         lastRead = { from: clip.in, to: clip.in + 1, after: [] };
       } else {
@@ -1191,7 +1193,7 @@ export function buildExportPlan(project: Doc, options: ExportOptions, inputs: Pl
         // Source frames [from, to), each the picture the preview shows for it (export/frames.ts).
         const read = readFrames(from, to, fps);
         sdrCopy = reversed ? undefined : copyOf(from, to);
-        idx = sdrCopy ? addInput(sdrCopy, [...COPY_TIMES, ...read.input]) : addInput(reversed ?? m.path, read.input);
+        idx = sdrCopy ? addInput(sdrCopy, [...COPY_TIMES, ...read.input], read.end) : addInput(reversed ?? m.path, read.input, read.end);
         chain.push(...read.filters);
         const after: string[] = [];
         if (curved) after.push(...curved.filters);
@@ -1668,7 +1670,7 @@ export function buildExportPlan(project: Doc, options: ExportOptions, inputs: Pl
       '-map', '[aout]', '-c:a', 'pcm_f32le', '-f', 'wav', `file:${audioPath}`,
     );
     if (inputCount > HARD_MAX_INPUTS) throw new Error('Too many clips play at the same moment. Move some to a later time or remove a few.');
-    return { args, files: [{ path: graphPath, content: graph.join(';\n') }] };
+    return { args, files: [{ path: graphPath, content: graph.join(';\n') }], ends };
     } });
   }
 

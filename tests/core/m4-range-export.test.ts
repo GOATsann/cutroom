@@ -7,6 +7,7 @@ import { Editor, clipEnd, clipGainAt, clipOpacityAt, coversFrame, lookAt, pictur
 import { findTool } from '../../src/main/ffprobe';
 import { buildExportPlan, type ExportOptions, planRuns } from '../../src/main/export/plan';
 import { filterGraphFlagSync } from '../../src/main/export/target';
+import { usedParts } from '../../src/main/machines/jobs';
 
 /**
  * Edits on part of a clip are exported frame for frame where the core says they
@@ -110,6 +111,27 @@ describe.skipIf(!ffmpeg)('export of edits on part of a clip: frame for frame', (
     }
     // The dark frames are exactly 21 to 36.
     expect(got.flatMap((x, f) => (x.marker <= 180 && x.n !== null ? [f] : []))).toEqual(Array.from({ length: 16 }, (_, i) => 21 + i));
+  }, 120_000);
+
+  it('a clip where nothing moves for seconds: a cut inside the still stretch shows the picture that was there', () => {
+    // A screen recording: pictures 0 to 29 in the first second, no new one until 10 s, then 30 to 59.
+    const still = join(dir, 'still.mp4');
+    run(['-v', 'error', '-y', '-i', code, '-frames:v', '60', '-vf', "setpts='if(lt(N,30),N/30,10+(N-30)/30)/TB'", '-fps_mode', 'vfr', '-video_track_timescale', '30000', '-c:v', 'libx264', '-qp', '0', '-pix_fmt', 'yuv420p', still]);
+    const { ed, exec, video } = editor();
+    exec({ type: 'addMedia', media: { id: 's', path: still, name: 'still', kind: 'video', probe: { durationSec: 11, hasVideo: true, hasAudio: false, width: W, height: H, fps: F }, proxy: null } });
+    // All inside the stretch; across its end (frame 300); at 2x; held.
+    exec({ type: 'addClip', clip: { id: 'a', trackId: video, mediaId: 's', start: 0, in: 150, out: 170 } });
+    exec({ type: 'addClip', clip: { id: 'b', trackId: video, mediaId: 's', start: 20, in: 290, out: 310 } });
+    exec({ type: 'addClip', clip: { id: 'c', trackId: video, mediaId: 's', start: 40, in: 280, out: 320 } });
+    exec({ type: 'setClipSpeed', clipId: 'c', speed: 2, ripple: false });
+    const shown = (n: number) => (n < 30 ? n : n < 300 ? 29 : n - 270);
+    const { out, plan } = renderPlan(ed.doc, 'still-out');
+    const got = readFrames(out);
+    expect(got.map((x) => x.n)).toEqual(Array.from({ length: 60 }, (_, f) => shown(core(ed.doc, f).n!)));
+    // A render machine still gets only the used part, not the whole file.
+    const part = usedParts(planRuns(plan), (p) => p === still).get(still)!;
+    expect(part.from).toBe(4);
+    expect(part.to).toBeCloseTo(322 / 30, 1);
   }, 120_000);
 
   it('across a cut (normal speed, then 2x) and a see-through part: every frame as the core says', () => {
