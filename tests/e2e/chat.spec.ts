@@ -203,7 +203,7 @@ test('chat panel: a Claude session (mocked SDK) edits live, with cards, undo, st
   expect(errors).toEqual([]);
 });
 
-test('by default (Project and Cutroom tools) a model asking for Bash is refused; Settings has the access choice', async () => {
+test('by default (Project and Cutroom tools) a model asking for Bash is refused; Settings has the access choice and the skills', async () => {
   const { app, page } = await launch('chat-settings', 'e2e', { chat: 'open', env: { CUTROOM_CHAT_MOCK: '1' } });
   await openSettingsAt(page, 'agents');
   await expect(page.getByTestId('chat-model')).toHaveAttribute('data-value', 'default');
@@ -227,6 +227,45 @@ test('by default (Project and Cutroom tools) a model asking for Bash is refused;
   expect(calls.at(-1)!.options.tools).toEqual(['WebSearch', 'WebFetch']);
   expect(calls.at(-1)!.options.model).toBe('claude-sonnet-5-5');
   await expect(page.getByTestId('approval-card')).toHaveCount(0);
+
+  // Skills: Claude opens one before a job, and a quiet card names it.
+  await page.getByTestId('chat-input').fill('[skill] tidy the intro');
+  await page.getByTestId('chat-input').press('Enter');
+  await expect(page.getByTestId('chat-agent').last()).toHaveText('I read the editing skill.');
+  const used = page.locator('[data-testid="tool-card"][data-tool="open_skill"]').last();
+  await expect(used).toHaveAttribute('data-state', 'done');
+  await expect(used.getByTestId('tool-label')).toHaveText('Used skill: Cutroom editing');
+  await shot(page, 'skills-01-chat-card');
+  // Settings > Agents > Skills: each skill's name, one short line and a switch; nothing scrolls sideways.
+  await openSettingsAt(page, 'agents');
+  const skills = page.getByTestId('skills-section');
+  await skills.scrollIntoViewIfNeeded();
+  await expect(skills.getByTestId('skill-row')).toHaveCount((await page.evaluate(() => window.cutroom.skillsList())).length);
+  const row = skills.locator('[data-testid="skill-row"][data-skill="cutroom-editing"]');
+  await expect(row.locator('b')).toHaveText('Cutroom editing');
+  await expect(row.locator('.fg3')).toHaveText('How to edit footage well in Cutroom and check your own work.');
+  await expect(row.getByTestId('skill-on')).toBeChecked();
+  await expect(skills.locator('[data-skill="animations"]').getByTestId('skill-on')).toBeChecked();
+  expect(await skills.evaluate((el) => [el, ...el.querySelectorAll('.skill-list, .skill-row, .skill-main')].every((e) => e.scrollWidth <= e.clientWidth))).toBe(true);
+  await shot(page, 'skills-02-settings');
+  // Off: saved, and Claude's next turn can neither see nor open it.
+  await row.getByTestId('skill-on').uncheck();
+  await expect.poll(async () => (await page.evaluate(() => window.cutroom.getSettings())).skills).toEqual({ off: ['cutroom-editing'] });
+  await page.getByTestId('settings-close').click();
+  await page.getByTestId('chat-input').fill('[skill] and the outro');
+  await page.getByTestId('chat-input').press('Enter');
+  await expect(page.getByTestId('chat-agent').last()).toHaveText('That skill is turned off.');
+  const refused = page.locator('[data-testid="tool-card"][data-tool="open_skill"]').last();
+  await expect(refused).toHaveAttribute('data-state', 'error');
+  await expect(refused.getByTestId('tool-label')).toHaveText('Found no skill of that name');
+  // On again: back in the list for the next turn.
+  await openSettingsAt(page, 'agents');
+  await page.locator('[data-testid="skill-row"][data-skill="cutroom-editing"]').getByTestId('skill-on').check();
+  await expect.poll(async () => (await page.evaluate(() => window.cutroom.getSettings())).skills).toEqual({ off: [] });
+  await page.getByTestId('settings-close').click();
+  await page.getByTestId('chat-input').fill('[skill] once more');
+  await page.getByTestId('chat-input').press('Enter');
+  await expect(page.getByTestId('chat-agent').last()).toHaveText('I read the editing skill.');
 });
 
 test('chat text can be highlighted and copied, also with a clip selected', async () => {
