@@ -50,6 +50,10 @@ export const LOOK_MAX_CUTS = 12;
 export const LOOK_MAX_CUT_SHEETS = 4;
 /** How long the cuts view waits for the sound at its cuts; what is not read by then is said. */
 const CUTS_SOUND_WAIT_MS = 10_000;
+/** The cut pictures are rendered no larger than this on the short side (the smallest size the export has): their tiles are small. */
+const CUTS_RENDER_SHORT_SIDE = 1080;
+/** A new cut is started only while the slowest one so far, half as long again, and this much for the sheets still fit the time limit. */
+const CUTS_TIME_RESERVE_MS = 10_000;
 /** Results kept in the previews folder (each a few hundred kilobytes); the oldest go first. */
 export const LOOK_CACHE_RESULTS = 24;
 /** A picture is at most this large as a file (the chat shows it as a thumbnail). */
@@ -68,6 +72,8 @@ const STILL_NOTE_SECONDS = 1;
 const CANCELED = 'Looking at the footage was canceled.';
 /** ffmpeg ran and gave no frame. */
 const EMPTY = 'no frame';
+/** A frame left for a later call (the cuts view, when its time runs low): its place stays empty and nothing is said about it. */
+const LATER = 'later';
 
 /** A part of the picture, as fractions of its width and height (0 to 1) from the top left corner. */
 export interface Area {
@@ -452,7 +458,7 @@ async function makePictures(
   shoot: (sample: Sample, w: number, h: number, signal: AbortSignal) => Promise<Shot>,
   timeLimitMs: number,
   /** Sheets of its own kind (the cuts view): the tile size, the tiles a sheet holds, and the sheet of the tiles from `first`. */
-  own?: { layout: { tileW: number; tileH: number }; perSheet: number; compose(first: number, tiles: readonly (Buffer | null)[]): { rgb: Buffer; width: number; height: number } },
+  own?: { layout: { tileW: number; tileH: number }; perSheet: number; compose(first: number, tiles: readonly (Buffer | null)[]): { rgb: Buffer; width: number; height: number; count: number } | null },
 ): Promise<{ pictures: { jpeg: Buffer; width: number; height: number; count: number }[]; notes: string[] }> {
   const grid = single || own ? null : planSheets(size.width / size.height, samples.length);
   const plan = own ?? grid;
@@ -471,6 +477,7 @@ async function makePictures(
       // One frame that fails (a broken part of a file, a render that cannot run) leaves its place empty and says why.
       const shot = await shoot(s, tile.width, tile.height, signal).catch((e: unknown): Shot => ({ rgba: e instanceof Error ? e.message : String(e) }));
       for (const n of shot.notes ?? []) said.add(n);
+      if (shot.rgba === LATER) return null;
       if (typeof shot.rgba === 'string') {
         const why = cleanLabel(shot.rgba, 200).replace(/[.\s]+$/, '');
         if (!signal.aborted) failed.set(why, [...(failed.get(why) ?? []), s.label]);
@@ -489,8 +496,9 @@ async function makePictures(
     if (!plan) pictures.push({ jpeg: await toJpeg(env.dir, tiles[0]!, tile.width, tile.height, true, signal), ...tile, count: 1 });
     else {
       for (let i = 0; i < samples.length; i += plan.perSheet) {
-        const sheet = own ? own.compose(i, tiles.slice(i, i + plan.perSheet)) : composeSheet(grid!.layout, samples.slice(i, i + plan.perSheet).map((s, k) => ({ rgb: tiles[i + k], label: s.label })));
-        pictures.push({ jpeg: await toJpeg(env.dir, sheet.rgb, sheet.width, sheet.height, false, signal), width: sheet.width, height: sheet.height, count: Math.min(plan.perSheet, samples.length - i) });
+        const count = Math.min(plan.perSheet, samples.length - i);
+        const sheet = own ? own.compose(i, tiles.slice(i, i + plan.perSheet)) : { ...composeSheet(grid!.layout, samples.slice(i, i + plan.perSheet).map((s, k) => ({ rgb: tiles[i + k], label: s.label }))), count };
+        if (sheet) pictures.push({ jpeg: await toJpeg(env.dir, sheet.rgb, sheet.width, sheet.height, false, signal), width: sheet.width, height: sheet.height, count: sheet.count });
       }
     }
     // Kept only when every frame was read (a failure may pass). The pictures first and their list last: a result is there only when it is whole.
@@ -717,11 +725,13 @@ async function lookAtCuts(file: ProjectFile, req: LookRequest, env: PreviewEnv, 
   const from = req.from === undefined ? 0 : toFrames(req.from, fps, 'from');
   const to = req.to === undefined ? total : toFrames(req.to, fps, 'to');
   if (to <= from) fail('to must be after from.');
+  const began = Date.now();
   const size = { width: doc.settings.width, height: doc.settings.height };
   const all = timelineCuts(doc);
   const inRange = all.filter((c) => c.at >= from && c.at < to);
   const layout = cutSheetLayout(size.width / size.height);
-  const cuts = inRange.slice(0, Math.min(LOOK_MAX_CUTS, layout.rows * LOOK_MAX_CUT_SHEETS));
+  const most = Math.min(LOOK_MAX_CUTS, layout.rows * LOOK_MAX_CUT_SHEETS);
+  let cuts = inRange.slice(0, most);
   const perCut = CUT_SIDE_TILES * 2;
   const label = (frame: number) => timeLabel(frame / fps, 2);
   const samples = cuts.flatMap((cut) => cutFrames(cut, fps).map((frame): Sample => ({ frame, seconds: frame / fps, label: label(frame) })));
@@ -738,6 +748,11 @@ async function lookAtCuts(file: ProjectFile, req: LookRequest, env: PreviewEnv, 
     const real = await resolveUsedMedia(asked, env);
     const keyParts = ['cuts', doc.settings, doc.tracks, doc.clips, doc.media, [...real], Boolean(env.drawTexts), [...(env.cutouts?.(doc) ?? [])], cuts.map((c) => c.n)];
     const outFps = Math.min(60, Math.round(fps));
+    const resolution = Math.min(size.width, size.height) > CUTS_RENDER_SHORT_SIDE ? ('1080p' as const) : ('project' as const);
+    // When the time for one look runs low, no new cut is started: the finished ones are shown, the rest is for the next call.
+    let slowest = 0;
+    let cutBegan = 0;
+    let finished = cuts.length;
     // One short render for each cut, read frame by frame while its tiles are made (they come in order, one at a time).
     let open: { cut: number; outFile: string; workDir: string; failed?: string } | null = null;
     const close = async () => {
@@ -759,15 +774,22 @@ async function lookAtCuts(file: ProjectFile, req: LookRequest, env: PreviewEnv, 
           const i = Math.floor(index.get(s)! / perCut);
           const [start, end] = span(i);
           const said: string[] = [];
+          if (i >= finished) return { rgba: LATER };
           if (open?.cut !== i) {
             await close();
+            if (i > 0) slowest = Math.max(slowest, Date.now() - cutBegan);
+            if (i > 0 && Date.now() - began + slowest * 1.5 + CUTS_TIME_RESERVE_MS > timeLimitMs) {
+              finished = i;
+              return { rgba: LATER };
+            }
+            cutBegan = Date.now();
             const work = `look-work-${randomBytes(6).toString('hex')}`;
             const now = (open = { cut: i, outFile: join(env.dir, `${work}.mp4`), workDir: join(env.dir, `${work}.work`) } as NonNullable<typeof open>);
             try {
               const slice = sliceDoc(viewed, start, end);
               const ready = await readyForExport(slice.doc, slice.notes, { ...env, signal });
               const exportNotes = await runExport(
-                { doc: slice.doc, options: { ratio: 'project', resolution: 'project', fps: outFps, quality: 'small', dynamicRange: 'sdr', captions: 'video' }, texts: ready.texts, outFile: now.outFile, workDir: now.workDir, stamps: ready.stamps, ...(ready.cutouts ? { cutouts: ready.cutouts } : {}) },
+                { doc: slice.doc, options: { ratio: 'project', resolution, fps: outFps, quality: 'small', dynamicRange: 'sdr', captions: 'video' }, texts: ready.texts, outFile: now.outFile, workDir: now.workDir, stamps: ready.stamps, ...(ready.cutouts ? { cutouts: ready.cutouts } : {}) },
                 new LocalFfmpegTarget({ timeoutMs: 120_000, stallMs: 60_000 }),
                 { progress: () => undefined },
                 signal,
@@ -786,29 +808,41 @@ async function lookAtCuts(file: ProjectFile, req: LookRequest, env: PreviewEnv, 
         {
           layout,
           perSheet: layout.rows * perCut,
-          compose: (first, tiles) =>
-            composeCutSheet(
-              layout,
-              cuts.slice(first / perCut, (first + tiles.length) / perCut).map((cut, r) => ({ label: `#${cut.n} ${label(cut.at)}`, tiles: tiles.slice(r * perCut, (r + 1) * perCut).map((rgb, t) => ({ rgb, label: samples[first + r * perCut + t].label })) })),
-            ),
+          compose: (first, tiles) => {
+            const rows = cuts.slice(first / perCut, Math.min(finished, (first + tiles.length) / perCut));
+            if (!rows.length) return null;
+            return { ...composeCutSheet(layout, rows.map((cut, r) => ({ label: `#${cut.n} ${label(cut.at)}`, tiles: tiles.slice(r * perCut, (r + 1) * perCut).map((rgb, t) => ({ rgb, label: samples[first + r * perCut + t].label })) }))), count: rows.length * perCut };
+          },
         },
       );
     } finally {
       await close();
     }
     for (const n of made.notes) notes.add(n);
+    cuts = cuts.slice(0, finished);
   }
+  const outOfTime = cuts.length < Math.min(most, inRange.length);
   // The facts, from the project as it is now (the pictures may be kept ones).
   const first = cuts[0]?.at ?? 0;
   const last = (cuts[cuts.length - 1]?.at ?? 0) + 1;
-  const asks = env.cutSound && cuts.length ? [...cutLevelAsks(doc, cuts), ...cutSoundAsks(doc, { from: first, to: last })] : [];
-  const read = asks.length ? await env.cutSound!.samples(asks, CUTS_SOUND_WAIT_MS).catch(() => new Map<string, Float32Array | null>()) : new Map<string, Float32Array | null>();
+  // Only the sound at the cuts shown is asked for, the levels last: when many wait, the reader lets the oldest go.
+  const asks = env.cutSound && cuts.length ? [...cuts.flatMap((c) => cutSoundAsks(doc, { from: c.at, to: c.at + 1 })), ...cutLevelAsks(doc, cuts)] : [];
+  const none = new Map<string, Float32Array | null>();
+  let stopWait = () => {};
+  const canceled = new Promise<typeof none>((resolve) => {
+    stopWait = () => resolve(none);
+    env.signal?.addEventListener('abort', stopWait);
+  });
+  const read = asks.length && !env.signal?.aborted ? await Promise.race([env.cutSound!.samples(asks, CUTS_SOUND_WAIT_MS).catch(() => none), canceled]) : none;
+  env.signal?.removeEventListener('abort', stopWait);
+  if (env.signal?.aborted) fail(CANCELED);
   if (cuts.length && !env.cutSound) notes.add('The sound at the cuts cannot be read here, so no level is given and no sound cut is flagged.');
   const sound = (a: { key: string }) => read.get(a.key) ?? undefined;
   const report = cutReport(doc, cuts, { sound, words: (a, b) => timelineWords(doc, a, b), issues: cuts.length ? checkPacing(doc, { from: first, to: last, sound }) : [] });
   if (cuts.length && !doc.transcripts?.length) notes.add('No words are listed and no sentence is checked: no file here has a transcript yet. cutroom.generateCaptions on a clip makes one.');
   const shown = cuts.length ? `Cuts ${cuts[0].n} to ${cuts[cuts.length - 1].n}` : 'No cut';
   const rest = inRange[cuts.length];
+  const why = outOfTime ? 'the time for one call ran out after them' : `one call shows at most ${most}`;
   let next = 0;
   return {
     timeline: { id, name: cleanLabel(timelineList(file.doc).find((t) => t.id === id)?.name ?? '', 80), seconds: Math.round(framesToSeconds(total, fps) * 1000) / 1000, fps, ...size },
@@ -823,7 +857,8 @@ async function lookAtCuts(file: ProjectFile, req: LookRequest, env: PreviewEnv, 
       track: cleanLabel(mainPictureTrack(doc)?.name ?? '', 40),
       inRange: inRange.length,
       onTimeline: all.length,
-      ...(rest ? { next: `${shown} are shown, of ${inRange.length} in this range: one call shows at most ${cuts.length}. The next ones: { cuts: true, from: "${label(rest.at)}" }.` } : {}),
+      // (A frame number: a time rounded to hundredths could name the frame before the cut.)
+      ...(rest ? { next: `${shown} are shown, of ${inRange.length} in this range: ${why}. The next ones: { cuts: true, from: ${rest.at} }.` } : {}),
     },
   };
 }

@@ -78,27 +78,31 @@ export function cutsText(r: LookResult, max = MAX_LOOK_CHARS): string {
   const ref = `timeline: ${JSON.stringify(r.timeline!.id)}`;
   const count = c.list.length;
   const shows = count
-    ? `Cut${count === 1 ? '' : 's'} ${c.list[0].cut}${count > 1 ? ` to ${c.list[count - 1].cut}` : ''} of the ${c.onTimeline} on this timeline's main picture track${c.track ? ` (${c.track})` : ''}. Each row of a picture is one cut, with its number and time above it: about 1 s and 0.3 s before it and its last frame, a yellow line at the cut, then its first frame and about 0.3 s and 1 s after, each with its time under it, as the timeline renders them.`
+    ? `Cut${count === 1 ? '' : 's'} ${c.list[0].cut}${count > 1 ? ` to ${c.list[count - 1].cut}` : ''} of the ${c.onTimeline} on this timeline's main picture track${c.track ? ` (${JSON.stringify(c.track)})` : ''}. Each row of a picture is one cut, with its number and time above it: about 1 s and 0.3 s before it and its last frame, a yellow line at the cut, then its first frame and about 0.3 s and 1 s after, each with its time under it, as the timeline renders them.`
     : c.onTimeline
       ? `No cut from ${r.from} to ${r.to}: the main picture track has ${c.onTimeline} cut${c.onTimeline === 1 ? '' : 's'} elsewhere.`
       : 'The main picture track has no cut: it is one shot, or empty.';
   const times = 'Timeline time: "at" is the first frame after the cut, and "frame" the same moment in frames. "before" and "after" name the clip either side, its file and the FILE\'s own times. Levels are dBFS over the last and first 0.05 s. These are facts, not a verdict: a cut can break a sentence on purpose.';
   let seen = 0;
   const pictures = r.pictures.map((p, i) => ({ picture: i + 1, width: p.width, height: p.height, cuts: c.list.slice(seen, (seen += p.frames.length / (CUT_SIDE_TILES * 2))).map((x) => x.cut) }));
-  const build = (words: boolean) =>
+  // `listed`: how many cuts have their facts in the text (all of them, unless they cannot fit).
+  const build = (words: boolean, listed = count) =>
     JSON.stringify({
       ok: true,
       timeline: r.timeline,
       shows,
       ...(count ? { times } : {}),
       pictures,
-      cuts: words ? c.list : c.list.map(({ words: _words, ...x }) => x),
+      cuts: (words ? c.list : c.list.map(({ words: _words, ...x }) => x)).slice(0, listed),
       ...(r.notes.length || !words ? { notes: [...r.notes.slice(0, MAX_NOTES).map((n) => (n.length > MAX_NOTE_CHARS ? `${n.slice(0, MAX_NOTE_CHARS)} ...` : n)), ...(words ? [] : ['The words are left out here to keep this answer short.'])] } : {}),
-      next: `${c.next ? `${c.next} ` : ''}A cut closer: { ${ref}, from, to } around its time shows every frame; render_preview plays it with its sound.`,
+      next: `${listed < count ? `The facts of cuts ${c.list[listed].cut} to ${c.list[count - 1].cut} did not fit this answer: { cuts: true, from: ${c.list[listed].frame} } lists them, and the cuts after them. ` : c.next ? `${c.next} ` : ''}A cut closer: { ${ref}, from, to } around its time shows every frame; render_preview plays it with its sound.`,
       totals: c.totals,
     });
-  const text = build(true);
-  return text.length <= max ? text : build(false);
+  let text = build(true);
+  if (text.length > max) text = build(false);
+  // Never past the limit: fewer cuts in the text, and how to get the rest.
+  for (let listed = count - 1; text.length > max && listed >= 1; listed -= 1) text = build(false, listed);
+  return text;
 }
 
 const error = (message: string): ToolResult => ({ content: [{ type: 'text', text: JSON.stringify({ ok: false, error: message }) }], isError: true });

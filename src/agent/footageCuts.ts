@@ -1,4 +1,4 @@
-import { clipEnd, clipHasSound, framesToSeconds, mainPictureTrack, playsOn, rmsDb, sourceSeconds, type Clip, type CutSoundAsk, type CutSoundLookup, type Doc, type PacingIssue, type TranscriptTuple } from '../core';
+import { clipEnd, clipHasSound, framesToSeconds, mainPictureTrack, playsOn, rmsDb, sourceSeconds, type Clip, type CutSoundAsk, type CutSoundLookup, type Doc, type MediaItem, type PacingIssue, type Track, type TranscriptTuple } from '../core';
 import { cleanLabel } from '../api/session';
 import { timeLabel } from './footageSheet';
 
@@ -22,6 +22,10 @@ export const SENTENCE_GAP_SECONDS = 0.6;
 /** Words listed either side of a cut, from at most this many seconds of its own two shots. */
 const WORDS_LISTED = 6;
 const WORDS_SECONDS = 4;
+/** A cut on many tracks at once: this many sentence findings and pacing findings are spelled out, the rest counted. */
+const SENTENCES_LISTED = 2;
+const CHECKS_LISTED = 3;
+const CHECK_CHARS = 300;
 
 export interface TimelineCut {
   /** Its number on the timeline, from 1. */
@@ -87,6 +91,61 @@ export function cutFrames(cut: TimelineCut, fps: number): number[] {
 
 type CutDoc = Pick<Doc, 'settings' | 'tracks' | 'clips' | 'media'> & Partial<Pick<Doc, 'transcripts'>>;
 
+/** A file's speech, ready to search: the spoken words in order of time, their start times, and whether any ends a sentence. */
+interface Speech {
+  words: TranscriptTuple[];
+  starts: number[];
+  marks: boolean;
+}
+
+/** What every cut of one report looks up, made once: a timeline can have thousands of clips and a transcript tens of thousands of words. */
+interface Prepared {
+  doc: CutDoc;
+  tracks: Map<string, Track>;
+  media: Map<string, MediaItem>;
+  startsAt: Map<number, Clip[]>;
+  endsAt: Map<number, Clip[]>;
+  speech(mediaId: string | null): Speech | null;
+}
+
+function prepare(doc: CutDoc): Prepared {
+  const startsAt = new Map<number, Clip[]>();
+  const endsAt = new Map<number, Clip[]>();
+  const add = (map: Map<number, Clip[]>, at: number, c: Clip) => map.set(at, [...(map.get(at) ?? []), c]);
+  for (const c of doc.clips) {
+    add(startsAt, c.start, c);
+    add(endsAt, clipEnd(c), c);
+  }
+  const heard = new Map<string, Speech | null>();
+  return {
+    doc,
+    tracks: new Map(doc.tracks.map((t) => [t.id, t])),
+    media: new Map(doc.media.map((m) => [m.id, m])),
+    startsAt,
+    endsAt,
+    speech(mediaId) {
+      if (!mediaId) return null;
+      if (!heard.has(mediaId)) {
+        const words = spoken(doc.transcripts?.find((t) => t.mediaId === mediaId)?.words ?? []).sort((a, b) => a[1] - b[1]);
+        heard.set(mediaId, words.length ? { words, starts: words.map((w) => w[1]), marks: words.some(([text]) => SENTENCE_END.test(text.trim())) } : null);
+      }
+      return heard.get(mediaId) ?? null;
+    },
+  };
+}
+
+/** The first index of a sorted list whose value is not under `x` (its length when all are). */
+function firstFrom(sorted: readonly number[], x: number): number {
+  let lo = 0;
+  let hi = sorted.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (sorted[mid] < x) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
 interface Sounding {
   clip: Clip;
   /** Its sound ends at the cut, starts there, or plays across it (also: the same source plays on in the next clip). */
@@ -102,14 +161,16 @@ function ask(path: string, from: number, seconds: number): CutSoundAsk | undefin
 }
 
 /** Every clip heard just before or just after a timeline frame, on any track, with the sound to read of it. */
-function soundingAt(doc: CutDoc, at: number): Sounding[] {
+function soundingAt(p: Prepared, at: number): Sounding[] {
+  const doc = p.doc;
   const fps = doc.settings.fps;
   const heard = doc.clips.filter((c) => {
-    const track = doc.tracks.find((t) => t.id === c.trackId);
-    return track && c.start <= at && clipEnd(c) >= at && clipHasSound(doc, c, track);
+    if (c.start > at || clipEnd(c) < at) return false;
+    const track = p.tracks.get(c.trackId);
+    return track && clipHasSound(doc, c, track);
   });
   return heard.map((clip): Sounding => {
-    const path = doc.media.find((m) => m.id === clip.mediaId)!.path;
+    const path = p.media.get(clip.mediaId!)!.path;
     const t = sourceSeconds(clip, at, fps);
     const ends = clipEnd(clip) === at;
     const starts = clip.start === at;
@@ -123,7 +184,8 @@ function soundingAt(doc: CutDoc, at: number): Sounding[] {
 /** The sound to read for these cuts' levels (a few hundredths of a second either side of each), each window once. */
 export function cutLevelAsks(doc: CutDoc, cuts: readonly TimelineCut[]): CutSoundAsk[] {
   const out = new Map<string, CutSoundAsk>();
-  for (const cut of cuts) for (const s of soundingAt(doc, cut.at)) for (const a of [s.before, s.after]) if (a) out.set(a.key, a);
+  const p = prepare(doc);
+  for (const cut of cuts) for (const s of soundingAt(p, cut.at)) for (const a of [s.before, s.after]) if (a) out.set(a.key, a);
   return [...out.values()];
 }
 
@@ -135,8 +197,9 @@ function together(levels: readonly (number | undefined)[]): number | undefined {
 
 const dbText = (v: number | undefined) => (v === undefined ? 'not read' : v <= -90 ? 'silent' : `${Math.round(v)} dB`);
 
-function cutSound(doc: CutDoc, at: number, sound: CutSoundLookup): { text: string; hard: boolean } {
-  const list = soundingAt(doc, at);
+function cutSound(p: Prepared, at: number, sound: CutSoundLookup): { text: string; hard: boolean } {
+  const doc = p.doc;
+  const list = soundingAt(p, at);
   if (!list.length) return { text: 'no sound either side', hard: false };
   const level = (s: Sounding, a: CutSoundAsk | undefined) => {
     const x = a ? sound(a) : undefined;
@@ -159,7 +222,7 @@ function cutSound(doc: CutDoc, at: number, sound: CutSoundLookup): { text: strin
   const loud = (role: 'ends' | 'starts') => list.some((s) => s.role === role && !fades(s) && (level(s, role === 'ends' ? s.before : s.after) ?? -100) >= CUT_LOUD_DB);
   const [end, start] = [loud('ends'), loud('starts')];
   const hard = !unread && !runsOn.length && (end || start);
-  const name = (s: Sounding) => cleanLabel(doc.media.find((m) => m.id === s.clip.mediaId)?.name, 40);
+  const name = (s: Sounding) => JSON.stringify(cleanLabel(p.media.get(s.clip.mediaId!)?.name, 40));
   const tail = hard
     ? `; loud sound is cut hard ${end && start ? 'on both sides' : end ? 'before the cut' : 'after the cut'}: nothing runs on`
     : runsOn.length
@@ -185,35 +248,39 @@ function spoken(words: readonly TranscriptTuple[]): TranscriptTuple[] {
 }
 
 /** Whether speech is cut at this frame: a clip with a transcript that stops before its sentence ends, or starts inside one. */
-function cutSentence(doc: CutDoc, at: number): string | undefined {
-  const fps = doc.settings.fps;
+function cutSentence(p: Prepared, at: number): string | undefined {
+  const fps = p.doc.settings.fps;
   const out: string[] = [];
-  const speech = doc.clips.flatMap((clip) => {
-    const track = doc.tracks.find((t) => t.id === clip.trackId);
-    const words = spoken(doc.transcripts?.find((t) => t.mediaId === clip.mediaId)?.words ?? []);
-    return track && words.length && clipHasSound(doc, clip, track) ? [{ clip, words, marks: words.some(([text]) => SENTENCE_END.test(text.trim())) }] : [];
-  });
+  // Only the clips that end or start here, each with its file's speech (made once for the report).
+  const speaking = (clips: readonly Clip[] | undefined) =>
+    (clips ?? []).flatMap((clip) => {
+      const track = p.tracks.get(clip.trackId);
+      const speech = p.speech(clip.mediaId);
+      return track && speech && clipHasSound(p.doc, clip, track) ? [{ clip, ...speech }] : [];
+    });
+  const ending = speaking(p.endsAt.get(at));
+  const starting = speaking(p.startsAt.get(at));
   const ended = (w: TranscriptTuple) => SENTENCE_END.test(w[0].trim());
-  for (const { clip, words, marks } of speech) {
-    const t = sourceSeconds(clip, at, fps);
-    if (clipEnd(clip) === at && !speech.some((s) => s.clip.start === at && s.clip.trackId === clip.trackId && playsOn(clip, s.clip))) {
-      const i = words.findLastIndex((w) => w[1] < t - 1e-6);
-      const last = i >= 0 && words[i][1] >= sourceSeconds(clip, clip.start, fps) - 1e-6 ? words[i] : undefined;
-      const next = words[i + 1];
-      // (A word the cut is inside is the pacing check's "Cut mid-word".)
-      if (last && !ended(last) && (marks ? true : next !== undefined && next[1] - last[2] < SENTENCE_GAP_SECONDS)) {
-        out.push(`may be unfinished: no sentence end after "${said(words.slice(Math.max(0, i - 2), i + 1))}"${next ? `, the file goes on with "${onward(words.slice(i + 1, i + 3))}"` : ''}`);
-      }
-    }
-    if (clip.start === at && !speech.some((s) => clipEnd(s.clip) === at && s.clip.trackId === clip.trackId && playsOn(s.clip, clip))) {
-      const i = words.findIndex((w) => w[1] >= t - 1e-6);
-      const first = i >= 0 && words[i][1] < sourceSeconds(clip, clipEnd(clip), fps) ? words[i] : undefined;
-      const prev = i > 0 ? words[i - 1] : undefined;
-      if (first && prev && !ended(prev) && (marks ? true : first[1] - prev[2] < SENTENCE_GAP_SECONDS)) {
-        out.push(`may start inside a sentence: in the file "${said(words.slice(Math.max(0, i - 2), i))}" comes before "${onward(words.slice(i, i + 2))}"`);
-      }
+  for (const { clip, words, starts, marks } of ending) {
+    if (starting.some((s) => s.clip.trackId === clip.trackId && playsOn(clip, s.clip))) continue;
+    const i = firstFrom(starts, sourceSeconds(clip, at, fps) - 1e-6) - 1;
+    const last = i >= 0 && words[i][1] >= sourceSeconds(clip, clip.start, fps) - 1e-6 ? words[i] : undefined;
+    const next = words[i + 1];
+    // (A word the cut is inside is the pacing check's "Cut mid-word".)
+    if (last && !ended(last) && (marks ? true : next !== undefined && next[1] - last[2] < SENTENCE_GAP_SECONDS)) {
+      out.push(`may be unfinished: no sentence end after "${said(words.slice(Math.max(0, i - 2), i + 1))}"${next ? `, the file goes on with "${onward(words.slice(i + 1, i + 3))}"` : ''}`);
     }
   }
+  for (const { clip, words, starts, marks } of starting) {
+    if (ending.some((s) => s.clip.trackId === clip.trackId && playsOn(s.clip, clip))) continue;
+    const i = firstFrom(starts, sourceSeconds(clip, at, fps) - 1e-6);
+    const first = i < words.length && words[i][1] < sourceSeconds(clip, clipEnd(clip), fps) ? words[i] : undefined;
+    const prev = i > 0 ? words[i - 1] : undefined;
+    if (first && prev && !ended(prev) && (marks ? true : first[1] - prev[2] < SENTENCE_GAP_SECONDS)) {
+      out.push(`may start inside a sentence: in the file "${said(words.slice(Math.max(0, i - 2), i))}" comes before "${onward(words.slice(i, i + 2))}"`);
+    }
+  }
+  if (out.length > SENTENCES_LISTED) out.splice(SENTENCES_LISTED, out.length, `and ${out.length - SENTENCES_LISTED} more on other tracks`);
   return out.length ? out.join('; ') : undefined;
 }
 
@@ -255,6 +322,7 @@ export interface CutFactsOptions {
 /** The facts about each of these cuts, and their totals. */
 export function cutReport(doc: CutDoc, cuts: readonly TimelineCut[], o: CutFactsOptions): CutReport {
   const fps = doc.settings.fps;
+  const p = prepare(doc);
   const time = (seconds: number) => timeLabel(seconds, 2);
   const length = (frames: number) => `${Math.round(framesToSeconds(frames, fps) * 10) / 10} s`;
   let sentences = 0;
@@ -262,19 +330,20 @@ export function cutReport(doc: CutDoc, cuts: readonly TimelineCut[], o: CutFacts
   const list = cuts.map((cut): CutFacts => {
     const shot = (clip: Clip | null, from: number, to: number, other: Clip | null) => {
       if (!clip) return `nothing on the track for ${length(to - from)} (black unless a track above shows)`;
-      const media = doc.media.find((m) => m.id === clip.mediaId);
-      if (!media) return `${clip.id}: ${clip.text?.trim() ? `text "${cleanLabel(clip.text, 30)}"` : 'a clip without a file'}, shot ${length(to - from)}`;
-      const first = doc.clips.find((c) => c.trackId === clip.trackId && c.start === from) ?? clip;
-      const last = doc.clips.find((c) => c.trackId === clip.trackId && clipEnd(c) === to) ?? clip;
+      const id = cleanLabel(clip.id, 60);
+      const media = clip.mediaId ? p.media.get(clip.mediaId) : undefined;
+      if (!media) return `${id}: ${clip.text?.trim() ? `text ${JSON.stringify(cleanLabel(clip.text, 30))}` : 'a clip without a file'}, shot ${length(to - from)}`;
+      const first = p.startsAt.get(from)?.find((c) => c.trackId === clip.trackId) ?? clip;
+      const last = p.endsAt.get(to)?.find((c) => c.trackId === clip.trackId) ?? clip;
       const source = clip.hold ? `a freeze of ${time(sourceSeconds(clip, clip.start, fps))}` : `${time(sourceSeconds(first, from, fps))} to ${time(sourceSeconds(last, to, fps))}`;
-      return `${clip.id}: ${other?.mediaId === media.id && clip === cut.after ? 'same file' : cleanLabel(media.name, 60)}, ${source}, shot ${length(to - from)}`;
+      return `${id}: ${other?.mediaId === media.id && clip === cut.after ? 'same file' : JSON.stringify(cleanLabel(media.name, 60))}, ${source}, shot ${length(to - from)}`;
     };
     // (Inside the cut's own two shots: the words of the shot before last are not this cut's.)
     const lastWords = o.words(Math.max(cut.from, cut.at - Math.round(WORDS_SECONDS * fps)), cut.at).slice(-WORDS_LISTED);
     const firstWords = o.words(cut.at, Math.min(cut.to, cut.at + Math.round(WORDS_SECONDS * fps))).slice(0, WORDS_LISTED);
     const checks = o.issues.filter((i) => i.at === cut.at && CUT_CHECKS.has(i.kind));
-    const sentence = cutSentence(doc, cut.at);
-    const sound = cutSound(doc, cut.at, o.sound);
+    const sentence = cutSentence(p, cut.at);
+    const sound = cutSound(p, cut.at, o.sound);
     if (sentence || checks.some((i) => i.kind === 'midWord')) sentences += 1;
     if (sound.hard || checks.some((i) => i.kind === 'audioPop')) sounds += 1;
     return {
@@ -286,7 +355,7 @@ export function cutReport(doc: CutDoc, cuts: readonly TimelineCut[], o: CutFacts
       ...(lastWords.length || firstWords.length ? { words: `${lastWords.length ? `"${lastWords.join(' ')}"` : 'no words'} | ${firstWords.length ? `"${firstWords.join(' ')}"` : 'no words'}` } : {}),
       ...(sentence ? { sentence } : {}),
       sound: sound.text,
-      ...(checks.length ? { checks: checks.map((i) => i.message) } : {}),
+      ...(checks.length ? { checks: [...checks.slice(0, CHECKS_LISTED).map((i) => cleanLabel(i.message, CHECK_CHARS)), ...(checks.length > CHECKS_LISTED ? [`and ${checks.length - CHECKS_LISTED} more`] : [])] } : {}),
     };
   });
   const lengths = shotSeconds(cuts, fps).sort((a, b) => a - b);
