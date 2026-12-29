@@ -238,6 +238,37 @@ const unq = (s: string) => s.replace(/'\\''/g, "'");
 const listQ = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
 
 /**
+ * The part of each source file that these steps read, in seconds of the file: from the first -ss to
+ * the last end, which is its -t or the end the step gives for that input (`ends`). Null: all of it.
+ */
+export function usedParts(steps: readonly { args: readonly string[]; ends?: readonly (number | undefined)[] }[], isSource: (path: string) => boolean): Map<string, { from: number; to: number } | null> {
+  const parts = new Map<string, { from: number; to: number } | null>();
+  for (const { args, ends } of steps) {
+    let ss = NaN;
+    let t = NaN;
+    let input = 0;
+    for (let i = 0; i < args.length; i += 1) {
+      if (args[i] === '-ss') ss = Number(args[i + 1]);
+      else if (args[i] === '-t') t = Number(args[i + 1]);
+      else if (args[i] === '-i') {
+        const a = args[i + 1] ?? '';
+        const p = a.startsWith('file:') ? a.slice(5) : '';
+        const to = Number.isFinite(t) ? ss + t : ends?.[input] ?? NaN;
+        if (p && isAbsolute(p) && isSource(p)) {
+          const had = parts.get(p);
+          const part = Number.isFinite(ss) && Number.isFinite(to) ? { from: ss, to } : null;
+          parts.set(p, had === null || !part ? null : had ? { from: Math.min(had.from, part.from), to: Math.max(had.to, part.to) } : part);
+        }
+        ss = NaN;
+        t = NaN;
+        input += 1;
+      }
+    }
+  }
+  return parts;
+}
+
+/**
  * An export's steps on a render machine: the first call opens a job (kept for the export's later
  * calls: the loudness pass and its final step), each call sends the files its steps read that are not
  * there yet and runs the steps; the finished file comes back into the export's temporary file.
@@ -349,7 +380,7 @@ export class RemoteExportTarget implements RenderTarget {
     const uploads: JobFile[] = [];
     const finals: string[] = [];
     const built = steps.map((st) => (st.build ? st.build() : { args: st.args ?? [], files: [] }));
-    await this.cutSegments(built.map((b) => b.args), signal);
+    await this.cutSegments(usedParts(built, (p) => !inside(this.o.workDir, p) && !this.segs.has(p)), signal);
     const mapped = [];
     for (const [i, step] of steps.entries()) mapped.push(await this.mapStep(step, built[i], uploads, finals));
     // Work files an earlier call made on the machine are there already; only real local files go.
@@ -373,31 +404,11 @@ export class RemoteExportTarget implements RenderTarget {
   }
 
   /**
-   * Source files read only in part (every input of them has -ss and -t): the union of those parts is
+   * Source files read only in part (`usedParts`): the union of those parts is
    * cut as one segment (segment.ts) and sent instead of the file. Decided at the first call (the later
    * calls of an export read only Cutroom's own work files).
    */
-  private async cutSegments(stepsArgs: readonly (readonly string[])[], signal: AbortSignal): Promise<void> {
-    const windows = new Map<string, { from: number; to: number } | null>();
-    for (const args of stepsArgs) {
-      let ss: number | null = null;
-      let t: number | null = null;
-      for (let i = 0; i < args.length; i += 1) {
-        if (args[i] === '-ss') ss = Number(args[i + 1]);
-        else if (args[i] === '-t') t = Number(args[i + 1]);
-        else if (args[i] === '-i') {
-          const a = args[i + 1] ?? '';
-          const p = a.startsWith('file:') ? a.slice(5) : '';
-          if (p && isAbsolute(p) && !inside(this.o.workDir, p) && !this.segs.has(p)) {
-            const w = windows.get(p);
-            const part = ss !== null && t !== null && Number.isFinite(ss) && Number.isFinite(t) ? { from: ss, to: ss + t } : null;
-            windows.set(p, w === null || !part ? null : w ? { from: Math.min(w.from, part.from), to: Math.max(w.to, part.to) } : part);
-          }
-          ss = null;
-          t = null;
-        }
-      }
-    }
+  private async cutSegments(windows: ReadonlyMap<string, { from: number; to: number } | null>, signal: AbortSignal): Promise<void> {
     if (!windows.size) return;
     const dir = `${this.o.downloadDir}-seg`;
     await mkdir(dir, { recursive: true, mode: 0o700 });

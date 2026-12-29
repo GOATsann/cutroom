@@ -49,7 +49,12 @@ export interface RenderStep {
    * A segment. Without an encoder it is built in its canonical form (the reference encoder,
    * export/sdrEncoder.ts); a target that found another encoder for an SDR segment names it.
    */
-  build?: (encoder?: SdrEncoder) => { args: readonly string[]; files: readonly { path: string; content: string }[] };
+  build?: (encoder?: SdrEncoder) => {
+    args: readonly string[];
+    files: readonly { path: string; content: string }[];
+    /** Per input, in order: where its reading ends in the file (seconds), when no -t says so (export/frames.ts). */
+    ends?: readonly (number | undefined)[];
+  };
   /** Output frames this step writes (0 for a step that only joins). */
   frames: number;
   /**
