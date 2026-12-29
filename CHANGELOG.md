@@ -12,6 +12,7 @@ The first public version.
 
 ### Added
 
+- Export: a phone clip recorded with spatial audio exports. Its first sound stream is one ffmpeg cannot read, and that stopped the whole export; the stereo stream beside it is used.
 - Claude's preview of a range that starts right at a transition renders (it was refused as a damaged project).
 - When a render fails, the message says what went wrong (the first line that names the cause), not the last lines a graphics driver printed.
 - Feedback: tell your agent what bothers you about Cutroom, and it writes a report. You read it, change it and post it as an issue on GitHub; Cutroom sends nothing by itself.

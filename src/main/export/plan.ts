@@ -163,6 +163,12 @@ export interface PlanInputs {
   maxSegmentFrames?: number;
   /** This ffmpeg's alimiter can take back its look-ahead (`latency`, FFmpeg 5.1 and later). Default true. */
   limiterLatency?: boolean;
+  /**
+   * The sound stream of a media file, by media id, counted among its audio streams, where it is
+   * not the first (main/soundStream.ts: a phone's spatial-audio clip can start with a stream ffmpeg
+   * cannot decode, with the stereo one after it).
+   */
+  soundStreams?: ReadonlyMap<string, number>;
   /** Audio kit: ducking envelopes and Enhance voice copies (export/audioKitPlan.ts). */
   audioKit?: AudioKitInputs;
   /**
@@ -1603,10 +1609,13 @@ export function buildExportPlan(project: Doc, options: ExportOptions, inputs: Pl
       // Enhance voice: the processed copy the preview plays (same times as the file), never the filters again.
       const enhanced = clip.audioKit?.enhance ? inputs.audioKit?.enhanced.get(u.m!.id) : undefined;
       const idx = addInput(enhanced ?? u.m!.path, ['-ss', fix(seek), '-t', fix(srcDur + 2)]);
+      // The file's sound: its first stream that can be decoded (an Enhance voice copy has one stream).
+      const stream = enhanced ? 0 : (inputs.soundStreams?.get(u.m!.id) ?? 0);
+      const sound = stream > 0 ? `${idx}:a:${stream}` : `${idx}:a`;
       const chain = [`atrim=start=${fix(srcStart - seek)}:duration=${fix(srcDur)}`, 'asetpts=PTS-STARTPTS', `aformat=sample_fmts=fltp:sample_rates=${SAMPLE_RATE}:channel_layouts=stereo`];
       if (curved) {
         // The steps run between the cut source and the rest of this chain.
-        graph.push(`[${idx}:a]${chain.join(',')}[${ci}]`, ...curved.lines);
+        graph.push(`[${sound}]${chain.join(',')}[${ci}]`, ...curved.lines);
         chain.length = 0;
         chain.push('anull');
         soundInput.set(clip.id, co);
@@ -1648,7 +1657,7 @@ export function buildExportPlan(project: Doc, options: ExportOptions, inputs: Pl
       }
       chain.push(`asetpts=PTS+${sec(a - w0)}/TB`, 'aresample=async=1:first_pts=0', 'apad', `atrim=end_sample=${segSamples}`);
       const al = label('a');
-      graph.push(`[${soundInput.get(clip.id) ?? `${idx}:a`}]${chain.join(',')}[${al}]`);
+      graph.push(`[${soundInput.get(clip.id) ?? sound}]${chain.join(',')}[${al}]`);
       sounds.push(al);
       // The bleep tone, at the clip's gain, where its tone bleeps are (its t runs with the clip's part).
       if (kit.toneGate) {

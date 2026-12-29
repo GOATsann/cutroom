@@ -1,18 +1,27 @@
-import { describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Editor, ProjectFileError, type Author, type CommandBody } from '../../src/core';
 import { sliceDoc } from '../../src/agent/preview';
 import { runFfmpeg } from '../../src/agent/mediaOps';
 import { FfmpegStderr, ffmpegErrorText } from '../../src/main/ffmpegError';
 import { findTool } from '../../src/main/ffprobe';
+import { parseAudioDecoders, pickSoundStream, soundStreamOf } from '../../src/main/soundStream';
+import { runExport } from '../../src/main/export/job';
+import { LocalFfmpegTarget } from '../../src/main/export/target';
 
 /**
  * Render errors found in real edits, each with the smallest timeline that had it:
+ * - a file whose first sound stream ffmpeg cannot decode (a phone's spatial audio) stopped the export;
  * - a preview that starts at a crossfade was refused as a damaged project;
  * - "ffmpeg failed: ..." gave the graphics driver's last lines, not the cause.
  */
 
 const USER: Author = { kind: 'user', name: 'You' };
 const ffmpeg = findTool('ffmpeg');
+const ffprobe = findTool('ffprobe');
 
 describe('what ffmpeg said went wrong', () => {
   // What a failed run with libplacebo prints on a Mac (shortened): the cause sits between the driver's lines.
@@ -126,5 +135,126 @@ describe('a preview that starts where a crossfade ends', () => {
     // A range cut inside a crossfade keeps what fits of it.
     const inside = sliceDoc(file, 117, 150).doc.clips;
     expect(inside.map((c) => [c.id, c.start, c.transitionIn?.length])).toEqual([['b', 0, undefined], ['c', 3, 3]]);
+  });
+});
+
+describe('the sound of a file with more than one sound stream', () => {
+  it('reads which audio codecs ffmpeg can decode', () => {
+    const listed = [
+      'Codecs:',
+      ' D..... = Decoding supported',
+      ' ..A... = Audio codec',
+      ' -------',
+      ' D.VI.S 012v                 Uncompressed 4:2:2 10-bit',
+      ' DEA.L. aac                  AAC (Advanced Audio Coding) (decoders: aac aac_fixed) (encoders: aac)',
+      ' D.AI.S apac                 Marian\'s A-pac audio',
+      ' ..A.L. apple_apac           Apple Positional Audio Codec',
+      ' .EA.L. codec2               codec2 (very low bitrate speech codec)',
+      ' DEAI.S pcm_s16le            PCM signed 16-bit little-endian',
+    ].join('\n');
+    expect([...parseAudioDecoders(listed)]).toEqual(['aac', 'apac', 'pcm_s16le']);
+  });
+
+  it('is the first stream that can be decoded', () => {
+    const can = new Set(['aac', 'pcm_s16le']);
+    expect(pickSoundStream([{ codec_name: 'apple_apac' }, { codec_name: 'aac' }], can)).toBe(1);
+    expect(pickSoundStream([{ codec_name: 'aac' }, { codec_name: 'apple_apac' }], can)).toBe(0);
+    expect(pickSoundStream([{}, { codec_name: 'apple_apac' }, { codec_name: 'pcm_s16le' }, { codec_name: 'aac' }], can)).toBe(2);
+    // Nothing to choose: the first (ffmpeg then names the codec it cannot decode).
+    expect(pickSoundStream([{ codec_name: 'apple_apac' }], can)).toBe(0);
+    expect(pickSoundStream([], can)).toBe(0);
+    expect(pickSoundStream([{ codec_name: 'apple_apac' }, { codec_name: 'aac' }], null)).toBe(0);
+  });
+
+  describe.skipIf(!ffmpeg || !ffprobe)('in an export', () => {
+    let dir = '';
+    let spatial = '';
+    let plain = '';
+    beforeAll(() => {
+      dir = mkdtempSync(join(tmpdir(), 'cutroom-render-fixes-'));
+      spatial = join(dir, 'spatial.mp4');
+      plain = join(dir, 'plain.mp4');
+      const make = (out: string) => {
+        const r = spawnSync(
+          ffmpeg!,
+          ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=30:d=2', '-f', 'lavfi', '-i', 'sine=f=330:r=48000:d=2', '-f', 'lavfi', '-i', 'sine=f=880:r=48000:d=2', '-map', '0:v', '-map', '1:a', '-map', '2:a', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-ac', '2', '-f', 'mp4', out],
+          { timeout: 60_000 },
+        );
+        if (r.status !== 0) throw new Error(String(r.stderr));
+      };
+      make(spatial);
+      make(plain);
+      // As a phone's spatial-audio clip: the first sound stream is one ffmpeg has no decoder for, the
+      // second is plain stereo AAC. ffmpeg cannot write such a stream, so the first sound track's
+      // header (after the sound data) is changed: its codec name "mp4a" to the positional codec's
+      // ("apac"), and its AAC settings ("esds", which would still say AAC) to a box readers skip.
+      const bytes = readFileSync(spatial);
+      const name = bytes.indexOf('mp4a', bytes.lastIndexOf('moov'), 'latin1');
+      const settings = bytes.indexOf('esds', name, 'latin1');
+      if (name < 0 || settings < 0) throw new Error('The test file has no AAC track header.');
+      bytes.write('apac', name, 'latin1');
+      bytes.write('skip', settings, 'latin1');
+      writeFileSync(spatial, bytes);
+    }, 120_000);
+    afterAll(() => {
+      if (dir) rmSync(dir, { recursive: true, force: true });
+    });
+
+    /** The loudest tone in a file's sound, in Hz (by counting zero crossings of its first channel). */
+    const tone = (file: string): number => {
+      const r = spawnSync(ffmpeg!, ['-v', 'error', '-i', file, '-map', '0:a:0', '-ac', '1', '-ar', '48000', '-f', 's16le', '-'], { timeout: 60_000, maxBuffer: 1 << 26 });
+      if (r.status !== 0) throw new Error(String(r.stderr));
+      const pcm = r.stdout as Buffer;
+      const n = Math.floor(pcm.length / 2);
+      let crossings = 0;
+      let loud = 0;
+      for (let i = 1; i < n; i += 1) {
+        const a = pcm.readInt16LE((i - 1) * 2);
+        const b = pcm.readInt16LE(i * 2);
+        if (a < 0 !== b < 0) crossings += 1;
+        loud = Math.max(loud, Math.abs(b));
+      }
+      expect(loud, 'the export has sound').toBeGreaterThan(1000);
+      return (crossings / 2 / n) * 48000;
+    };
+
+    const exportOf = async (path: string, name: string) => {
+      const ed = new Editor();
+      const run = (body: CommandBody) => ed.apply(body, { author: USER, baseVersion: ed.version });
+      const v = ed.doc.tracks.find((t) => t.kind === 'video')!.id;
+      run({ type: 'setSettings', settings: { width: 320, height: 180, fps: 30 } });
+      run({ type: 'addMedia', media: { id: 'm', path, name: `${name}.mp4`, kind: 'video', probe: { durationSec: 2, hasVideo: true, hasAudio: true, width: 320, height: 180, fps: 30 }, proxy: null } });
+      run({ type: 'addClip', clip: { id: 'c', trackId: v, mediaId: 'm', start: 0, in: 0, out: 45 } });
+      const out = join(dir, `${name}-out.mp4`);
+      await runExport(
+        { doc: ed.doc, options: { ratio: 'project', resolution: 'project', fps: 30, quality: 'small', dynamicRange: 'sdr', captions: 'video' }, texts: [], outFile: out, workDir: join(dir, `work-${name}`), stamps: new Map(), apple: null, log: () => undefined },
+        new LocalFfmpegTarget({ timeoutMs: 90_000, stallMs: 60_000 }),
+        { progress: () => undefined },
+        new AbortController().signal,
+      );
+      expect(existsSync(out)).toBe(true);
+      return out;
+    };
+
+    it('the test file is what it should be: ffmpeg cannot decode its first sound stream', () => {
+      const r = spawnSync(ffmpeg!, ['-v', 'error', '-nostdin', '-i', spatial, '-filter_complex', '[0:a]anull[a]', '-map', '[a]', '-f', 'null', '-'], { timeout: 60_000 });
+      expect(r.status).not.toBe(0);
+      expect(ffmpegErrorText(String(r.stderr))).toMatch(/no decoder|Error binding an input stream|Invalid data|not supported|could not find codec parameters|matches no streams/i);
+    });
+
+    it('the stereo stream after it is the sound, and the export works (it failed: "ffmpeg failed")', async () => {
+      expect(await soundStreamOf(spatial)).toBe(1);
+      expect(await soundStreamOf(plain)).toBe(0);
+      // The second stream's 880 Hz, not nothing and not an error.
+      const hz = tone(await exportOf(spatial, 'spatial'));
+      expect(hz).toBeGreaterThan(840);
+      expect(hz).toBeLessThan(920);
+    }, 120_000);
+
+    it('a file whose streams can all be decoded keeps its first one', async () => {
+      const hz = tone(await exportOf(plain, 'plain'));
+      expect(hz).toBeGreaterThan(310);
+      expect(hz).toBeLessThan(350);
+    }, 120_000);
   });
 });
