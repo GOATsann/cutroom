@@ -1,6 +1,6 @@
 import { chmod, mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { CommandError, Editor, clipEnd, looseNote, exportAnimations, framesToSeconds, renderStatusText, timelineDuration, type CommandBody, type Doc, type ProjectFile, type RenderStatus } from '../core';
+import { CommandError, Editor, clipEnd, looseNote, exportAnimations, framesToSeconds, renderStatusText, tidyTransitions, timelineDuration, type CommandBody, type Doc, type ProjectFile, type RenderStatus } from '../core';
 import type { DynamicRange, TextDrawingMessage } from '../shared/export';
 import { runExport } from '../main/export/job';
 import { LocalFfmpegTarget } from '../main/export/target';
@@ -87,7 +87,7 @@ export function pendingAnimations(doc: Doc, env: Pick<PreviewEnv, 'animationStat
   return doc.media.filter((m) => m.animation?.placeholder && used.has(m.id)).map((m) => renderStatusText(m.animation!.recipe.title, env.animationStatus?.(m.id) ?? null));
 }
 
-/** A project file without some clips (and their comments and links), for a scratch copy. */
+/** A project file without some clips (and their comments, their links and the crossfades from them), for a scratch copy. */
 function withoutClips(file: ProjectFile, ids: ReadonlySet<string>): ProjectFile {
   if (ids.size === 0) return file;
   const clips = file.doc.clips.filter((c) => !ids.has(c.id)).map((c) => {
@@ -97,7 +97,10 @@ function withoutClips(file: ProjectFile, ids: ReadonlySet<string>): ProjectFile 
   });
   return {
     ...file,
-    doc: {
+    // A crossfade needs the clip before it. When that clip ends where the range starts it is left out,
+    // and the crossfade (all of it before the range) goes with it, as after any edit: kept, it made the
+    // copy a file that does not open ("a transition at its start that does not fit").
+    doc: tidyTransitions({
       ...file.doc,
       clips,
       comments: file.doc.comments.flatMap((cm) => {
@@ -105,7 +108,7 @@ function withoutClips(file: ProjectFile, ids: ReadonlySet<string>): ProjectFile 
         const n = looseNote(cm, (id) => ids.has(id), (id) => file.doc.clips.find((c) => c.id === id), true);
         return n ? [n] : [];
       }),
-    },
+    }),
   };
 }
 

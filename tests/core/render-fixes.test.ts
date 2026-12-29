@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest';
+import { Editor, ProjectFileError, type Author, type CommandBody } from '../../src/core';
+import { sliceDoc } from '../../src/agent/preview';
 import { runFfmpeg } from '../../src/agent/mediaOps';
 import { FfmpegStderr, ffmpegErrorText } from '../../src/main/ffmpegError';
 import { findTool } from '../../src/main/ffprobe';
 
 /**
  * Render errors found in real edits, each with the smallest timeline that had it:
+ * - a preview that starts at a crossfade was refused as a damaged project;
  * - "ffmpeg failed: ..." gave the graphics driver's last lines, not the cause.
  */
 
+const USER: Author = { kind: 'user', name: 'You' };
 const ffmpeg = findTool('ffmpeg');
 
 describe('what ffmpeg said went wrong', () => {
@@ -80,5 +84,47 @@ describe('what ffmpeg said went wrong', () => {
     const err = await runFfmpeg(['-v', 'error', '-nostdin', '-f', 'lavfi', '-i', 'color=c=black:s=16x16:r=1:d=1', '-vf', 'crop=64:64', '-f', 'null', '-'], 30_000);
     expect(err).toMatch(/^ffmpeg failed: \[Parsed_crop_0\] /);
     expect(err).not.toMatch(/0x[0-9a-f]{6}/);
+  });
+});
+
+describe('a preview that starts where a crossfade ends', () => {
+  const media = { id: 'm', path: '/m/m.mp4', name: 'm.mp4', kind: 'video' as const, probe: { durationSec: 20, hasVideo: true, hasAudio: true, width: 320, height: 180, fps: 30 }, proxy: null };
+  const timeline = () => {
+    const ed = new Editor();
+    const run = (body: CommandBody) => ed.apply(body, { author: USER, baseVersion: ed.version });
+    const v = ed.doc.tracks.find((t) => t.kind === 'video')!.id;
+    run({ type: 'setSettings', settings: { width: 320, height: 180, fps: 30 } });
+    run({ type: 'addMedia', media });
+    run({ type: 'addClip', clip: { id: 'a', trackId: v, mediaId: 'm', start: 0, in: 0, out: 60 } });
+    run({ type: 'addClip', clip: { id: 'b', trackId: v, mediaId: 'm', start: 60, in: 200, out: 260 } });
+    run({ type: 'addClip', clip: { id: 'c', trackId: v, mediaId: 'm', start: 120, in: 400, out: 460 } });
+    run({ type: 'setClipTransition', clipId: 'b', edge: 'in', kind: 'crossfade', length: 6, effect: 'flash' });
+    run({ type: 'setClipTransition', clipId: 'c', edge: 'in', kind: 'crossfade', length: 8 });
+    return ed;
+  };
+
+  it('the slice opens: the crossfade from a clip that is left out goes with that clip', () => {
+    const ed = timeline();
+    expect(ed.doc.clips.find((c) => c.id === 'b')!.transitionIn).toEqual({ kind: 'crossfade', length: 6, effect: 'flash' });
+    // From b's first frame: "a" ends there and is left out. (It was "This project file is damaged ... does not fit".)
+    let sliced: ReturnType<typeof sliceDoc> | undefined;
+    expect(() => (sliced = sliceDoc(ed.toFile(), 60, 180))).not.toThrow(ProjectFileError);
+    expect(sliced!.notes).toEqual([]);
+    expect(sliced!.doc.clips.map((c) => [c.id, c.start, c.in, c.out, c.transitionIn])).toEqual([
+      ['b', 0, 200, 260, undefined],
+      // A crossfade inside the range stays as it is.
+      ['c', 60, 400, 460, { kind: 'crossfade', length: 8 }],
+    ]);
+    // The slice is a project the editor opens, and the project itself is untouched.
+    expect(() => new Editor({ ...ed.toFile(), doc: sliced!.doc })).not.toThrow();
+    expect(ed.doc.clips.find((c) => c.id === 'b')!.transitionIn?.length).toBe(6);
+  });
+
+  it('every one-frame slice of the timeline opens (look_at_footage renders those)', () => {
+    const file = timeline().toFile();
+    for (let f = 0; f < 180; f += 1) expect(() => sliceDoc(file, f, f + 1), `frame ${f}`).not.toThrow();
+    // A range cut inside a crossfade keeps what fits of it.
+    const inside = sliceDoc(file, 117, 150).doc.clips;
+    expect(inside.map((c) => [c.id, c.start, c.transitionIn?.length])).toEqual([['b', 0, undefined], ['c', 3, 3]]);
   });
 });
