@@ -1,5 +1,5 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { PROJECT_TOOLS, TOOLS, skillsOf, toolDescription, type ToolEnv } from './tools';
+import { FEEDBACK_PROMPT, PROJECT_TOOLS, skillsOf, toolDescription, toolsFor, type ToolEnv } from './tools';
 
 export const MCP_SERVER_NAME = 'cutroom';
 export const MCP_INSTRUCTIONS =
@@ -11,14 +11,18 @@ export const MCP_PROJECT_INSTRUCTIONS =
 /**
  * An MCP server with Cutroom's tools. `envFor` gives each call its context; the
  * agent's identity comes from the connection (the client name it sent in
- * initialize), never from tool arguments.
+ * initialize), never from tool arguments. `feedback: false` when reports about Cutroom are
+ * turned off: the instructions do not name them.
  */
-export function createMcpServer(envFor: (server: McpServer) => ToolEnv, version = '0.1.0', options: { projectTools?: boolean } = {}): McpServer {
-  const server = new McpServer({ name: MCP_SERVER_NAME, version }, { instructions: options.projectTools ? `${MCP_INSTRUCTIONS} ${MCP_PROJECT_INSTRUCTIONS}` : MCP_INSTRUCTIONS });
+export function createMcpServer(envFor: (server: McpServer) => ToolEnv, version = '0.1.0', options: { projectTools?: boolean; feedback?: boolean } = {}): McpServer {
+  const server = new McpServer(
+    { name: MCP_SERVER_NAME, version },
+    { instructions: [MCP_INSTRUCTIONS, ...(options.feedback === false ? [] : [FEEDBACK_PROMPT]), ...(options.projectTools ? [MCP_PROJECT_INSTRUCTIONS] : [])].join(' ') },
+  );
   // The skills turned on when the connection starts are listed in open_skill's description.
   const skills = skillsOf(envFor(server));
   // The projects (Home's list, open, create) for agents outside the app; the in-app chat lives inside one project and has none.
-  for (const tool of options.projectTools ? [...TOOLS, ...PROJECT_TOOLS] : TOOLS) {
+  for (const tool of options.projectTools ? [...toolsFor(skills), ...PROJECT_TOOLS] : toolsFor(skills)) {
     server.registerTool(
       tool.name,
       { title: tool.title, description: toolDescription(tool, skills), inputSchema: tool.shape, annotations: { readOnlyHint: tool.readOnly, destructiveHint: false, openWorldHint: false } },

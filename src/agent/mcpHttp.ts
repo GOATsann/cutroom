@@ -6,7 +6,7 @@ import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { Author } from '../core';
 import { createMcpServer } from './mcpServer';
-import { agentName, type ToolEnv } from './tools';
+import { agentName, feedbackOn, skillsOf, type ToolEnv } from './tools';
 
 /**
  * Cutroom's MCP server over Streamable HTTP, for agents outside the app.
@@ -184,7 +184,7 @@ export async function startMcpHttpServer(options: McpHttpOptions): Promise<McpHt
       // "mcp-" marks an outside agent: the UI shows it as external, whatever name it gives.
       const author = (): Author => ({ kind: 'agent', name: agentName(srv.server.getClientVersion()?.name), session: `mcp-${mySession.slice(0, 8)}` });
       return { ...options.envFor(author), author, owner: () => `mcp:${mySession}` };
-    }, undefined, { projectTools: options.projectTools === true });
+    }, undefined, { projectTools: options.projectTools === true, feedback: feedbackOn(skillsOf(options.envFor(() => ({ kind: 'agent', name: 'Agent' })))) });
     await server.connect(transport);
     await transport.handleRequest(req, res, body);
   };

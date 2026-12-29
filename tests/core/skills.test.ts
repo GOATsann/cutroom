@@ -231,7 +231,7 @@ describe('the skills that ship with Cutroom', () => {
     ]);
     const { skills, problems } = loadSkills(sources);
     expect(problems).toEqual([]);
-    expect(skills.filter((s) => s.source === 'cutroom').map((s) => s.name)).toEqual(['animations', 'cutroom-editing']);
+    expect(skills.filter((s) => s.source === 'cutroom').map((s) => s.name)).toEqual(['animations', 'cutroom-editing', 'feedback']);
     expect(shippedSkills().map((s) => s.name)).toEqual(skills.map((s) => s.name));
     // A copy of the video skills always comes with where it is from and its license.
     const copied = join(root, 'resources', 'video-skills');
@@ -493,11 +493,11 @@ describe('skills in the chat', () => {
       // The list is in the tool's description only: no skill's description is in the prompt.
       for (const skill of shippedSkills()) expect(prompt, skill.name).not.toContain(skill.description);
     }
-    expect(chatSystemPrompt('plan')).toContain('you have read_project, look_at_footage (to see the footage), api_docs and open_skill, nothing else');
+    expect(chatSystemPrompt('plan')).toContain('you have read_project, look_at_footage (to see the footage), api_docs, open_skill and, when it is listed, write_feedback, nothing else');
   });
 
   it('plan mode has open_skill, pre-approved and marked as read only', () => {
-    expect(PLAN_TOOLS).toEqual(['read_project', 'look_at_footage', 'api_docs', 'open_skill']);
+    expect(PLAN_TOOLS).toEqual(['read_project', 'look_at_footage', 'api_docs', 'open_skill', 'write_feedback']);
     for (const access of ['web', 'full'] as const) {
       const o = accessOptions({ access, mode: 'plan', plan: true, cutroomTools: PLAN_TOOLS, chatDir: '/chat', projectDir: '/project' });
       expect(o.allowedTools).toContain(`${CUTROOM_PREFIX}open_skill`);
@@ -565,8 +565,8 @@ describe('skills in the chat', () => {
     // A plan turn: the read tools only, open_skill among them.
     off = [];
     await chat.send('[skill] plan it', 'plan');
-    expect(calls[2].tools).toEqual(['read_project', 'look_at_footage', 'api_docs', 'open_skill']);
-    expect(calls[2].options.allowedTools).toEqual(['mcp__cutroom_chat__read_project', 'mcp__cutroom_chat__look_at_footage', 'mcp__cutroom_chat__api_docs', 'mcp__cutroom_chat__open_skill']);
+    expect(calls[2].tools).toEqual(['read_project', 'look_at_footage', 'api_docs', 'open_skill', 'write_feedback']);
+    expect(calls[2].options.allowedTools).toEqual(['mcp__cutroom_chat__read_project', 'mcp__cutroom_chat__look_at_footage', 'mcp__cutroom_chat__api_docs', 'mcp__cutroom_chat__open_skill', 'mcp__cutroom_chat__write_feedback']);
     expect(calls[2].options.disallowedTools).not.toContain('mcp__cutroom_chat__open_skill');
     expect(events.filter((e) => e.type === 'tool').at(-1)).toMatchObject({ state: 'done' });
     expect(events.some((e) => e.type === 'approval')).toBe(false);

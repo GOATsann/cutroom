@@ -1,3 +1,4 @@
+import type { FeedbackReport } from './feedback';
 import type { TaskView } from './tasks';
 import type { MachineForm, MachineJobType, MachineTest, MachinesView } from './machines';
 import type { ExportOptions, ExportProgress, ExportRun, ExportStarted, TextDrawingMessage } from './export';
@@ -417,6 +418,13 @@ export interface CutroomBridge {
   onChatEvent(listener: (event: ChatEvent) => void): () => void;
   /** Open an http or https link (from a chat message) in the system browser; anything else is refused. */
   openExternal(url: string): Promise<boolean>;
+  /**
+   * Open Cutroom's issue form on GitHub with this report in it ('filled'), or, when it is too long for a link,
+   * with its title and the text on the clipboard ('copied'). Null when it has no title or no text.
+   */
+  feedbackOpen(report: FeedbackReport): Promise<'filled' | 'copied' | null>;
+  /** Copy a report as text (the main process writes it). */
+  feedbackCopy(report: FeedbackReport): Promise<void>;
   /**
    * Filmstrip pictures for a readable video or image file: small JPEG frames
    * every `interval` seconds (made once by ffmpeg in the main process, then

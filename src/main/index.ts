@@ -28,6 +28,7 @@ import {
 } from 'electron';
 import { projectNameFromPath, type Filmstrip, type MenuAction, type NewProject, type OpenedProject, type ProbeResult, type SaveResult } from '../shared/api';
 import { SAVE_WORDS } from '../shared/autosave';
+import { cleanFeedback, feedbackLink, feedbackReady, feedbackText } from '../shared/feedback';
 import { baseInterval, cleanThumbnailLeftovers, makeThumbnails } from './thumbnails';
 import { MAX_ATTACHMENTS, MAX_MESSAGE_BYTES, attachmentBlocks, attachmentBytes, prepareAttachment, savePasted, type AttachmentChip, type PreparedAttachment } from './attachments';
 import { THUMB_INTERVALS } from '../shared/thumbs';
@@ -1140,6 +1141,30 @@ function registerIpc(): void {
       (g.__cutroomOpenedLinks ??= []).push(parsed.href);
     } else await shell.openExternal(parsed.href);
     return true;
+  });
+
+  // A report about Cutroom (the chat's card): the page gives the text, and this side makes the link, so the
+  // button can only open Cutroom's own issue form. The person posts it there; nothing is sent from here.
+  // A report too long for a link is copied, and the form opens with its title.
+  const copyFeedback = (report: unknown) => {
+    const value = feedbackText(cleanFeedback(report));
+    if (openInactive) (globalThis as { __cutroomTestClipboard?: string }).__cutroomTestClipboard = value;
+    else clipboard.writeText(value);
+  };
+  ipcMain.handle('feedback:open', async (event, report: unknown) => {
+    if (!trustedSender(event)) refuse();
+    if (!feedbackReady(cleanFeedback(report))) return null;
+    const { url, whole } = feedbackLink(report, process.platform);
+    if (!whole) copyFeedback(report);
+    if (openInactive) {
+      const g = globalThis as { __cutroomOpenedLinks?: string[] };
+      (g.__cutroomOpenedLinks ??= []).push(url);
+    } else await shell.openExternal(url);
+    return whole ? 'filled' : 'copied';
+  });
+  ipcMain.handle('feedback:copy', (event, report: unknown) => {
+    if (!trustedSender(event)) refuse();
+    copyFeedback(report);
   });
 
   // Reversed proxies (preview only): rendered once per file identity and source range,
@@ -2547,6 +2572,7 @@ function toolEnvBase(): Omit<ToolEnv, 'author'> {
     ...(machines ? { machines: machinesForAgents() } : {}),
     // Read on every call: a skill turned off in Settings is gone from the next list and cannot be opened.
     skills: () => enabledSkills(shippedSkills(), settings.get().skills.off),
+    version: app.getVersion(),
   };
 }
 

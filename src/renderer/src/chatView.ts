@@ -2,7 +2,8 @@
  * The chat panel's pure logic (no React, no DOM), so unit tests check it.
  *
  * - groupToolCards: CONSECUTIVE tool cards of the same tool fold into one card ("Previewed its work ×4"),
- *   collapsed by default; anything between them (Claude's text, another tool) starts a new run.
+ *   collapsed by default; anything between them (Claude's text, another tool) starts a new run. A report
+ *   (write_feedback) always has a card of its own: it waits for the person.
  * - The scroll rule: the view sticks to the bottom only while you are at the bottom. Scrolled up, nothing
  *   new ever moves it; new content shows "New messages" instead, which jumps down and sticks again.
  */
@@ -39,7 +40,7 @@ export function groupToolCards<T extends { kind: string; id: string }>(items: re
     run = [];
   };
   for (const it of items) {
-    if (it.kind === 'tool') {
+    if (it.kind === 'tool' && (it as unknown as ToolLike).name !== 'write_feedback') {
       const t = it as unknown as ToolLike;
       if (run.length && run[0].name !== t.name) flush();
       run.push(t);

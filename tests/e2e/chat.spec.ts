@@ -283,6 +283,51 @@ test('by default (Project and Cutroom tools) a model asking for Bash is refused;
   await page.getByTestId('chat-input').fill('[skill] once more');
   await page.getByTestId('chat-input').press('Enter');
   await expect(page.getByTestId('chat-agent').last()).toHaveText('I read the editing skill.');
+
+  // A report about Cutroom: a card with its text. The person changes it, copies it, drops it, brings it back and opens it on GitHub.
+  await page.getByTestId('chat-input').fill('[feedback] setting 14 titles by hand takes forever');
+  await page.getByTestId('chat-input').press('Enter');
+  await expect(page.getByTestId('chat-agent').last()).toHaveText('The report is in the card.');
+  const report = page.getByTestId('feedback-card').last();
+  await expect(report).toHaveAttribute('data-state', 'draft');
+  await expect(report.getByTestId('feedback-text')).toContainText('I made 14 titles. Each one needed the same font, size and shadow');
+  await expect(report.getByTestId('feedback-about')).toHaveText(/^Cutroom \S+, \S+, written with Claude in Cutroom\. This will be public on GitHub\.$/);
+  await shot(page, 'feedback-01-card');
+  await report.getByTestId('feedback-edit').click();
+  await expect(report.getByTestId('feedback-title-input')).toBeFocused();
+  await shot(page, 'feedback-02-edit');
+  // Escape leaves the text as it was.
+  await report.getByTestId('feedback-title-input').fill('Something else');
+  await page.keyboard.press('Escape');
+  await expect(report.getByTestId('feedback-text')).toContainText('Copy the look of one title to the others');
+  await report.getByTestId('feedback-edit').click();
+  await report.getByTestId('feedback-cancel').click();
+  await report.getByTestId('feedback-edit').click();
+  await report.getByTestId('feedback-title-input').fill('Copy the look of a title');
+  await report.getByTestId('feedback-happened-input').fill('I set 14 titles by hand, from ' + ['', 'Users', ''].join('/') + 'someone/Movies/a.mov.');
+  await report.getByTestId('feedback-done').click();
+  await expect(report.getByTestId('feedback-text')).toContainText('I set 14 titles by hand, from (a file on my computer)');
+  // Closing the chat keeps what was written.
+  await page.getByTestId('chat-close').click();
+  await expect(page.getByTestId('chat-panel')).toHaveCount(0);
+  await page.keyboard.press('ControlOrMeta+j');
+  await expect(report.getByTestId('feedback-text')).toContainText('Copy the look of a title');
+  await report.getByTestId('feedback-copy').click();
+  await expect.poll(() => app.evaluate(() => (globalThis as { __cutroomTestClipboard?: string }).__cutroomTestClipboard)).toMatch(/^Copy the look of a title\n\nI set 14 titles by hand/);
+  await report.getByTestId('feedback-drop').click();
+  await expect(report).toHaveAttribute('data-state', 'dropped');
+  await report.getByTestId('feedback-back').click();
+  const links = () => app.evaluate(() => (globalThis as { __cutroomOpenedLinks?: string[] }).__cutroomOpenedLinks ?? []);
+  const before = (await links()).length;
+  await report.getByTestId('feedback-open').click();
+  await expect(report.getByTestId('feedback-opened')).toHaveText('Opened on GitHub. Submit it there to post it.');
+  expect((await links()).length).toBe(before + 1);
+  const link = new URL((await links()).at(-1)!);
+  expect(link.origin + link.pathname).toBe('https://github.com/GOATsann/cutroom/issues/new');
+  expect(link.searchParams.get('title')).toBe('Copy the look of a title');
+  expect(link.searchParams.get('happened')).toBe('I set 14 titles by hand, from (a file on my computer).');
+  await shot(page, 'feedback-03-opened');
+  expect(await report.evaluate((el) => [el, ...el.querySelectorAll('*')].filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline').map((e) => e.className))).toEqual([]);
 });
 
 test('chat text can be highlighted and copied, also with a clip selected', async () => {

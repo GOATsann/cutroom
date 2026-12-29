@@ -142,7 +142,11 @@ test('stdio: cutroom mcp edits a project file headless (no window)', async () =>
   await client.connect(transport);
   const tools = await client.listTools();
   // The projects (list, open, create) too.
-  expect(tools.tools.map((t) => t.name).sort()).toEqual(['api_docs', 'create_project', 'list_projects', 'look_at_footage', 'make_animation', 'open_project', 'open_skill', 'read_project', 'render_preview', 'run_script', 'wait_for_animation']);
+  expect(tools.tools.map((t) => t.name).sort()).toEqual(['api_docs', 'create_project', 'list_projects', 'look_at_footage', 'make_animation', 'open_project', 'open_skill', 'read_project', 'render_preview', 'run_script', 'wait_for_animation', 'write_feedback']);
+  // A report about Cutroom: an outside agent gets the text and a link to the issue form; nothing is posted.
+  const report = JSON.parse(textOf(await client.callTool({ name: 'write_feedback', arguments: { title: 'Copy the look of a title', happened: 'I set 14 titles by hand.' } })));
+  expect(report).toMatchObject({ ok: true, posted: false });
+  expect(report.link).toMatch(/^https:\/\/github\.com\/GOATsann\/cutroom\/issues\/new\?template=agent_feedback\.yml&title=/);
   // The headless server finds the skills from its own code, whatever folder it was started from.
   expect(tools.tools.find((t) => t.name === 'open_skill')!.description).toContain('- animations: ');
   expect(textOf(await client.callTool({ name: 'open_skill', arguments: { name: 'animations', file: 'references/exploded-view.md' } }))).toContain('export default function Animation');

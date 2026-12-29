@@ -1287,6 +1287,29 @@ export const CHAT_SKILL = {
   failed: 'Found no skill of that name',
 };
 
+/** The card of a report about Cutroom (write_feedback). Nothing is sent from Cutroom: the person posts it on GitHub. */
+export const FEEDBACK = {
+  writing: 'Writing a report',
+  title: 'Report for the people who make Cutroom',
+  failed: "The report wasn't written",
+  wanted: 'What I would like',
+  public: 'This will be public on GitHub.',
+  open: 'Open on GitHub',
+  openTip: 'Opens the form in your browser with this text in it',
+  edit: 'Edit',
+  done: 'Done',
+  cancel: 'Cancel',
+  copy: 'Copy',
+  drop: 'No thanks',
+  opened: 'Opened on GitHub. Submit it there to post it.',
+  pasted: 'Opened on GitHub. The report is copied: paste it there, then submit.',
+  copied: 'Report copied',
+  dropped: 'Report dropped',
+  back: 'Bring it back',
+  notOpened: "Couldn't open the browser. Copy the report instead.",
+  fields: { title: 'Title', happened: 'What happened', wanted: 'What you would like instead' },
+} as const;
+
 export const CHAT_ACCESS = {
   section: 'Claude',
   model: 'Model',

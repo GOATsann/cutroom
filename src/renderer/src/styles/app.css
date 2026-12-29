@@ -6978,6 +6978,37 @@ button.clip-id:hover {
 .approval-state {
   font-size: var(--text-xs);
 }
+/* A report about Cutroom: the text as it will be posted, selectable, never cut. */
+.feedback-text {
+  user-select: text;
+  overflow-wrap: anywhere;
+  line-height: 18px;
+}
+.feedback-text p {
+  margin: 4px 0 var(--space-2);
+  white-space: pre-wrap;
+}
+.feedback-text p:last-child {
+  margin-bottom: 0;
+}
+.feedback-form,
+.feedback-form label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.feedback-form label {
+  gap: 4px;
+}
+.feedback-form textarea {
+  resize: vertical;
+  line-height: 18px;
+}
+.feedback-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
 .mode-picker {
   flex: none;
 }

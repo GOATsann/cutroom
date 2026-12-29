@@ -213,6 +213,8 @@ const bridge: CutroomBridge = {
     return () => ipcRenderer.removeListener('chat:event', handler);
   },
   openExternal: (url) => ipcRenderer.invoke('shell:openExternal', String(url).slice(0, 4096)),
+  feedbackOpen: (report) => ipcRenderer.invoke('feedback:open', report),
+  feedbackCopy: (report) => ipcRenderer.invoke('feedback:copy', report),
   thumbnails: (path, interval) => ipcRenderer.invoke('media:thumbnails', String(path).slice(0, 4096), Number(interval)),
   releaseThumbnails: (path, interval) => ipcRenderer.invoke('media:releaseThumbnails', String(path).slice(0, 4096), Number(interval)),
   sttStatus: () => ipcRenderer.invoke('stt:status'),
