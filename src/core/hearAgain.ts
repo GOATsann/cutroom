@@ -21,6 +21,9 @@
  */
 import type { TranscriptWord } from './captions';
 import { speechSpans } from './audioKit';
+import { cleanStretches } from './cleanStretches';
+
+export { cleanStretches };
 
 /** Voice in the uncovered part of a gap, in seconds, from which the gap is heard again. */
 export const MIN_VOICE = 0.3;
@@ -66,15 +69,47 @@ export function voiceRuns(levels: Float32Array, hop: number, offset = 0): [numbe
   return speechSpans(levels, hop, { bridge: RUN_BRIDGE, minSpeech: 0.08 }).map(([a, b]) => [a + offset, b + offset]);
 }
 
+/**
+ * The first of `runs` (in time order, not overlapping) that ends after `t`: found by halves, so a
+ * three-hour file with tens of thousands of runs and words is searched in a moment (a scan from the
+ * first run for every word took seconds there).
+ */
+function firstEndingAfter(runs: readonly Span[], t: number): number {
+  let lo = 0;
+  let hi = runs.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (runs[mid][1] > t) hi = mid;
+    else lo = mid + 1;
+  }
+  return lo;
+}
+/** The first of `starts` (ascending) that is not before `t`. */
+function firstNotBefore(starts: readonly number[], t: number): number {
+  let lo = 0;
+  let hi = starts.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (starts[mid] >= t) hi = mid;
+    else lo = mid + 1;
+  }
+  return lo;
+}
+
 const overlap = (runs: readonly Span[], a: number, b: number): [number, number][] => {
   const out: [number, number][] = [];
-  for (const [x, y] of runs) {
-    if (y <= a) continue;
+  for (let i = firstEndingAfter(runs, a); i < runs.length; i += 1) {
+    const [x, y] = runs[i];
     if (x >= b) break;
     out.push([Math.max(a, x), Math.min(b, y)]);
   }
   return out;
 };
+/** The run that holds `t` (a ≤ t < b, or a < t ≤ b with `closed`), if any. */
+function runAt(runs: readonly Span[], t: number, closed = false): Span | undefined {
+  const r = runs[firstEndingAfter(runs, closed ? t - 1e-9 : t)];
+  return r && (closed ? t > r[0] && t <= r[1] : t >= r[0] && t < r[1]) ? r : undefined;
+}
 const total = (spans: readonly Span[]) => spans.reduce((n, [a, b]) => n + (b - a), 0);
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
 
@@ -136,8 +171,12 @@ export interface Piece {
  * then left out); it ends at a pause before the next word, else a little into that word.
  */
 export function piecesToHear(words: readonly TranscriptWord[], runs: readonly Span[], span: Span, limit: number): Piece[] {
+  // The words' starts in time order (they are; sorted again only when they are not), to count the words near a gap by halves.
+  const starts = words.map((w) => w.start);
+  if (starts.some((v, i) => i > 0 && v < starts[i - 1])) starts.sort((a, b) => a - b);
+  const near = (g: Gap) => firstNotBefore(starts, g.to + NEAR_WORDS_SEC) - firstNotBefore(starts, g.from - NEAR_WORDS_SEC);
   const picked = gaps(words, runs, span, MIN_VOICE)
-    .filter((g) => words.filter((w) => w.start >= g.from - NEAR_WORDS_SEC && w.start < g.to + NEAR_WORDS_SEC).length >= NEAR_WORDS)
+    .filter((g) => near(g) >= NEAR_WORDS)
     .sort((a, b) => b.seconds - a.seconds)
     .slice(0, Math.max(0, limit));
   const out: Piece[] = [];
@@ -147,10 +186,10 @@ export function piecesToHear(words: readonly TranscriptWord[], runs: readonly Sp
     const first = g.voice[0];
     const last = g.voice[g.voice.length - 1];
     // The run the uncovered voice starts in: one that began after the word did is another run (a pause lies between).
-    const run = runs.find(([a, b]) => first[0] >= a && first[0] < b) ?? first;
+    const run = runAt(runs, first[0]) ?? first;
     const cleanStart = !s || run[0] > s.start + PAD;
     const from = cleanStart ? Math.max(span[0], s ? s.start : span[0], run[0] - PAD) : Math.max(span[0], s.start - 0.05);
-    const endRun = runs.find(([a, b]) => last[1] > a && last[1] <= b) ?? last;
+    const endRun = runAt(runs, last[1], true) ?? last;
     const cleanEnd = !x || endRun[1] <= x.start - LEAD_IN;
     const next = words[g.after + 2];
     const to = cleanEnd ? Math.min(span[1], x ? x.start : span[1], endRun[1] + PAD) : Math.min(span[1], next ? next.start : span[1], x.start + Math.min(INTO_NEXT, spokenSeconds(x.text)));
@@ -231,6 +270,8 @@ export function mergeHeard(words: readonly TranscriptWord[], piece: Piece, heard
     }
   }
   if (!add.length) return [...words];
+  // A new word ends by the end of its piece (whisper sometimes times an end past the sound it was given).
+  add = add.map((w) => ({ ...w, end: Math.max(w.start + 0.02, Math.min(w.end, piece.to)) }));
   const out: TranscriptWord[] = [];
   words.forEach((w, i) => {
     if (i === piece.after) out.push({ ...w, end: Math.max(w.start + 0.02, Math.min(w.end, add[0].start)) });
@@ -248,7 +289,9 @@ export function mergeHeard(words: readonly TranscriptWord[], piece: Piece, heard
  */
 export function endWithVoice(words: readonly TranscriptWord[], voice: readonly Span[]): TranscriptWord[] {
   return words.map((w) => {
-    const run = voice.find(([a, b]) => w.start >= a - 0.05 && w.start < b);
+    // The first run that ends after the word starts is the one it starts in (or the next one, 50 ms away at most).
+    const r = voice[firstEndingAfter(voice, w.start)];
+    const run = r && w.start >= r[0] - 0.05 ? r : undefined;
     if (!run || w.end <= run[1] + 0.05) return w;
     return { ...w, end: r3(Math.max(w.start + 0.05, run[1])) };
   });
@@ -268,6 +311,7 @@ export const MAX_NAMED = 6;
  * (' in "talk.mov" (file time)'). Empty when there are none.
  */
 export function voiceNote(stretches: readonly Span[], where = ''): string {
+  stretches = cleanStretches(stretches, Infinity);
   if (!stretches.length) return '';
   const named = [...stretches].sort((a, b) => b[1] - b[0] - (a[1] - a[0])).slice(0, MAX_NAMED).sort((a, b) => a[0] - b[0]);
   const more = stretches.length - named.length;
@@ -276,5 +320,5 @@ export function voiceNote(stretches: readonly Span[], where = ''): string {
 
 /** The stretches that lie (at least partly) in [from, to) seconds. */
 export function unheardIn(stretches: readonly Span[] | undefined, from: number, to: number): [number, number][] {
-  return (stretches ?? []).filter(([a, b]) => b > from && a < to).map(([a, b]) => [a, b]);
+  return cleanStretches(stretches ?? [], Infinity).filter(([a, b]) => b > from && a < to);
 }

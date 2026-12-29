@@ -20,8 +20,32 @@ export function charEm(ch: string): number {
   return (ch.codePointAt(0) ?? 0) >= 0x2e80 ? 1.05 : 0.7;
 }
 
+/** Marks that sit on the letter before them, selectors, joiners and other signs that are not drawn, and emoji skin tones. */
+const NO_WIDTH = /[\p{M}\p{Cf}\u{FE00}-\u{FE0F}\u{E0100}-\u{E01EF}\u{1F3FB}-\u{1F3FF}]/u;
+const JOINER = '\u200d';
+/** The two letters of a flag are drawn as one picture. */
+const FLAG_LETTER = /[\u{1F1E6}-\u{1F1FF}]/u;
+
+/**
+ * A text's width in ems. Combining marks, variation selectors and joiners take no room (an accent
+ * is on its letter), an emoji joined from several (a family, a flag) counts as one picture, not as
+ * each of its parts.
+ */
 export function textEm(s: string): number {
   let n = 0;
-  for (const ch of s) n += charEm(ch);
+  let joined = false;
+  for (const ch of s) {
+    if (ch === JOINER) {
+      joined = true;
+      continue;
+    }
+    if (NO_WIDTH.test(ch)) continue;
+    // What a joiner ties to the picture before it is part of that picture.
+    if (joined) {
+      joined = false;
+      continue;
+    }
+    n += FLAG_LETTER.test(ch) ? charEm(ch) / 2 : charEm(ch);
+  }
   return n;
 }

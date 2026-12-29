@@ -1779,7 +1779,7 @@ export class ScriptSession {
       if (!t) continue;
       detected = t.language;
       // Voice in this clip's part that no word carries (often a line said twice): one line, in the file's time.
-      const voice = voiceNote(unheardIn(t.unheard, j.w!.from, j.w!.to), ` in "${cleanLabel(j.media.name, 80)}" (file time)`);
+      const voice = voiceNote(unheardIn(t.unheard, j.w!.from, j.w!.to), ` in "${cleanLabel(j.media.name, 80).replace(/["\\]/g, "'")}" (file time)`);
       if (voice && !unheard.includes(voice)) unheard.push(voice);
       // Only the words of this clip's part (or the range on it), as the editor's sheet does.
       let words: TranscriptWord[] = wordsInWindow(t, j.w);

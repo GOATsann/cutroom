@@ -532,6 +532,32 @@ function timelineWords(doc: Doc, a: number, b: number): string[] {
   return said.sort((x, y) => x.at - y.at).map((w) => w.word).filter(Boolean);
 }
 
+/**
+ * Voice without words on a timeline between two of its frames, in timeline seconds: each clip's
+ * part of its file's stretches, put where the clip plays them (as timelineWords places the words).
+ */
+function timelineUnheard(doc: Doc, a: number, b: number): [number, number][] {
+  const fps = doc.settings.fps;
+  const out: [number, number][] = [];
+  for (const clip of doc.clips) {
+    if (!clip.mediaId || clip.audioDetached || clip.hold || clip.start >= b || clipEnd(clip) <= a) continue;
+    const stretches = doc.transcripts?.find((t) => t.mediaId === clip.mediaId)?.unheard;
+    if (!stretches?.length) continue;
+    const from = Math.max(a, clip.start);
+    const to = Math.min(b, clipEnd(clip));
+    const s0 = sourceSeconds(clip, from, fps);
+    const s1 = sourceSeconds(clip, to, fps);
+    if (s0 === s1) continue;
+    const at = (s: number) => (from + ((s - s0) / (s1 - s0)) * (to - from)) / fps;
+    for (const [x, y] of unheardIn(stretches, Math.min(s0, s1), Math.max(s0, s1))) {
+      const p = at(Math.max(Math.min(s0, s1), x));
+      const q = at(Math.min(Math.max(s0, s1), y));
+      out.push([Math.min(p, q), Math.max(p, q)]);
+    }
+  }
+  return out.sort((x, y) => x[0] - y[0]);
+}
+
 // ------------------------------------------------------------------ a media file
 
 async function lookAtMedia(file: ProjectFile, req: LookRequest, env: PreviewEnv, timeLimitMs: number): Promise<LookResult> {
@@ -675,6 +701,10 @@ async function lookAtTimeline(file: ProjectFile, req: LookRequest, env: PreviewE
     }
   }, timeLimitMs);
   for (const n of made.notes) notes.add(n);
+  // Voice in the part looked at that the transcripts have no words for, where the timeline plays it.
+  const around = range.single ? Math.round(WORDS_AROUND_ONE_FRAME * fps) : 0;
+  const voice = range.samples.length ? voiceNote(timelineUnheard(doc, range.samples[0].frame - around, range.single ? range.samples[0].frame + around : range.to), ' (timeline time)') : '';
+  if (voice) notes.add(`${voice[0].toUpperCase()}${voice.slice(1)} (the words listed there are not all that is said).`);
   const tracks = new Map(doc.tracks.map((t, i) => [t.id, i]));
   const pictureClip = (f: number) =>
     shown(f)

@@ -7,6 +7,7 @@ import { SttSetupError, ensureBinary, ensureModel, installedBinary, modelReady }
 import { TranscribeError, transcribe, type TranscribeResult } from './run';
 import { EasedProgress, learnSpeed, readSpeed, writeSpeed } from './progress';
 import type { TranscriptWord } from '../../core/captions';
+import { cleanStretches } from '../../core/cleanStretches';
 import type { TaskWhere } from '../../shared/tasks';
 
 /**
@@ -161,8 +162,10 @@ export class SttService {
     const key = await this.cacheKey(r).catch(() => null);
     if (key) {
       try {
-        const hit = JSON.parse(await readFile(join(cacheDir, `${key}.json`), 'utf8')) as { language: string; words: TranscriptWord[]; unheard?: [number, number][] };
-        if (typeof hit.language === 'string' && Array.isArray(hit.words)) return { language: hit.language, words: hit.words, ...(Array.isArray(hit.unheard) && hit.unheard.length ? { unheard: hit.unheard } : {}), audioSec: 0, tookSec: 0, cached: true };
+        const hit = JSON.parse(await readFile(join(cacheDir, `${key}.json`), 'utf8')) as { language: string; words: TranscriptWord[]; unheard?: unknown };
+        // The kept stretches are checked like a machine's answer (finite seconds, an end not before its start): a damaged file never puts "NaN" in a note.
+        const unheard = cleanStretches(hit.unheard);
+        if (typeof hit.language === 'string' && Array.isArray(hit.words)) return { language: hit.language, words: hit.words, ...(unheard.length ? { unheard } : {}), audioSec: 0, tookSec: 0, cached: true };
       } catch {
         // Not cached.
       }

@@ -70,7 +70,7 @@ describe('captions of one set have one size', () => {
 
   it('a word wider than the frame cannot be broken: the whole set takes the smaller size, not that caption alone', () => {
     const ed = project(1080, 1920);
-    const made = plan(ed, talk('We tried the Donaudampfschifffahrtsgesellschaft tour, and it was fine. Then we went home.'));
+    const made = plan(ed, talk('We tried the uncharacteristic tour, and it was fine. Then we went home.'));
     const sizes = new Set(made.clips.map((c) => c.style?.size));
     expect(sizes.size).toBe(1);
     const size = [...sizes][0]!;

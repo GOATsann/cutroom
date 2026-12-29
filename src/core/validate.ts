@@ -407,7 +407,9 @@ function transcriptShape(c: Check, v: unknown, at: string): Transcript {
     const unheard = c.arr(o.unheard, `${at}.unheard`, CAPTION_LIMITS.maxUnheard).map((x, i) => {
       const p = c.arr(x, `${at}.unheard[${i}]`, 2);
       if (p.length !== 2) c.fail(`${at}.unheard[${i}] must be [start, end].`);
-      return [sec(p[0], `${at}.unheard[${i}][0]`), sec(p[1], `${at}.unheard[${i}][1]`)] as [number, number];
+      const pair: [number, number] = [sec(p[0], `${at}.unheard[${i}][0]`), sec(p[1], `${at}.unheard[${i}][1]`)];
+      if (pair[1] < pair[0]) c.fail(`${at}.unheard[${i}] must not end before it starts.`);
+      return pair;
     });
     if (unheard.length) t.unheard = unheard;
   }

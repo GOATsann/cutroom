@@ -23,6 +23,7 @@ import { effectiveTextStyle, type TextStyle } from './textStyle';
 import type { Clip, Doc } from './types';
 import { TEXT_MAX_WIDTH, safeTextTransform } from './safeZones';
 import { WEIGHT_FACTOR, charEm, textEm } from './textWidth';
+import { cleanStretches } from './cleanStretches';
 
 /** A word as speech-to-text heard it: seconds in the media file. */
 export interface TranscriptWord {
@@ -404,6 +405,110 @@ const LONG_PAUSE = 0.7;
 /** How far over `maxChars` a line may run to keep a short word from standing alone. */
 const OVER_LIMIT = 1.2;
 
+/** The line length asked for, inside its limits (anything that is not a number: the default). */
+const lineChars = (v: number) => Math.max(CAPTION_LIMITS.minChars, Math.min(CAPTION_LIMITS.maxChars, Number.isFinite(v) ? Math.round(v) : DEFAULT_MAX_CHARS));
+
+/**
+ * Sentences: cut at a sentence end and at a very long pause. A shorter pause (0.7 s and more) is a
+ * strong place to break, chosen with the other breaks (as a forced cut it
+ * left "Hi everyone" and "Which is" alone and ended a caption on "that").
+ */
+function sentencesOf(words: readonly CapWord[]): CapWord[][] {
+  const sentences: CapWord[][] = [];
+  let cur: CapWord[] = [];
+  for (const w of words) {
+    const last = cur[cur.length - 1];
+    if (last && (last.stop === 'sentence' || w.start - last.end >= HARD_PAUSE)) {
+      sentences.push(cur);
+      cur = [];
+    }
+    cur.push(w);
+  }
+  if (cur.length) sentences.push(cur);
+  return sentences;
+}
+
+/** One sentence's words into captions (the breaks chosen together; see groupCaptions). */
+function groupSentence(sw: readonly CapWord[], maxChars: number, maxLines: number): CapWord[][] {
+  const capacity = maxChars * maxLines;
+  /** A line may run this long to save a word from standing alone (20% over the setting). */
+  const loose = Math.floor(maxChars * OVER_LIMIT);
+  /** A long word may stand alone: 8 letters or half a line, whichever is more (punctuation aside). */
+  const long = (w: CapWord) => bare(w.text).length >= Math.max(8, Math.ceil(maxChars / 2));
+  const n = sw.length;
+  // best[j]: the cheapest way to caption words [0, j); from[j]: where its last caption starts.
+  const best = new Array<number>(n + 1).fill(Infinity);
+  const from = new Array<number>(n + 1).fill(-1);
+  best[0] = 0;
+  for (let j = 1; j <= n; j += 1) {
+    for (let i = j - 1; i >= 0 && j - i <= MAX_CAPTION_WORDS; i -= 1) {
+      if (best[i] === Infinity) continue;
+      const seg = sw.slice(i, j);
+      if (!splitLines(seg, maxChars, maxLines)) break; // longer ones fit even less
+      const filled = chars(seg);
+      const last = seg[seg.length - 1];
+      const gapAfter = j < n ? sw[j].start - last.end : Infinity;
+      let cost = 10 + ((capacity - filled) / capacity) * 6;
+      if (j < n) {
+        if (endsWeak(last)) cost += 40;
+        if (last.stop === 'clause') cost -= 8;
+        if (gapAfter >= LONG_PAUSE) cost -= 12;
+        else if (gapAfter >= 0.35) cost -= 8;
+      }
+      if (n > seg.length) {
+        // One word alone: fine for a long word, tolerable at the end of the sentence, else avoided.
+        if (seg.length === 1) cost += long(seg[0]) ? 5 : j === n ? 35 : 60;
+        // A stranded pair or a short tail ("say?", "of 6 hours."), when the sentence has more.
+        else if (filled <= capacity * 0.25 || (seg.length === 2 && filled <= capacity * 0.4)) cost += 35;
+      }
+      // A pause inside a caption reads badly: break there instead (unless that strands words).
+      for (let k = 1; k < seg.length; k += 1) {
+        const gap = seg[k].start - seg[k - 1].end;
+        if (gap >= LONG_PAUSE) cost += 22;
+        else if (gap >= 0.5) cost += 15;
+      }
+      if (best[i] + cost < best[j]) {
+        best[j] = best[i] + cost;
+        from[j] = i;
+      }
+    }
+  }
+  const cuts: number[] = [];
+  for (let j = n; j > 0; j = from[j]) {
+    if (from[j] < 0) {
+      // Nothing fits (one word longer than a line): one word per caption.
+      cuts.length = 0;
+      for (let k = n - 1; k >= 0; k -= 1) cuts.push(k);
+      break;
+    }
+    cuts.push(from[j]);
+  }
+  cuts.reverse();
+  const own = cuts.map((c, k) => sw.slice(c, cuts[k + 1] ?? n));
+  // A short word still alone joins a neighbour of its sentence when the two fit in lines up to 20%
+  // over the setting ("it's pretty" + "good." at 16 characters): the nearer one in time and sense.
+  for (let k = 0; k < own.length && own.length > 1; k += 1) {
+    if (own[k].length !== 1 || long(own[k][0])) continue;
+    let pick: { at: number; merged: CapWord[]; cost: number } | null = null;
+    for (const at of [k - 1, k]) {
+      if (at < 0 || at + 1 >= own.length) continue;
+      const merged = [...own[at], ...own[at + 1]];
+      if (merged.length > MAX_CAPTION_WORDS || !splitLines(merged, loose, maxLines)) continue;
+      const before = own[at][own[at].length - 1];
+      const gap = own[at + 1][0].start - before.end;
+      const cost = chars(merged) + (gap >= 0.5 ? 12 : 0) + (before.stop ? 6 : 0) + (at + 2 < own.length && endsWeak(merged[merged.length - 1]) ? 20 : 0);
+      if (!pick || cost < pick.cost) pick = { at, merged, cost };
+    }
+    if (!pick) continue;
+    own.splice(pick.at, 2, pick.merged);
+    k = Math.max(-1, pick.at - 1);
+  }
+  return own;
+}
+
+/** The line each word of a caption is on. */
+const linesOf = (ws: readonly CapWord[], maxChars: number, maxLines: number) => splitLines(ws, maxChars, maxLines) ?? splitLines(ws, Math.floor(maxChars * OVER_LIMIT), maxLines) ?? ws.map(() => 0);
+
 /**
  * Words into captions of at most two lines and `maxChars` characters per line (chosen
  * with look-ahead). A caption always ends at a sentence end or a pause of 1.5 s; within a sentence
@@ -416,107 +521,16 @@ const OVER_LIMIT = 1.2;
  * one; a gap under 0.4 s is bridged.
  */
 export function groupCaptions(words: readonly CapWord[], o: LineOptions): CaptionGroup[] {
-  const maxChars = Math.max(CAPTION_LIMITS.minChars, Math.min(CAPTION_LIMITS.maxChars, Math.round(o.maxChars)));
+  const maxChars = lineChars(o.maxChars);
   const maxLines = o.maxLines ?? 2;
-  const capacity = maxChars * maxLines;
-  /** A line may run this long to save a word from standing alone (20% over the setting). */
-  const loose = Math.floor(maxChars * OVER_LIMIT);
-  /** A long word may stand alone: 8 letters or half a line, whichever is more (punctuation aside). */
-  const long = (w: CapWord) => bare(w.text).length >= Math.max(8, Math.ceil(maxChars / 2));
-  // Sentences: cut at a sentence end and at a very long pause. A shorter pause (0.7 s and more) is a
-  // strong place to break, chosen with the other breaks (as a forced cut it
-  // left "Hi everyone" and "Which is" alone and ended a caption on "that").
-  const sentences: CapWord[][] = [];
-  let cur: CapWord[] = [];
-  for (const w of words) {
-    const last = cur[cur.length - 1];
-    if (last && (last.stop === 'sentence' || w.start - last.end >= HARD_PAUSE)) {
-      sentences.push(cur);
-      cur = [];
-    }
-    cur.push(w);
-  }
-  if (cur.length) sentences.push(cur);
-  const groups: CapWord[][] = [];
-  for (const sw of sentences) {
-    const n = sw.length;
-    // best[j]: the cheapest way to caption words [0, j); from[j]: where its last caption starts.
-    const best = new Array<number>(n + 1).fill(Infinity);
-    const from = new Array<number>(n + 1).fill(-1);
-    best[0] = 0;
-    for (let j = 1; j <= n; j += 1) {
-      for (let i = j - 1; i >= 0 && j - i <= MAX_CAPTION_WORDS; i -= 1) {
-        if (best[i] === Infinity) continue;
-        const seg = sw.slice(i, j);
-        if (!splitLines(seg, maxChars, maxLines)) break; // longer ones fit even less
-        const filled = chars(seg);
-        const last = seg[seg.length - 1];
-        const gapAfter = j < n ? sw[j].start - last.end : Infinity;
-        let cost = 10 + ((capacity - filled) / capacity) * 6;
-        if (j < n) {
-          if (endsWeak(last)) cost += 40;
-          if (last.stop === 'clause') cost -= 8;
-          if (gapAfter >= LONG_PAUSE) cost -= 12;
-          else if (gapAfter >= 0.35) cost -= 8;
-        }
-        if (n > seg.length) {
-          // One word alone: fine for a long word, tolerable at the end of the sentence, else avoided.
-          if (seg.length === 1) cost += long(seg[0]) ? 5 : j === n ? 35 : 60;
-          // A stranded pair or a short tail ("say?", "of 6 hours."), when the sentence has more.
-          else if (filled <= capacity * 0.25 || (seg.length === 2 && filled <= capacity * 0.4)) cost += 35;
-        }
-        // A pause inside a caption reads badly: break there instead (unless that strands words).
-        for (let k = 1; k < seg.length; k += 1) {
-          const gap = seg[k].start - seg[k - 1].end;
-          if (gap >= LONG_PAUSE) cost += 22;
-          else if (gap >= 0.5) cost += 15;
-        }
-        if (best[i] + cost < best[j]) {
-          best[j] = best[i] + cost;
-          from[j] = i;
-        }
-      }
-    }
-    const cuts: number[] = [];
-    for (let j = n; j > 0; j = from[j]) {
-      if (from[j] < 0) {
-        // Nothing fits (one word longer than a line): one word per caption.
-        cuts.length = 0;
-        for (let k = n - 1; k >= 0; k -= 1) cuts.push(k);
-        break;
-      }
-      cuts.push(from[j]);
-    }
-    cuts.reverse();
-    const own = cuts.map((c, k) => sw.slice(c, cuts[k + 1] ?? n));
-    // A short word still alone joins a neighbour of its sentence when the two fit in lines up to 20%
-    // over the setting ("it's pretty" + "good." at 16 characters): the nearer one in time and sense.
-    for (let k = 0; k < own.length && own.length > 1; k += 1) {
-      if (own[k].length !== 1 || long(own[k][0])) continue;
-      let pick: { at: number; merged: CapWord[]; cost: number } | null = null;
-      for (const at of [k - 1, k]) {
-        if (at < 0 || at + 1 >= own.length) continue;
-        const merged = [...own[at], ...own[at + 1]];
-        if (merged.length > MAX_CAPTION_WORDS || !splitLines(merged, loose, maxLines)) continue;
-        const before = own[at][own[at].length - 1];
-        const gap = own[at + 1][0].start - before.end;
-        const cost = chars(merged) + (gap >= 0.5 ? 12 : 0) + (before.stop ? 6 : 0) + (at + 2 < own.length && endsWeak(merged[merged.length - 1]) ? 20 : 0);
-        if (!pick || cost < pick.cost) pick = { at, merged, cost };
-      }
-      if (!pick) continue;
-      own.splice(pick.at, 2, pick.merged);
-      k = Math.max(-1, pick.at - 1);
-    }
-    groups.push(...own);
-  }
-  const lines = (ws: CapWord[]) => splitLines(ws, maxChars, maxLines) ?? splitLines(ws, loose, maxLines) ?? ws.map(() => 0);
+  const groups = sentencesOf(words).flatMap((sw) => groupSentence(sw, maxChars, maxLines));
   return groups.map((ws, i) => {
     const next = groups[i + 1]?.[0]?.start ?? Infinity;
     const start = ws[0].start;
     let to = Math.max(ws[ws.length - 1].end, start + 0.05) + 0.3;
     if (next - to < 0.4) to = next;
     to = Math.min(to, next);
-    return { words: ws, lines: lines(ws), from: start, to: Math.max(to, start + 0.05) };
+    return { words: ws, lines: linesOf(ws, maxChars, maxLines), from: start, to: Math.max(to, start + 0.05) };
   });
 }
 
@@ -547,28 +561,62 @@ export function captionFit(text: string, style: TextStyle, W: number, H: number)
     widest = Math.max(widest, em);
   }
   const maxW = W * TEXT_MAX_WIDTH;
+  // A frame or a size that is no number (never a real project) fits as it is: nothing is made smaller for it.
+  if (!(maxW > 0) || !(px > 0) || !Number.isFinite(maxW) || !Number.isFinite(px)) return 1;
   return widest * px <= maxW ? 1 : maxW / (widest * px);
 }
+
+/** A set is never made smaller than this share of its style's size for one wide word. */
+export const SET_SIZE_FLOOR = 0.7;
 
 /**
  * The captions of one set all have one size. `maxChars` is what was asked for; in a narrow project
  * (9:16) fewer characters fit a line at the style's size, and a caption with a longer line would be
  * drawn smaller than the others. So the lines get shorter (fewer words in a caption, another line
- * break) until every caption fits at the style's size. A single word wider than the frame cannot be
- * broken: then `size` is the smaller size the whole set takes (never one caption alone).
+ * break) until every caption fits at the style's size: the longest line length, from `maxChars`
+ * down, at which no caption that other breaks could help is too wide.
+ *
+ * A single word wider than the frame cannot be broken: then `size` is the smaller size the whole
+ * set takes, but never under SET_SIZE_FLOOR (70%) of the style's: a word still too wide then (a
+ * web address, a word of 120 letters) is drawn smaller alone, as any text clip is, and the others
+ * keep a size one can read.
+ *
+ * Sentences are grouped apart from each other, so each line length is tried on the sentence that
+ * stood in the way last, and on all of them only when that one fits (a regroup of everything for
+ * each length took seconds on an hour of speech). The result is the same.
  */
 export function groupToFit(words: readonly CapWord[], o: LineOptions, style: TextStyle, W: number, H: number): { groups: CaptionGroup[]; maxChars: number; size: number } {
-  let maxChars = Math.max(CAPTION_LIMITS.minChars, Math.min(CAPTION_LIMITS.maxChars, Math.round(o.maxChars)));
-  const fit = (g: CaptionGroup) => captionFit(groupText(g), style, W, H);
+  let maxChars = lineChars(o.maxChars);
+  const maxLines = o.maxLines ?? 2;
+  const textOf = (ws: readonly CapWord[], m: number) => groupText({ words: ws as CapWord[], lines: linesOf(ws, m, maxLines), from: 0, to: 0 });
   // A caption whose every word fits on a line of its own can be made to fit by breaking it differently.
-  const helped = (g: CaptionGroup) => g.words.length > 1 && fit(g) < 1 && g.words.every((w) => captionFit(w.text, style, W, H) >= 1);
-  let groups = groupCaptions(words, { ...o, maxChars });
-  while (maxChars > CAPTION_LIMITS.minChars && groups.some(helped)) {
+  const alone = new Map<string, boolean>();
+  const fitsAlone = (w: CapWord) => {
+    let v = alone.get(w.text);
+    if (v === undefined) alone.set(w.text, (v = captionFit(w.text, style, W, H) >= 1));
+    return v;
+  };
+  const sentences = sentencesOf(words);
+  const helped = (at: number, m: number) => groupSentence(sentences[at], m, maxLines).some((ws) => ws.length > 1 && captionFit(textOf(ws, m), style, W, H) < 1 && ws.every(fitsAlone));
+  let inTheWay = -1;
+  while (maxChars > CAPTION_LIMITS.minChars) {
+    if (inTheWay < 0 || !helped(inTheWay, maxChars)) {
+      const was = inTheWay;
+      inTheWay = -1;
+      for (let at = 0; at < sentences.length; at += 1) {
+        if (at !== was && helped(at, maxChars)) {
+          inTheWay = at;
+          break;
+        }
+      }
+      if (inTheWay < 0) break;
+    }
     maxChars -= 1;
-    groups = groupCaptions(words, { ...o, maxChars });
   }
-  const least = groups.reduce((n, g) => Math.min(n, fit(g)), 1);
-  return { groups, maxChars, size: least >= 1 ? style.size : Math.max(0.02, Math.floor(style.size * least * 1000) / 1000) };
+  const groups = groupCaptions(words, { ...o, maxChars });
+  const least = groups.reduce((n, g) => Math.min(n, captionFit(groupText(g), style, W, H)), 1);
+  const size = least >= 1 ? style.size : Math.min(style.size, Math.max(0.02, Math.floor(style.size * Math.max(SET_SIZE_FLOOR, least) * 1000) / 1000));
+  return { groups, maxChars, size };
 }
 
 // ------------------------------------------------------------------ sticking to the footage
@@ -908,8 +956,12 @@ export function mergeTranscript(old: Transcript | undefined, next: Omit<Transcri
   const keepOld = old && old.model === next.model && old.language === next.language && (old.keywords ?? '') === (next.keywords ?? '');
   const kept = keepOld ? transcriptWords(old!).filter((w) => w.start < a || w.start >= b) : [];
   const words = [...kept, ...next.words.filter((w) => w.start >= a - 0.05 && w.start < b + 0.05)].sort((x, y) => x.start - y.start);
-  // The voice without words of that part is replaced with it, like the words.
-  const unheard = [...(keepOld ? (old!.unheard ?? []).filter(([x]) => x < a || x >= b) : []), ...(next.unheard ?? []).filter(([x]) => x >= a - 0.05 && x < b + 0.05)]
+  // The voice without words of that part is replaced with it, like the words: an old stretch that
+  // reaches into the part keeps only what lies outside it (a tenth of a second and more), a new one
+  // only what lies inside.
+  const outside = (keepOld ? cleanStretches(old!.unheard) : []).flatMap(([x, y]): [number, number][] => [[x, Math.min(y, a)], [Math.max(x, b), y]]);
+  const inside = cleanStretches(next.unheard).map(([x, y]): [number, number] => [Math.max(x, a), Math.min(y, b)]);
+  const unheard = [...outside.filter(([x, y]) => y - x >= 0.1), ...inside.filter(([x, y]) => y > x)]
     .map(([x, y]): [number, number] => [ms(x), ms(y)])
     .sort((x, y) => x[0] - y[0])
     .slice(0, CAPTION_LIMITS.maxUnheard);

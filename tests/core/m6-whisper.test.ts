@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -109,6 +109,8 @@ describe('speech-to-text with whisper.cpp (tiny.en)', () => {
 
   it('the service: one at a time, a cache by file and settings, and Cancel stops a run', async () => {
     const svc = new SttService({ dir, ffmpeg: () => ffmpeg, queue: new JobQueue(1), offline: true }, 'tiny.en');
+    const began = Date.now() - 2000;
+    const kept = () => (existsSync(join(dir, 'transcripts')) ? readdirSync(join(dir, 'transcripts')).map((n) => join(dir, 'transcripts', n)).filter((f) => statSync(f).mtimeMs >= began) : []);
     // A copy of the speech, so the cache key (path, size, time) is this test's own.
     const file = join(work, 'copy.wav');
     writeFileSync(file, '');
@@ -134,13 +136,21 @@ describe('speech-to-text with whisper.cpp (tiny.en)', () => {
     const b = await svc.transcribe({ file, from: 0, to: 8, language: 'en', keywords: '', model: 'tiny.en' }, () => undefined, new AbortController().signal);
     expect(b.cached).toBe(true);
     expect(b.words).toEqual(a.words);
+    // A kept result that was damaged: stretches that are no numbers, or end before they start, are left out.
+    const mine = kept().filter((f) => JSON.stringify((JSON.parse(readFileSync(f, 'utf8')) as { words: unknown[] }).words) === JSON.stringify(a.words));
+    expect(mine.length).toBeGreaterThanOrEqual(1);
+    const was = JSON.parse(readFileSync(mine[0], 'utf8')) as object;
+    writeFileSync(mine[0], JSON.stringify({ ...was, unheard: [[1, 2.5], [null, 3], [4, null], [6, 5], 'x', [7, 1e999], [-1, 2]] }));
+    const c = await svc.transcribe({ file, from: 0, to: 8, language: 'en', keywords: '', model: 'tiny.en' }, () => undefined, new AbortController().signal);
+    expect(c.cached).toBe(true);
+    expect(c.unheard).toEqual([[1, 2.5]]);
     const stop = new AbortController();
     const run = svc.transcribe({ file, from: 0, to: 7.9, language: 'en', keywords: 'apples', model: 'tiny.en' }, () => undefined, stop.signal);
     stop.abort();
     await expect(run).rejects.toThrow('Stopped');
-    // This test's cached results go (the cache folder keeps only the command and the model).
-    rmSync(join(dir, 'transcripts'), { recursive: true, force: true });
-    rmSync(join(dir, 'work'), { recursive: true, force: true });
+    // This test's own cached results go. Only those: the folder is shared with other tests and test
+    // windows running now, and removing its work folder ended their runs ("Speech-to-text failed on this clip").
+    for (const f of mine) rmSync(f, { force: true });
   }, 120_000);
 });
 

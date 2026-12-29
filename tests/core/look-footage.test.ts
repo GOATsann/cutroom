@@ -556,6 +556,16 @@ describe.skipIf(!hasFfmpeg)('looking at a timeline', () => {
     expect(text.times).toContain('Timeline time');
     expect(text.shows).toBe('12 frames from 0:00 to 0:04, one every 0.33 s, in reading order, each with its time under it.');
     expect(text.next).toContain(`{ timeline: ${JSON.stringify(r.timeline!.id)}, at: "0:00.00" }`);
+    // Voice the transcript has no words for is named where the timeline plays it: 1.2 to 1.9 s of the
+    // file is there in c1 (which plays the file from its start) and at 3.2 to 3.9 s in c2 (which plays
+    // it from 1 s, at 3 s); a part looked at that does not hold it has no note.
+    expect(r.notes.join(' ')).not.toContain('oice without words');
+    const file = ed.toFile();
+    file.doc.transcripts = [{ mediaId: 'm1', covered: [[0, 3]], words: [], unheard: [[1.2, 1.9]], language: 'en', model: 'test', createdAt: '2026-01-01T00:00:00Z' } as NonNullable<ProjectFile['doc']['transcripts']>[number]];
+    const voiced = await lookAtFootage(file, {}, env({ dir: join(dir, 'line') }));
+    expect(voiced.notes).toContain('Voice without words (timeline time): 1.2–1.9 s, 3.2–3.9 s; listen or look there (the words listed there are not all that is said).');
+    expect((await lookAtFootage(file, { from: '2.5s', to: '4s', frames: 3 }, env({ dir: join(dir, 'line') }))).notes.join(' ')).toContain('Voice without words (timeline time): 3.2–3.9 s;');
+    expect((await lookAtFootage(file, { from: '0s', to: '1s', frames: 3 }, env({ dir: join(dir, 'line') }))).notes.join(' ')).not.toContain('oice without words');
   }, 120_000);
 
   it('a range, one frame full size, the words said there, and its mistakes', async () => {

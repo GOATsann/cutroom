@@ -326,7 +326,8 @@ export async function transcribe(r: TranscribeRequest): Promise<TranscribeResult
   if (!isLanguage(r.language)) throw new TranscribeError(`Unknown language "${String(r.language).slice(0, 12)}". Use auto, or a language code such as en or es.`, 'failed');
   let work: string;
   try {
-    work = await mkdtemp(join(r.workDir, 'run-'));
+    // The folder's name holds this process's id: another Cutroom that shares the folder (tests do) leaves it alone while this one lives.
+    work = await mkdtemp(join(r.workDir, `run-${process.pid}-`));
   } catch {
     throw new TranscribeError("Couldn't make a work folder for speech-to-text.", 'failed');
   }
@@ -385,28 +386,35 @@ export async function transcribe(r: TranscribeRequest): Promise<TranscribeResult
       const runs = voiceRuns(levels, ACTIVITY_HOP);
       const pieces = r.again === false ? [] : piecesToHear(words, runs, span, hearLimit(audioSec));
       if (pieces.length) {
-        // The same command once more, on the pieces only (one start of the model for all of them), in
-        // the language the first pass heard (a piece of a second is too short to tell a language by) and
-        // without the retries at a higher temperature (-nf: over noise they take seconds and bring nothing).
-        // A piece is at most 10 s, so whisper looks at 10 s of sound for it, not 30 (-ac): a third of the work
-        // where there is no graphics card, the same words.
-        const files: string[] = [];
-        for (const [i, p] of pieces.entries()) {
-          const f = join(work, `piece-${i}.wav`);
-          await writePiece(wav, f, p.from, p.to);
-          files.push(f);
-        }
-        const again = await runGuarded(r.bin, ['-m', r.model, '-l', model.englishOnly ? 'en' : first.language, '-t', threads, '-ml', '1', '-sow', '-ojf', '-dtw', model.dtw, '-nfa', '-nf', '-ac', String(PIECE_AUDIO_CTX), ...(prompt ? ['--prompt', prompt] : []), ...files], work, 'whisper.pid', { signal: r.signal, stallMs: 180_000 });
-        if (r.signal?.aborted) throw new TranscribeError('Stopped.', 'stopped');
-        // A second hearing that failed leaves the first pass as it is.
-        if (again.code === 0 && !again.stalled) {
-          const heard: { piece: Piece; words: HeardWord[] }[] = [];
+        // Whatever goes wrong with the second hearing (no room for the pieces, the command refused), the
+        // first pass is a whole transcript and stays: only a stop by the person ends the run.
+        try {
+          // The same command once more, on the pieces only (one start of the model for all of them), in
+          // the language the first pass heard (a piece of a second is too short to tell a language by) and
+          // without the retries at a higher temperature (-nf: over noise they take seconds and bring nothing).
+          // A piece is at most 10 s, so whisper looks at 10 s of sound for it, not 30 (-ac): a third of the work
+          // where there is no graphics card, the same words.
+          const files: string[] = [];
           for (const [i, p] of pieces.entries()) {
-            const got = await readFile(`${files[i]}.json`, 'utf8').then((t) => parseWhisperJson(t, p.from).words).catch(() => [] as HeardWord[]);
-            heard.push({ piece: p, words: got.filter((w) => w.start < p.to) });
+            const f = join(work, `piece-${i}.wav`);
+            await writePiece(wav, f, p.from, p.to);
+            files.push(f);
           }
-          // From the last piece to the first, so the places of the earlier ones stay right.
-          for (const h of heard.reverse()) words = mergeHeard(words, h.piece, h.words, runs);
+          const again = await runGuarded(r.bin, ['-m', r.model, '-l', model.englishOnly ? 'en' : first.language, '-t', threads, '-ml', '1', '-sow', '-ojf', '-dtw', model.dtw, '-nfa', '-nf', '-ac', String(PIECE_AUDIO_CTX), ...(prompt ? ['--prompt', prompt] : []), ...files], work, 'whisper.pid', { signal: r.signal, stallMs: 180_000 });
+          if (r.signal?.aborted) throw new TranscribeError('Stopped.', 'stopped');
+          // A second hearing that failed leaves the first pass as it is.
+          if (again.code === 0 && !again.stalled) {
+            const heard: { piece: Piece; words: HeardWord[] }[] = [];
+            for (const [i, p] of pieces.entries()) {
+              const got = await readFile(`${files[i]}.json`, 'utf8').then((t) => parseWhisperJson(t, p.from).words).catch(() => [] as HeardWord[]);
+              heard.push({ piece: p, words: got.filter((w) => w.start < p.to) });
+            }
+            // From the last piece to the first, so the places of the earlier ones stay right.
+            for (const h of heard.reverse()) words = mergeHeard(words, h.piece, h.words, runs);
+          }
+        } catch (e) {
+          if (r.signal?.aborted || (e instanceof TranscribeError && e.reason === 'stopped')) throw new TranscribeError('Stopped.', 'stopped');
+          words = first.words.map(({ text, start, end }) => ({ text, start, end }));
         }
       }
       words = endWithVoice(words, speechSpans(levels, ACTIVITY_HOP));
@@ -421,11 +429,32 @@ export async function transcribe(r: TranscribeRequest): Promise<TranscribeResult
   }
 }
 
-/** At startup: stop a whisper or ffmpeg an earlier session left running, and remove the old run folders. */
+/** Is a process with this id running now? */
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    // No permission to signal it: it is there, and not ours.
+    return (e as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+/**
+ * At startup: stop a whisper or ffmpeg an earlier session left running, and remove the old run
+ * folders. A run folder is named after the process that made it ("run-<pid>-..."): one whose
+ * process is still running belongs to another Cutroom working in the same folder right now (an
+ * unpacked copy pointed at it, tests side by side) and is left alone: stopping it would end that
+ * one's transcription with "Speech-to-text failed on this clip". A folder with this process's own
+ * id is from an earlier session that had the same id.
+ */
 export async function cleanRunLeftovers(workDir: string): Promise<void> {
   const names = await readdir(workDir).catch(() => [] as string[]);
   for (const n of names) {
-    if (!/^run-[A-Za-z0-9]+$/.test(n)) continue;
+    const m = /^run-(?:(\d+)-)?[A-Za-z0-9]+$/.exec(n);
+    if (!m) continue;
+    const owner = m[1] ? Number(m[1]) : 0;
+    if (owner > 1 && owner !== process.pid && alive(owner)) continue;
     const dir = join(workDir, n);
     for (const pid of ['whisper.pid', 'ffmpeg.pid']) killLeftover(join(dir, pid), dir);
     await rm(dir, { recursive: true, force: true }).catch(() => undefined);
