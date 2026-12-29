@@ -572,15 +572,16 @@ describe('skills in the chat', () => {
     expect(events.some((e) => e.type === 'approval')).toBe(false);
 
     // Claude read the list earlier in the chat, so a change is told: off, then on again, and on every turn after.
-    const told = (n: number) => JSON.stringify(calls[n].options.systemPrompt);
-    expect(told(0)).not.toContain('changed skills');
-    expect(told(1)).toContain('during this chat (off now: cutroom-editing)');
+    const told = (n: number) => /<cutroom-context>([\s\S]*?)<\/cutroom-context>/.exec(calls[n].prompt)?.[1];
+    const skillsTold = (n: number) => JSON.parse(told(n)!).skills;
+    expect(skillsTold(0)).toBeUndefined();
+    expect(skillsTold(1)).toEqual({ turnedOff: 'cutroom-editing. Not available any more.' });
     await chat.send('[skill] once more');
-    for (const n of [2, 3]) expect(told(n)).toContain('during this chat (on now: cutroom-editing). Open one that is on before a job it covers');
+    for (const n of [2, 3]) expect(skillsTold(n)).toEqual({ turnedOn: expect.stringMatching(/^cutroom-editing\. .*call open_skill for it first/) });
     // A new chat reads the list fresh: nothing to tell.
     chat.newSession();
     await chat.send('[skill] a new chat');
-    expect(told(4)).not.toContain('changed skills');
+    expect(skillsTold(4)).toBeUndefined();
     await service.endAll().catch(() => undefined);
   });
 

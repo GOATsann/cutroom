@@ -141,11 +141,17 @@ export interface ChatDeps {
 /** Told to Claude in a chat that goes on in another project than its last turn's. */
 export const CONTINUED_ELSEWHERE = 'This chat goes on in another project than before: earlier messages may be about that project, its clips and its comments. Read this project first (read_project): your tools act on the project open now.';
 
-/** Told to Claude once a skill was turned on or off during the chat: it read the list earlier and does not look again by itself. */
-export function skillsChanged(on: readonly string[], off: readonly string[]): string {
-  if (!on.length && !off.length) return '';
-  const parts = [on.length ? `on now: ${on.join(', ')}` : '', off.length ? `off now: ${off.join(', ')}` : ''].filter(Boolean).join('; ');
-  return `The person changed skills in Settings during this chat (${parts}).${on.length ? ' Open one that is on before a job it covers, also when you did such a job here without it.' : ''}`;
+/**
+ * Told to Claude once a skill was turned on or off during the chat. It rides in the message's own
+ * context, next to the request: Claude read the list earlier, and a line in the system prompt did not
+ * make it look again.
+ */
+export function skillsChanged(on: readonly string[], off: readonly string[]): { turnedOn?: string; turnedOff?: string } | null {
+  if (!on.length && !off.length) return null;
+  return {
+    ...(on.length ? { turnedOn: `${on.join(', ')}. The person turned this on in Settings during this chat. If it covers what they ask now, call open_skill for it first, also when you already did such a job here without it.` } : {}),
+    ...(off.length ? { turnedOff: `${off.join(', ')}. Not available any more.` } : {}),
+  };
 }
 
 /** Cutroom's tools in the chat (code mode's four, make_animation and open_skill); download_to_media is added per turn. */
@@ -262,7 +268,7 @@ function safeJson(value: unknown): string {
 const ACCESS_NAMES: Record<AccessLevel, string> = { web: 'Project and Cutroom tools', full: 'All files and tools' };
 
 /** The context block sent with each message, and the chips the panel shows for it. */
-export function turnContext(file: ProjectFile, view: ViewInfo, ownCommentIds: readonly string[] = [], chat?: { access: AccessLevel; mode: ChatMode }): { block: string; chips: string[]; foreignComments: number } {
+export function turnContext(file: ProjectFile, view: ViewInfo, ownCommentIds: readonly string[] = [], chat?: { access: AccessLevel; mode: ChatMode }, skills?: ReturnType<typeof skillsChanged>): { block: string; chips: string[]; foreignComments: number } {
   const doc = file.doc;
   const fps = doc.settings.fps;
   const tc = (f: number) => formatTimecode(f, fps);
@@ -279,6 +285,7 @@ export function turnContext(file: ProjectFile, view: ViewInfo, ownCommentIds: re
   const own = new Set(ownCommentIds);
   const data = {
     ...(chat ? { chat: { access: ACCESS_NAMES[chat.access], mode: chat.mode } } : {}),
+    ...(skills ? { skills } : {}),
     project: { version: file.version, width: doc.settings.width, height: doc.settings.height, fps },
     playhead: { timecode: tc(view.playhead), frame: view.playhead },
     ...(marked ? { range: { from: tc(marked.from), to: tc(marked.to), startFrame: marked.from, endFrame: marked.to } } : {}),
@@ -712,7 +719,7 @@ export class ChatManager {
   }
 
   /** What to tell Claude about skills turned on or off since this chat's first turn here. */
-  private noteSkills(now: string[]): string {
+  private noteSkills(now: string[]): ReturnType<typeof skillsChanged> {
     if (!this.sessionId || !this.skillsSeen) this.skillsSeen = { last: now, changed: new Set() };
     const { last, changed } = this.skillsSeen;
     for (const n of now) if (!last.includes(n)) changed.add(n);
@@ -743,7 +750,10 @@ export class ChatManager {
       // The mode this turn runs in (a change during the turn applies from the next message).
       const mode = this.mode === 'bypassPermissions' && !this.deps.bypassConfirmed?.() ? 'default' : this.mode;
       const plan = turnMode === 'plan' || mode === 'plan';
-      const { block, chips } = turnContext(snap.file, snap.view, snap.ownCommentIds, { access, mode });
+      const author = (): Author => ({ kind: 'agent', name: 'Claude', ...(this.sessionId ? { session: this.sessionId.slice(0, 8) } : {}) });
+      const env = { ...this.deps.toolEnv(author), access };
+      const skills = skillsOf(env);
+      const { block, chips } = turnContext(snap.file, snap.view, snap.ownCommentIds, { access, mode }, this.noteSkills(skills.map((s) => s.name)));
       emit({ type: 'user', id: `u${++this.counter}`, text: message, context: attachments ? [...chips, ...attachments.names.map((n) => `Attached ${n}`)] : chips, mode: plan ? 'plan' : mode });
       emit({ type: 'status', state: 'working', sessionId: this.sessionId });
       // The working folder: the project open now (All files and tools), or an empty folder of the chat's
@@ -758,8 +768,6 @@ export class ChatManager {
         this.modelNote = pick.note;
         emit({ type: 'notice', id: `m${++this.counter}`, text: pick.note });
       }
-      const author = (): Author => ({ kind: 'agent', name: 'Claude', ...(this.sessionId ? { session: this.sessionId.slice(0, 8) } : {}) });
-      const env = { ...this.deps.toolEnv(author), access };
       // A plan turn gets only the read tools: it cannot edit, whatever the text asks.
       // Render machines' tools when the app has them (list only in a plan turn).
       const machineTools = env.machines ? MACHINE_TOOLS.filter((t) => !plan || t.name === 'list_render_machines') : [];
@@ -782,8 +790,6 @@ export class ChatManager {
           return { content: [{ type: 'text', text: JSON.stringify({ ok: false, message: msg }) }], isError: true };
         }
       };
-      const skills = skillsOf(env);
-      const skillNote = this.noteSkills(skills.map((s) => s.name));
       const server = sdk.createSdkMcpServer({
         name: CHAT_SERVER,
         version: '0.1.0',
@@ -823,7 +829,7 @@ export class ChatManager {
           })()
         : promptText;
       // The template's notes for Claude ride along in every access level and mode.
-      const systemText = chatSystemPrompt(turnMode, snap.file.doc, `${accessPrompt(access, mode, plan, opts.cwd)}${[elsewhere ? CONTINUED_ELSEWHERE : '', skillNote].filter(Boolean).map((t) => `\n${t}`).join('')}`, Boolean(env.machines));
+      const systemText = chatSystemPrompt(turnMode, snap.file.doc, `${accessPrompt(access, mode, plan, opts.cwd)}${elsewhere ? `\n${CONTINUED_ELSEWHERE}` : ''}`, Boolean(env.machines));
       const q = sdk.query({
         prompt,
         options: {
