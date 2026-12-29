@@ -193,6 +193,8 @@ test('the same tool four times is one card, closed, with a compact strip; the vi
   await expect(page.getByTestId('chat-new-messages')).toHaveCount(0);
   // The group: "Previewed its work ×4", closed, with small thumbnails in boxes of the project's shape.
   await expect(group.getByTestId('tool-group-label')).toHaveText('Previewed its work ×4');
+  // The whole label shows, with its count.
+  expect(await group.getByTestId('tool-group-label').evaluate((el) => [el.scrollWidth <= el.clientWidth, el.parentElement!.clientWidth - el.clientWidth < 80])).toEqual([true, true]);
   await expect(group).toHaveAttribute('data-open', 'false');
   const thumbs = group.getByTestId('tool-group-thumbs').locator('.thumb-box');
   await expect(thumbs).toHaveCount(4);

@@ -85,6 +85,23 @@ test('chat panel: a Claude session (mocked SDK) edits live, with cards, undo, st
   await expect.poll(() => page.getByTestId('tool-thumbs').locator('img').first().evaluate((img) => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
   await shot(page, 'm2-05b-chat-check-thumbs-dark');
 
+  // A look at the footage: look_at_footage's contact sheet shows as one picture on its card, in the sheet's own shape.
+  await page.getByTestId('chat-input').fill('[look] which part is best');
+  await page.getByTestId('chat-input').press('Enter');
+  await expect(page.getByTestId('chat-agent').last()).toHaveText('I looked at the footage.');
+  await expect(cards).toHaveCount(4);
+  await expect(cards.nth(3).getByTestId('tool-label')).toHaveText('Looked at the footage');
+  const sheet = cards.nth(3).getByTestId('tool-thumbs').locator('img');
+  await expect(sheet).toHaveCount(1);
+  await expect.poll(() => sheet.evaluate((img) => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(500);
+  const fit = await sheet.evaluate((img) => {
+    const el = img as HTMLImageElement;
+    const box = el.parentElement!.getBoundingClientRect();
+    return { picture: el.naturalWidth / el.naturalHeight, box: box.width / box.height };
+  });
+  expect(Math.abs(fit.picture - fit.box)).toBeLessThan(0.05);
+  await shot(page, 'm2-05c-chat-look-sheet-dark');
+
   // Show on timeline selects what the script changed; Undo all takes the script back.
   await cards.nth(1).getByTestId('tool-show').click();
   await expect(page.locator(`[data-testid=clip][data-clip-id="${cap.id}"]`)).toHaveAttribute('aria-selected', 'true');
@@ -105,10 +122,10 @@ test('chat panel: a Claude session (mocked SDK) edits live, with cards, undo, st
   await expect(page.getByTestId('chat-agent').last()).toHaveText('Done: each comment is resolved with a note.');
   await expect(page.getByTestId('chat-do-comments')).toHaveCount(0);
   // Each turn keeps its own cards: the earlier edit still says Undone, the new one lists 4 changes.
-  await expect(cards).toHaveCount(6);
+  await expect(cards).toHaveCount(7);
   await expect(cards.nth(1)).toContainText('Undone');
-  await expect(cards.nth(5).getByTestId('tool-label')).toHaveText('Edited the timeline · 4 changes');
-  await expect(cards.nth(5).getByTestId('tool-undo')).toBeVisible();
+  await expect(cards.nth(6).getByTestId('tool-label')).toHaveText('Edited the timeline · 4 changes');
+  await expect(cards.nth(6).getByTestId('tool-undo')).toBeVisible();
   await shot(page, 'm2-07b-chat-comments-dark');
   expect((await doc(page)).archivedComments.filter((a) => a.reason === 'resolved')).toHaveLength(2);
   // The second turn continued the same session.
@@ -199,7 +216,7 @@ test('chat panel: a Claude session (mocked SDK) edits live, with cards, undo, st
   await page.keyboard.press('ControlOrMeta+j');
   await expect(panel).toHaveCount(0);
   await page.keyboard.press('ControlOrMeta+j');
-  await expect(page.getByTestId('chat-user')).toHaveCount(9);
+  await expect(page.getByTestId('chat-user')).toHaveCount(10);
   expect(errors).toEqual([]);
 });
 

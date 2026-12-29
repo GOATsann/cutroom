@@ -52,10 +52,19 @@ export function groupToolCards<T extends { kind: string; id: string }>(items: re
   return out;
 }
 
-/** A group's state: running while any card runs, failed when any failed, else done. */
+/** The result of a call that ended because the person pressed Stop (Claude Code's words, or Cutroom's). */
+export function wasStopped(result: string | undefined): boolean {
+  return /^The user doesn't want to proceed|interrupted by user|was canceled/.test(result ?? '');
+}
+
+/**
+ * A group's state: running while any card runs, failed when any failed, else done. Looks at footage
+ * failed only when all did: one file without a picture (a sound file) is an answer, not a problem.
+ */
 export function groupState(items: readonly ToolLike[]): 'running' | 'done' | 'error' {
   if (items.some((t) => t.state === 'running')) return 'running';
-  return items.some((t) => t.state === 'error') ? 'error' : 'done';
+  const failed = items.filter((t) => t.state === 'error').length;
+  return failed === items.length || (failed > 0 && items[0].name !== 'look_at_footage') ? 'error' : 'done';
 }
 
 /** Every picture of a group, in order (the compact strip), at most `max`. */

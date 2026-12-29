@@ -11,6 +11,7 @@ import {
   CircleAlert,
   Clapperboard,
   Download,
+  Eye,
   FilePen,
   FileSearch,
   FileText,
@@ -39,7 +40,7 @@ import { CHAT_MODES, nextMode, type AccessLevel, type ApprovalState, type ChatEv
 import type { AttachResult } from '../../../shared/api';
 import { CHAT_BUSY, CONFIRM_OPEN_COMMENTS, DO_OPEN_COMMENTS, PLAN_OPEN_COMMENTS } from '../../../shared/chat';
 import { Button, Menu, useMenu, type Icon, type MenuItem } from './ui';
-import { afterContent, afterJump, afterScroll, groupImages, groupState, groupToolCards, skillLabel, STICK_START, type StickState, type ToolLike } from '../chatView';
+import { afterContent, afterJump, afterScroll, groupImages, groupState, groupToolCards, skillLabel, STICK_START, type StickState, type ToolLike, wasStopped } from '../chatView';
 import { Markdown } from './Markdown';
 import { formatTimecode } from '../../../core';
 import { usePlayheadValue, type PlayheadSource } from '../playhead';
@@ -250,12 +251,15 @@ export interface EditResult {
   changes?: string[];
   changedClipIds?: string[];
   error?: string;
+  /** look_at_footage: the size of each picture it returned. */
+  pictures?: { width?: number; height?: number }[];
 }
 
 function parseResult(text: string | undefined): EditResult | null {
   if (!text) return null;
   try {
-    const v = JSON.parse(text) as EditResult;
+    // (Claude Code can add lines of its own after the answer, for example where it saved the pictures.)
+    const v = JSON.parse(text.startsWith('{"') ? text.split('\n', 1)[0] : text) as EditResult;
     return typeof v === 'object' && v !== null ? v : null;
   } catch {
     return null;
@@ -268,6 +272,7 @@ const TOOL_LABELS: Record<string, { running: string; done: string; icon: Icon }>
   // (Its card names the skill: skillLabel.)
   open_skill: { running: CHAT_SKILL.opening, done: CHAT_SKILL.list, icon: GraduationCap },
   render_preview: { running: 'Previewing its work', done: 'Previewed its work', icon: Clapperboard },
+  look_at_footage: { running: 'Looking at the footage', done: 'Looked at the footage', icon: Eye },
   run_script: { running: 'Editing the timeline', done: 'Edited the timeline', icon: Wand2 },
   // The web, downloads, and Claude Code's own tools at Full.
   download_to_media: { running: 'Downloading a file', done: 'Downloaded a file', icon: Download },
@@ -309,12 +314,19 @@ function doneLabel(name: string): string {
   return TOOL_LABELS[name]?.done ?? fallbackLabel(name, false);
 }
 
-/** Preview frames in boxes of the project's shape, so the view never shifts while they load. */
-function Thumbs({ images, aspect, compact, testId }: { images: string[]; aspect: number; compact?: boolean; testId: string }) {
+/** A contact sheet has its own shape, not the project's: width / height of each picture (0: not known). */
+function pictureShapes(item: Extract<ChatItem, { kind: 'tool' }>): number[] | undefined {
+  if (item.name !== 'look_at_footage') return undefined;
+  const pictures = parseResult(item.result)?.pictures ?? [];
+  return (item.images ?? []).map((_, i) => (pictures[i]?.width && pictures[i]?.height ? pictures[i].width! / pictures[i].height! : 0));
+}
+
+/** Preview frames in boxes of the project's shape (or each picture's own, when `shapes` has it), so the view never shifts while they load. */
+function Thumbs({ images, aspect, shapes, compact, testId }: { images: string[]; aspect: number; shapes?: number[]; compact?: boolean; testId: string }) {
   return (
     <div className={`tool-thumbs${compact ? ' compact' : ''}`} data-testid={testId}>
       {images.map((src, i) => (
-        <span key={i} className="thumb-box" style={{ aspectRatio: String(aspect > 0 ? aspect : 16 / 9) }}>
+        <span key={i} className="thumb-box" style={{ aspectRatio: String(shapes && shapes[i] > 0 ? shapes[i] : aspect > 0 ? aspect : 16 / 9) }}>
           <img src={src} alt={`Preview frame ${i + 1}`} />
         </span>
       ))}
@@ -394,7 +406,7 @@ interface CardProps {
 
 function ToolCard({ item, onShowClips, onUndoEdit, editState, onNotice, aspect }: { item: Extract<ChatItem, { kind: 'tool' }> } & CardProps) {
   const known = TOOL_LABELS[item.name];
-  const res = item.name === 'run_script' || item.name === 'render_preview' || item.name === 'download_to_media' ? parseResult(item.result) : null;
+  const res = item.name === 'run_script' || item.name === 'render_preview' || item.name === 'look_at_footage' || item.name === 'download_to_media' ? parseResult(item.result) : null;
   const message = item.name === 'download_to_media' ? (res as { message?: string } | null)?.message : undefined;
   const failed = item.state === 'error' || res?.ok === false;
   let label = known ? (item.state === 'running' ? known.running : known.done) : fallbackLabel(item.name, item.state === 'running');
@@ -405,6 +417,8 @@ function ToolCard({ item, onShowClips, onUndoEdit, editState, onNotice, aspect }
     else label = `Edited the timeline · ${changes.length} change${changes.length === 1 ? '' : 's'}`;
   }
   if (item.name === 'render_preview' && failed) label = "The preview didn't work";
+  if (item.name === 'look_at_footage' && failed) label = wasStopped(item.result) ? 'Stopped looking at the footage' : "Couldn't see the footage";
+  const shapes = pictureShapes(item);
   if (item.name === 'open_skill') label = skillLabel([item]);
   const ToolIcon = known?.icon ?? Sparkle;
   // The version token this script made ("<project id>:<version>"); the number is shown.
@@ -432,7 +446,7 @@ function ToolCard({ item, onShowClips, onUndoEdit, editState, onNotice, aspect }
       {item.name === 'run_script' && typeof item.input?.description === 'string' && <div className="tool-desc">{item.input.description}</div>}
       {failed && res?.error && <div className="tool-error">{res.error}</div>}
       {message && <div className={failed ? 'tool-error' : 'tool-desc'} data-testid="tool-message">{message}</div>}
-      {item.images && item.images.length > 0 && <Thumbs images={item.images} aspect={aspect} testId="tool-thumbs" />}
+      {item.images && item.images.length > 0 && <Thumbs images={item.images} aspect={aspect} shapes={shapes} testId="tool-thumbs" />}
       {changes.length > 0 && (
         <>
           <ul className="tool-changes" data-testid="tool-changes">
@@ -495,10 +509,9 @@ function ToolGroup({ id, name, items, open, onToggle, card }: { id: string; name
         <span className="tool-label" data-testid="tool-group-label">
           {label}
         </span>
-        <span className="grow" />
         {open ? <ChevronDown size={14} strokeWidth={2} aria-hidden /> : <ChevronRight size={14} strokeWidth={2} aria-hidden />}
       </button>
-      {!open && images.length > 0 && <Thumbs images={images} aspect={card.aspect} compact testId="tool-group-thumbs" />}
+      {!open && images.length > 0 && <Thumbs images={images} aspect={card.aspect} shapes={name === 'look_at_footage' ? items.flatMap((t) => pictureShapes(t) ?? []) : undefined} compact testId="tool-group-thumbs" />}
       {open && (
         <div className="group-items">
           {items.map((t) => (

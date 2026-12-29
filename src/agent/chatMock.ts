@@ -36,6 +36,7 @@ function mockCaptionAnswer(prompt: string): string {
  *   "[login]" / "[billing]" in the message: answers with that SDK error code.
  *   "[bash]" / "[read]" in the message: the model asks for a built-in tool (it must be refused).
  *   "[check]" in the message: renders a one-second preview (frames as pictures).
+ *   "[look]" in the message: looks at the first video in Media (look_at_footage: a contact sheet as a picture).
  *   "[approve]": the model asks to run a command, as Claude Code asks (an approval card with
  *     "Always allow" in All files and tools; refused in Project and Cutroom tools, where it is out of scope).
  *   "[download]": download_to_media for a 3D model (CC BY 4.0, credited); in Project and Cutroom
@@ -239,6 +240,20 @@ export function createMockSdk(record: MockCall[] = []): AgentSdk {
           yield { type: 'result', subtype: 'success', is_error: false, result: 'ok', session_id: session };
           return;
         }
+        if (prompt.includes('[look]')) {
+          // Media's first video by name, as a model would pass it after read_project.
+          const project = JSON.parse(text(await call('read_project', {}))) as { media?: { name: string; kind: string }[] };
+          const input = { media: project.media?.find((m) => m.kind === 'video')?.name ?? '', frames: 6 };
+          yield { type: 'assistant', session_id: session, message: { id: id(), content: [{ type: 'tool_use', id: `toolu_look_${turnNo}`, name: 'mcp__cutroom_chat__look_at_footage', input }] } };
+          const r = await call('look_at_footage', input);
+          const content = r.content.map((c) => (c.type === 'text' ? c : { type: 'image', source: { type: 'base64', media_type: c.mimeType, data: c.data } }));
+          // (As Claude Code does: a line after the answer for each picture it saved.)
+          content.push({ type: 'text', text: '[Image: source: /tmp/picture-1.jpg]' });
+          yield { type: 'user', session_id: session, message: { content: [{ type: 'tool_result', tool_use_id: `toolu_look_${turnNo}`, is_error: Boolean(r.isError), content }] } };
+          yield { type: 'assistant', session_id: session, message: { id: id(), content: [{ type: 'text', text: r.isError ? 'I could not look at the footage.' : 'I looked at the footage.' }] } };
+          yield { type: 'result', subtype: 'success', is_error: false, result: 'ok', session_id: session };
+          return;
+        }
         if (prompt.includes('[wait]')) {
           await new Promise((resolve) => setTimeout(resolve, 2000));
           yield { type: 'assistant', session_id: session, message: { id: id(), content: [{ type: 'text', text: 'I waited two seconds.' }] } };
@@ -268,7 +283,7 @@ export function createMockSdk(record: MockCall[] = []): AgentSdk {
           yield { type: 'assistant', session_id: session, message: { id: id(), content: [{ type: 'tool_use', id: `toolu_edit_${turnNo}`, name: 'mcp__cutroom_chat__run_script', input }] } };
           const edit = await call('run_script', input);
           yield { type: 'user', session_id: session, message: { content: [{ type: 'tool_result', tool_use_id: `toolu_edit_${turnNo}`, is_error: Boolean(edit.isError), content: [{ type: 'text', text: text(edit) }] }] } };
-          yield { type: 'assistant', session_id: session, message: { id: id(), content: [{ type: 'text', text: edit.isError ? 'That did not work.' : 'Done: the range you marked is black and white.' }] } };
+          yield { type: 'assistant', session_id: session, message: { id: id(), content: [{ type: 'text', text: edit.isError ? `That did not work: ${text(edit)}` : 'Done: the range you marked is black and white.' }] } };
           yield { type: 'result', subtype: 'success', is_error: false, result: 'ok', session_id: session, total_cost_usd: 0 };
           return;
         }
@@ -282,7 +297,7 @@ export function createMockSdk(record: MockCall[] = []): AgentSdk {
           yield { type: 'assistant', session_id: session, message: { id: id(), content: [{ type: 'tool_use', id: `toolu_edit_${turnNo}`, name: 'mcp__cutroom_chat__run_script', input }] } };
           const edit = await call('run_script', input);
           yield { type: 'user', session_id: session, message: { content: [{ type: 'tool_result', tool_use_id: `toolu_edit_${turnNo}`, is_error: Boolean(edit.isError), content: [{ type: 'text', text: text(edit) }] }] } };
-          yield { type: 'assistant', session_id: session, message: { id: id(), content: [{ type: 'text', text: edit.isError ? 'That did not work.' : 'Added a purple "Beat drop" marker at the playhead.' }] } };
+          yield { type: 'assistant', session_id: session, message: { id: id(), content: [{ type: 'text', text: edit.isError ? `That did not work: ${text(edit)}` : 'Added a purple "Beat drop" marker at the playhead.' }] } };
           yield { type: 'result', subtype: 'success', is_error: false, result: 'ok', session_id: session, total_cost_usd: 0 };
           return;
         }
@@ -298,7 +313,7 @@ await cutroom.shrinkToCorner(v, { corner: 'top-left', at: '1s' });`;
           yield { type: 'assistant', session_id: session, message: { id: id(), content: [{ type: 'tool_use', id: `toolu_edit_${turnNo}`, name: 'mcp__cutroom_chat__run_script', input }] } };
           const edit = await call('run_script', input);
           yield { type: 'user', session_id: session, message: { content: [{ type: 'tool_result', tool_use_id: `toolu_edit_${turnNo}`, is_error: Boolean(edit.isError), content: [{ type: 'text', text: text(edit) }] }] } };
-          yield { type: 'assistant', session_id: session, message: { id: id(), content: [{ type: 'text', text: edit.isError ? 'That did not work.' : 'Done: at 0:01 the video shrinks into the top-left corner. The keyframes are on the clip; drag them to change the timing.' }] } };
+          yield { type: 'assistant', session_id: session, message: { id: id(), content: [{ type: 'text', text: edit.isError ? `That did not work: ${text(edit)}` : 'Done: at 0:01 the video shrinks into the top-left corner. The keyframes are on the clip; drag them to change the timing.' }] } };
           yield { type: 'result', subtype: 'success', is_error: false, result: 'ok', session_id: session, total_cost_usd: 0 };
           return;
         }
@@ -315,7 +330,7 @@ await cutroom.removeBackground(top);`;
           yield { type: 'assistant', session_id: session, message: { id: id(), content: [{ type: 'tool_use', id: `toolu_edit_${turnNo}`, name: 'mcp__cutroom__run_script', input }] } };
           const edit = await call('run_script', input);
           yield { type: 'user', session_id: session, message: { content: [{ type: 'tool_result', tool_use_id: `toolu_edit_${turnNo}`, is_error: Boolean(edit.isError), content: [{ type: 'text', text: text(edit) }] }] } };
-          yield { type: 'assistant', session_id: session, message: { id: id(), content: [{ type: 'text', text: edit.isError ? 'That did not work.' : 'Done: Remove background is on. The cut-out is being made in the background (see Tasks); the clip switches to it when it is ready.' }] } };
+          yield { type: 'assistant', session_id: session, message: { id: id(), content: [{ type: 'text', text: edit.isError ? `That did not work: ${text(edit)}` : 'Done: Remove background is on. The cut-out is being made in the background (see Tasks); the clip switches to it when it is ready.' }] } };
           yield { type: 'result', subtype: 'success', is_error: false, result: 'ok', session_id: session, total_cost_usd: 0 };
           return;
         }
@@ -331,7 +346,7 @@ return r.status === 'done' ? r.captions.length + ' captions' : 'still transcribi
           yield { type: 'assistant', session_id: session, message: { id: id(), content: [{ type: 'tool_use', id: `toolu_edit_${turnNo}`, name: 'mcp__cutroom_chat__run_script', input }] } };
           const edit = await call('run_script', input);
           yield { type: 'user', session_id: session, message: { content: [{ type: 'tool_result', tool_use_id: `toolu_edit_${turnNo}`, is_error: Boolean(edit.isError), content: [{ type: 'text', text: text(edit) }] }] } };
-          yield { type: 'assistant', session_id: session, message: { id: id(), content: [{ type: 'text', text: edit.isError ? 'That did not work.' : 'Done: auto captions are on the Captions track, in the Karaoke look.' }] } };
+          yield { type: 'assistant', session_id: session, message: { id: id(), content: [{ type: 'text', text: edit.isError ? `That did not work: ${text(edit)}` : 'Done: auto captions are on the Captions track, in the Karaoke look.' }] } };
           yield { type: 'result', subtype: 'success', is_error: false, result: 'ok', session_id: session, total_cost_usd: 0 };
           return;
         }
@@ -348,7 +363,7 @@ return r.status === 'done' ? r.captions.length + ' captions' : 'still transcribi
           yield { type: 'assistant', session_id: session, message: { id: id(), content: [{ type: 'tool_use', id: `toolu_anim_${turnNo}`, name: 'mcp__cutroom_chat__make_animation', input }] } };
           const made = await call('make_animation', input);
           yield { type: 'user', session_id: session, message: { content: [{ type: 'tool_result', tool_use_id: `toolu_anim_${turnNo}`, is_error: Boolean(made.isError), content: [{ type: 'text', text: text(made) }] }] } };
-          yield { type: 'assistant', session_id: session, message: { id: id(), content: [{ type: 'text', text: made.isError ? 'That did not work.' : 'The animation is on a new track at the playhead. It renders in the background (see Tasks).' }] } };
+          yield { type: 'assistant', session_id: session, message: { id: id(), content: [{ type: 'text', text: made.isError ? `That did not work: ${text(made)}` : 'The animation is on a new track at the playhead. It renders in the background (see Tasks).' }] } };
           yield { type: 'result', subtype: 'success', is_error: false, result: 'ok', session_id: session, total_cost_usd: 0 };
           return;
         }
@@ -373,7 +388,7 @@ await cutroom.addText({ kind: 'title', text: 'A warmer cut', start: 0, length: '
           const edit = await call('run_script', input);
           yield { type: 'user', session_id: session, message: { content: [{ type: 'tool_result', tool_use_id: `toolu_edit_${turnNo}`, is_error: Boolean(edit.isError), content: [{ type: 'text', text: text(edit) }] }] } };
           const said = variants ? 'Done: three timelines, Hook 1 to Hook 3, each with its own opening title. Check them in the Export dialog for one file per timeline.' : 'My version is ready: switch between Yours and Claude\u2019s above the preview, then Accept or Reject.';
-          yield { type: 'assistant', session_id: session, message: { id: id(), content: [{ type: 'text', text: edit.isError ? 'That did not work.' : said }] } };
+          yield { type: 'assistant', session_id: session, message: { id: id(), content: [{ type: 'text', text: edit.isError ? `That did not work: ${text(edit)}` : said }] } };
           yield { type: 'result', subtype: 'success', is_error: false, result: 'ok', session_id: session, total_cost_usd: 0 };
           return;
         }
@@ -412,7 +427,7 @@ await cutroom.setColor(v, { exposure: 0.4 }, { range: { start: v.start, end: Mat
         yield { type: 'assistant', session_id: session, message: { id: id(), content: [{ type: 'tool_use', id: `toolu_edit_${turnNo}`, name: 'mcp__cutroom_chat__run_script', input }] } };
         const edit = await call('run_script', input);
         yield { type: 'user', session_id: session, message: { content: [{ type: 'tool_result', tool_use_id: `toolu_edit_${turnNo}`, is_error: Boolean(edit.isError), content: [{ type: 'text', text: text(edit) }] }] } };
-        yield { type: 'assistant', session_id: session, message: { id: id(), content: [{ type: 'text', text: edit.isError ? 'That did not work.' : comments ? 'Done: each comment is resolved with a note.' : 'Done: the caption is on the timeline.' }] } };
+        yield { type: 'assistant', session_id: session, message: { id: id(), content: [{ type: 'text', text: edit.isError ? `That did not work: ${text(edit)}` : comments ? 'Done: each comment is resolved with a note.' : 'Done: the caption is on the timeline.' }] } };
         yield { type: 'result', subtype: 'success', is_error: false, result: 'ok', session_id: session, total_cost_usd: 0 };
       }
       // Keep a transcript per session, as Claude Code does on disk.

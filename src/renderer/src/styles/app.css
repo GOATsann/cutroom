@@ -6887,7 +6887,7 @@ button.clip-id:hover {
 .new-messages:hover {
   background: var(--surface-4);
 }
-/* Preview frames sit in boxes of the project's shape (set inline), so loading pictures never shift the view. */
+/* Preview frames sit in boxes of the project's shape, a contact sheet in its own (set inline), so loading pictures never shift the view. */
 .tool-thumbs .thumb-box {
   display: block;
   width: 100%;

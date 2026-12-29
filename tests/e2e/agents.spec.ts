@@ -142,7 +142,7 @@ test('stdio: cutroom mcp edits a project file headless (no window)', async () =>
   await client.connect(transport);
   const tools = await client.listTools();
   // The projects (list, open, create) too.
-  expect(tools.tools.map((t) => t.name).sort()).toEqual(['api_docs', 'create_project', 'list_projects', 'make_animation', 'open_project', 'open_skill', 'read_project', 'render_preview', 'run_script', 'wait_for_animation']);
+  expect(tools.tools.map((t) => t.name).sort()).toEqual(['api_docs', 'create_project', 'list_projects', 'look_at_footage', 'make_animation', 'open_project', 'open_skill', 'read_project', 'render_preview', 'run_script', 'wait_for_animation']);
   // The headless server finds the skills from its own code, whatever folder it was started from.
   expect(tools.tools.find((t) => t.name === 'open_skill')!.description).toContain('- animations: ');
   expect(textOf(await client.callTool({ name: 'open_skill', arguments: { name: 'animations', file: 'references/exploded-view.md' } }))).toContain('export default function Animation');
@@ -167,6 +167,12 @@ test('stdio: cutroom mcp edits a project file headless (no window)', async () =>
   expect(onDisk.doc.archivedComments.at(-1)).toMatchObject({ reason: 'resolved', note: 'Added the caption.' });
   // Media paths stay relative to the project folder.
   expect(onDisk.doc.media[0].path).toBe('media/talk.mp4');
+  // It sees footage headless too: a sheet of a file, with the times.
+  const look = await client.callTool({ name: 'look_at_footage', arguments: { media: 'talk.mp4' } });
+  const seen = JSON.parse(textOf(look));
+  expect(seen).toMatchObject({ ok: true, media: { name: 'talk.mp4', kind: 'video' } });
+  expect(seen.pictures[0].frames[0].at).toMatch(/^0:00/);
+  expect((look.content as { type: string }[]).filter((c) => c.type === 'image')).toHaveLength(seen.pictures.length);
   // A preview renders headless too (text is not drawn without the window, and it says so).
   const prev = await client.callTool({ name: 'render_preview', arguments: { from: 0, to: 30, frames: 1 } });
   const meta = JSON.parse(textOf(prev));

@@ -45,8 +45,8 @@ scripts can connect from outside.
 
 ## How agents edit: code mode
 
-Agents get four tools for editing, not dozens of fixed edit buttons (and `make_animation` for animations, below).
-The whole list of tools is short: `read_project`, `run_script`, `render_preview`, `api_docs`, `make_animation`,
+Agents get six tools for editing, not dozens of fixed edit buttons (and `make_animation` for animations, below).
+The whole list of tools is short: `read_project`, `run_script`, `render_preview`, `look_at_footage`, `api_docs`, `make_animation`,
 `wait_for_animation`, `open_skill`, `list_projects`, `open_project` and `create_project`. The built-in chat also has
 `download_to_media` and three render machine tools, and does not get the three project tools.
 
@@ -55,6 +55,7 @@ The whole list of tools is short: `read_project`, `run_script`, `render_preview`
 | `read_project` | The project as compact JSON: settings, tracks (codes `V1`, `A1`, `C1`, `T1`), clips in timeline frames, media, open comments, the playhead, selection and the range (In and Out marks), recent history, your background media jobs, and the **version token** (`"<project id>:<version>"`). A very long project is shortened to fit an agent's limit; `shortened` says what is left out. |
 | `run_script` | Runs JavaScript the agent writes against the Cutroom API, in a sandbox. All its changes land as **one undo step** tagged with the agent's name. If it throws, nothing changes. Send the `version` token from `read_project`: if the project changed since, or a different project is open now, the script is refused and the agent should read again. `description` becomes the History line. |
 | `render_preview` | Renders a short range (up to 20 s) through the export path to an MP4 and returns a few frames as pictures, so the agent can check its own work. `dynamicRange` picks what the Export dialog's Dynamic range picks: `"sdr"` (the default: H.264, HDR clips converted to SDR as an SDR export converts them: by Apple's engine on macOS in the app, the engine of the editor's own preview copies, and by libplacebo's tone map elsewhere and in the headless server) or `"hdr"` (HEVC Main 10, HLG with BT.2020; SDR clips, images, captions and text at HDR reference white, 75% HLG). The pictures returned are always SDR stills (an HDR render's are converted by the same tone map, like filmstrips). The answer also lists what the checks found in the range: `safeZones` (text under a platform's interface), `subjects` (captions, titles, stickers and pictures-in-picture that cover a face) and `pacing` (flash frames, black flashes, text too short to read and other cut problems, each with a fix). One render at a time (at most two wait; more are refused), with a timeout. |
+| `look_at_footage` | The agent's eyes, read-only: the pictures of any file in Media (by id or exact name, also one on no timeline) or of a timeline. The agent picks how close to look. **Wide**: `{ media: "IMG_1.MOV" }` alone gives contact sheets of the whole file: 30 small frames evenly spread (`frames`, at most 60), each with its time printed under it. **Closer**: `from` and `to` give a short range; a range of no more frames than `frames` shows every single frame. **One frame**: `at` gives that frame alone, full size, to judge sharpness and focus. **A part of the picture**: `area` (`{ x, y, width, height }`, fractions from 0 to 1) shows only that part in more detail, with `at` or a range: the faces in a wide shot, before the agent says anything about eyes. Without `media` it shows a timeline (`timeline`, default the one you see) as the viewer sees it, through the export path (crop, text, overlays, color): 12 frames (at most 24), each a small render; transitions and text animations are left out and the answer says so (`render_preview` shows them). The text of the answer says which time the times are (the **file's own time** for a file, ready for `addClip`'s `in` and `out`; **timeline time** for a timeline, with `frame` and the top picture `clip`), lists each frame's time and the words said from it to the next frame when the file has a transcript, and says how to look closer. Sizes: a sheet is at most 1568 px on its long side and about 1.15 megapixels, which is what a model sees without scaling it down (about 1,500 tokens a sheet; a 16:9 file is 15 frames a sheet, tiles 346 x 194); the default look at a file is two sheets, and 60 frames are three sheets of a 16:9 file (five of a square one); one frame alone is at most 1428 x 804 for 16:9. Color is the app's: HDR (HLG, PQ) goes through the same tone map as filmstrips; where the computer's ffmpeg has none, the frames are still shown and the answer says their colors are off. A turned phone clip is upright, a HEIC photo is read from its display copy, see-through parts are drawn as a gray checkerboard. A time shows the picture on screen then: the last one that starts at or before it, however long before (a screen recording holds one picture for a long time; the answer says where the picture does not change), and the first picture only when the file has none that early, which the answer says too. A sound-only file, a missing or untrusted file, an empty name, a name two files share, and a time past the end are each answered with what to do. A timeline is shown only when every file its frames use may be read now, also when the pictures are kept ones. A frame of a file is read with one seek (a few at a time, through the same queue as other ffmpeg jobs), so a long 4K clip gives its first sheets in seconds; pictures are kept by the file's real path and stamp in the previews folder (the newest 24 results, readable by this user only), so the same look again costs nothing. Looks at files run one at a time and at most six wait; a picture larger than 4096 x 4096 is read by one decoder at a time; one look is stopped after three minutes. The time labels come from a small built-in digit font, so they work with any ffmpeg (no text filter needed). It only reads media the project may read (the same trust rules as everything else) and writes nothing to the project. |
 | `api_docs` | The Cutroom API reference, generated from `src/api/types.ts`. The main page has everyday editing; `page` gives the rest by topic (`motion`, `look`, `audio`, `media`, `project`). |
 | `open_skill` | Know-how for one kind of job: the guide of a skill, or one of its files. Its description lists the skills. See [Skills](#skills-know-how-agents-open). |
 
@@ -1017,7 +1018,8 @@ claude mcp add cutroom-trip -- node /path/to/cutroom/bin/cutroom.mjs mcp --proje
   the project in Cutroom once and trust it).
 - `renameProject` is refused here (see "The project's name and file").
 - Captions and titles are drawn by the app's window, so `render_preview`
-  from the headless server leaves them out and says so.
+  and `look_at_footage` of a timeline from the headless server leave them out
+  and say so. `look_at_footage` of a media file is the same as in the app.
 - Undo for headless edits: they are in the project's history, but the undo
   stack lives in the app's session, so reopen and edit to change them.
 
@@ -1070,7 +1072,8 @@ from their own apps.
   card ("Previewed its work ×4"), closed until you open it, with a compact strip
   of thumbnails. The view sticks to the bottom only while you are at the
   bottom: scrolled up, nothing moves it, and "New messages" (or End) goes down
-  and sticks again. Preview frames sit in boxes of the project's shape, so
+  and sticks again. Preview frames sit in boxes of the project's shape, and a
+  contact sheet ("Looked at the footage") in a box of its own shape, so
   loading pictures never shift the view.
   Everything the panel sends for you is written in the first person.
 - Messages (yours and Claude's) are shown as Markdown; links open in your
@@ -1084,7 +1087,7 @@ from their own apps.
 - Comments that came with the project file (not written by you in this
   session) are marked as such in what Claude sees, and **Do open comments**
   first runs a planning turn that has only the read tools (`read_project`,
-  `api_docs`): Claude lists what it would do and cannot edit anything. Only
+  `api_docs`, `look_at_footage`): Claude lists what it would do and cannot edit anything. Only
   after you press **Do them** does a turn get `run_script`.
 - Agents (the chat and outside agents) cannot change or delete a comment
   someone else wrote; they resolve it with a reply (it stays in History). So
@@ -1126,7 +1129,7 @@ from their own apps.
   one) and Deny. Stop ends a waiting card. Cutroom adds no rules of its own;
   Cutroom's edit tools are pre-approved (edits are undoable), and Plan mode
   (also the open-comments planning turn) has no Cutroom edit tools: it has
-  `read_project`, `api_docs` and `open_skill`.
+  `read_project`, `look_at_footage`, `api_docs` and `open_skill`, which never ask.
 - **download_to_media(url, filename, license?, credit?)** (chat only, never
   offered to outside agents): one file from an https link into the project's
   `media/` folder. https only (every redirect too), no names or passwords in the
@@ -1190,7 +1193,8 @@ The composer takes reference files: the paperclip (Cmd+Shift+A), files dropped o
 the chat column ("Drop to attach as a reference"), a pasted picture, or a Media
 item dragged onto the composer (a reference to the project file, not a copy). Up
 to five per message. They are references only: not added to Media, and outside
-agents never see them. Claude cannot watch video or listen to audio, so Cutroom
+agents never see them. (The project's own footage Claude looks at with
+`look_at_footage`.) Claude cannot play video or listen to audio, so Cutroom
 prepares each file on this computer with its own ffmpeg (the one Cutroom ships or sets up; the system's until then) and sends only parts
 Claude can read:
 

@@ -14,6 +14,7 @@ The first public version.
 
 - Export: a cut inside a stretch where nothing moves (a screen recording) shows its picture, not black.
 - Skills: Claude and outside agents open know-how before a job (how to edit footage, how to write an animation), the chat shows which skill was used, and Settings > Agents > Skills turns each one off.
+- Claude looks at your footage before it chooses: the whole file or timeline as small frames with their times, then closer, then one frame full size. It works for every file in Media, also in Plan mode.
 - Sync by audio: select clips from several cameras or microphones, right-click the one that should stay, and the others line up with it.
 - Trusted files stay trusted after the computer restarts (macOS asked again, and Home lost pictures).
 - A right-click on one of several selected clips keeps the selection.

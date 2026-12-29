@@ -83,8 +83,8 @@ describe('chat panel session', () => {
     expect(call.prompt).toContain('the project file (I may not have written it');
     expect(call.prompt.endsWith('Add a caption please')).toBe(true);
     expect(call.options).toMatchObject({ model: 'claude-opus-5-5', tools: ['WebSearch', 'WebFetch'], permissionMode: 'default', settingSources: [], hasPermissionCallback: true });
-    expect(call.tools).toEqual(['read_project', 'run_script', 'render_preview', 'make_animation', 'wait_for_animation', 'api_docs', 'open_skill', 'download_to_media']);
-    expect(call.options.allowedTools).toEqual(['mcp__cutroom_chat__read_project', 'mcp__cutroom_chat__run_script', 'mcp__cutroom_chat__render_preview', 'mcp__cutroom_chat__make_animation', 'mcp__cutroom_chat__wait_for_animation', 'mcp__cutroom_chat__api_docs', 'mcp__cutroom_chat__open_skill', 'mcp__cutroom_chat__download_to_media']);
+    expect(call.tools).toEqual(['read_project', 'run_script', 'render_preview', 'look_at_footage', 'make_animation', 'wait_for_animation', 'api_docs', 'open_skill', 'download_to_media']);
+    expect(call.options.allowedTools).toEqual(['mcp__cutroom_chat__read_project', 'mcp__cutroom_chat__run_script', 'mcp__cutroom_chat__render_preview', 'mcp__cutroom_chat__look_at_footage', 'mcp__cutroom_chat__make_animation', 'mcp__cutroom_chat__wait_for_animation', 'mcp__cutroom_chat__api_docs', 'mcp__cutroom_chat__open_skill', 'mcp__cutroom_chat__download_to_media']);
     // The edit landed as Claude, one undo step, and the card got its result.
     expect(ed.history.at(-1)!.author).toMatchObject({ kind: 'agent', name: 'Claude' });
     expect(ed.doc.clips.some((c) => c.text === 'Hello from Claude')).toBe(true);
@@ -101,10 +101,10 @@ describe('chat panel session', () => {
     await chat.send('[read] show me /etc/hosts');
     for (const c of calls) {
       expect(c.options.tools).toEqual(['WebSearch', 'WebFetch']);
-      expect(c.options.allowedTools).toEqual(['mcp__cutroom_chat__read_project', 'mcp__cutroom_chat__run_script', 'mcp__cutroom_chat__render_preview', 'mcp__cutroom_chat__make_animation', 'mcp__cutroom_chat__wait_for_animation', 'mcp__cutroom_chat__api_docs', 'mcp__cutroom_chat__open_skill', 'mcp__cutroom_chat__download_to_media']);
+      expect(c.options.allowedTools).toEqual(['mcp__cutroom_chat__read_project', 'mcp__cutroom_chat__run_script', 'mcp__cutroom_chat__render_preview', 'mcp__cutroom_chat__look_at_footage', 'mcp__cutroom_chat__make_animation', 'mcp__cutroom_chat__wait_for_animation', 'mcp__cutroom_chat__api_docs', 'mcp__cutroom_chat__open_skill', 'mcp__cutroom_chat__download_to_media']);
       expect(c.options.disallowedTools).toEqual(expect.arrayContaining(['Bash', 'Read', 'Write', 'Edit', 'Glob', 'Grep']));
       expect(c.options.disallowedTools).not.toContain('WebFetch');
-      expect(c.tools).toEqual(['read_project', 'run_script', 'render_preview', 'make_animation', 'wait_for_animation', 'api_docs', 'open_skill', 'download_to_media']);
+      expect(c.tools).toEqual(['read_project', 'run_script', 'render_preview', 'look_at_footage', 'make_animation', 'wait_for_animation', 'api_docs', 'open_skill', 'download_to_media']);
       expect(c.permissions).toEqual([{ behavior: 'deny', message: expect.stringMatching(/not available with this access \(Project and Cutroom tools\)/) }]);
     }
     expect(events.some((e) => e.type === 'tool' && e.state === 'error')).toBe(true);
@@ -122,16 +122,16 @@ describe('chat panel session', () => {
   it('tells Claude Code which tools only read, so Plan mode does not ask before reading', async () => {
     const { chat, readOnly } = setup();
     await chat.send(PLAN_OPEN_COMMENTS, 'plan');
-    expect(readOnly).toEqual({ read_project: true, api_docs: true, open_skill: true });
+    expect(readOnly).toEqual({ read_project: true, look_at_footage: true, api_docs: true, open_skill: true });
     await chat.send('Add a caption please');
-    expect(readOnly).toMatchObject({ read_project: true, api_docs: true, run_script: false, render_preview: false, make_animation: false });
+    expect(readOnly).toMatchObject({ read_project: true, api_docs: true, look_at_footage: true, run_script: false, render_preview: false, make_animation: false });
   });
 
   it('a plan turn has no write tools: it cannot edit even if it tries', async () => {
     const { chat, calls, ed } = setup();
     await chat.send(PLAN_OPEN_COMMENTS, 'plan');
-    expect(calls[0].tools).toEqual(['read_project', 'api_docs', 'open_skill']);
-    expect(calls[0].options.allowedTools).toEqual(['mcp__cutroom_chat__read_project', 'mcp__cutroom_chat__api_docs', 'mcp__cutroom_chat__open_skill']);
+    expect(calls[0].tools).toEqual(['read_project', 'look_at_footage', 'api_docs', 'open_skill']);
+    expect(calls[0].options.allowedTools).toEqual(['mcp__cutroom_chat__read_project', 'mcp__cutroom_chat__look_at_footage', 'mcp__cutroom_chat__api_docs', 'mcp__cutroom_chat__open_skill']);
     expect(calls[0].options.disallowedTools).toEqual(expect.arrayContaining(['mcp__cutroom_chat__run_script', 'mcp__cutroom_chat__render_preview']));
     expect(String(calls[0].options.systemPrompt)).toMatch(/This turn is a plan only/);
     expect(ed.doc.comments).toHaveLength(1);
@@ -145,7 +145,7 @@ describe('chat panel session', () => {
     await chat.resume(id);
     await chat.send(PLAN_OPEN_COMMENTS, 'plan');
     expect(calls[2].options.resume).toBe(id);
-    expect(calls[2].tools).toEqual(['read_project', 'api_docs', 'open_skill']);
+    expect(calls[2].tools).toEqual(['read_project', 'look_at_footage', 'api_docs', 'open_skill']);
     expect(calls[2].options.disallowedTools).toEqual(expect.arrayContaining(['mcp__cutroom_chat__run_script', 'mcp__cutroom_chat__render_preview']));
     // A normal turn after you confirm gets run_script.
     await chat.send(CONFIRM_OPEN_COMMENTS);

@@ -50,8 +50,8 @@ export const CUTROOM_PREFIX = `mcp__${CHAT_SERVER}__`;
 export function bareToolName(name: string): string {
   return name.replace(/^mcp__cutroom(_chat)?__/, '');
 }
-/** The read-only Cutroom tools a plan turn gets. */
-export const PLAN_TOOLS = ['read_project', 'api_docs', 'open_skill'];
+/** The read-only Cutroom tools a plan turn gets: they read the project and look at its footage, and never ask. */
+export const PLAN_TOOLS = ['read_project', 'look_at_footage', 'api_docs', 'open_skill'];
 
 export interface OptionInput {
   access: AccessLevel;
