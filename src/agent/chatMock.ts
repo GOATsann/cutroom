@@ -205,6 +205,16 @@ export function createMockSdk(record: MockCall[] = []): AgentSdk {
           yield { type: 'result', subtype: 'success', is_error: false, result: 'ok', session_id: session };
           return;
         }
+        if (prompt.includes('[skill]')) {
+          // Claude opens a skill before the job: the panel shows "Used skill: Cutroom editing" (or that there is none of that name).
+          const input = { name: 'cutroom-editing' };
+          yield { type: 'assistant', session_id: session, message: { id: id(), content: [{ type: 'tool_use', id: `toolu_skill_${turnNo}`, name: 'mcp__cutroom_chat__open_skill', input }] } };
+          const r = await call('open_skill', input);
+          yield { type: 'user', session_id: session, message: { content: [{ type: 'tool_result', tool_use_id: `toolu_skill_${turnNo}`, is_error: Boolean(r.isError), content: [{ type: 'text', text: text(r) }] }] } };
+          yield { type: 'assistant', session_id: session, message: { id: id(), content: [{ type: 'text', text: r.isError ? 'That skill is turned off.' : 'I read the editing skill.' }] } };
+          yield { type: 'result', subtype: 'success', is_error: false, result: 'ok', session_id: session };
+          return;
+        }
         if (prompt.includes('[repeat]')) {
           // The same tool four times in a row: the panel folds them into one card ("Previewed its work ×4").
           for (let i = 0; i < 4; i += 1) {

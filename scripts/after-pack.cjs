@@ -42,9 +42,31 @@ function checkClaudeCommands(resources, projectDir) {
   return { checked, problems };
 }
 
+/**
+ * Every file of the project's skills (resources/skills, and resources/video-skills when it is there,
+ * with its SOURCE.json and LICENSE), as paths in the app's resources folder. The app reads them there.
+ */
+function skillFiles(projectDir) {
+  const out = [];
+  const walk = (dir, rel) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      if (e.isDirectory()) walk(join(dir, e.name), `${rel}/${e.name}`);
+      else out.push(`${rel}/${e.name}`);
+    }
+  };
+  walk(join(projectDir, 'resources', 'skills'), 'skills');
+  const copied = join(projectDir, 'resources', 'video-skills');
+  if (existsSync(copied)) {
+    walk(copied, 'video-skills');
+    for (const must of ['video-skills/SOURCE.json', 'video-skills/LICENSE']) if (!out.includes(must)) out.push(must);
+  }
+  return out;
+}
+
 const projectDirOf = (packager) => packager.projectDir ?? packager.info?.projectDir ?? join(__dirname, '..');
 
 exports.checkClaudeCommands = checkClaudeCommands;
+exports.skillFiles = skillFiles;
 
 exports.default = async function afterPack(context) {
   const { electronPlatformName, appOutDir, packager } = context;
@@ -52,6 +74,8 @@ exports.default = async function afterPack(context) {
   const need = ['app.asar', 'sfx', 'icons', 'LICENSE', 'NOTICE', 'LICENSES/native-tools.md', 'LICENSES/remotion.md', 'LICENSES/THIRD-PARTY-NOTICES.txt'];
   if (electronPlatformName === 'darwin') need.push('ffmpeg/ffmpeg', 'ffmpeg/ffprobe', 'ffmpeg/libMoltenVK.dylib', 'sdrcopy/cutroom-sdrcopy', 'sdrcopy/cutroom-sdrcopy.key', 'whisper/whisper-cli', 'whisper/whisper.json');
   if (electronPlatformName === 'linux') need.push('apparmor/cutroom');
+  // The skills agents open (open_skill), file for file.
+  need.push(...skillFiles(projectDirOf(packager)));
   const missing = need.filter((rel) => !existsSync(join(resources, rel)));
   if (electronPlatformName === 'linux' && !existsSync(join(appOutDir, 'chrome-sandbox'))) missing.push('chrome-sandbox');
   // The Claude Agent SDK's command for this system, unpacked from app.asar (the chat needs it), unchanged.

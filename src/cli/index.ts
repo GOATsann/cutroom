@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { readFile, realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
@@ -17,6 +18,8 @@ import { ProjectIndex, RECENT_FILE, RecentStore, agentRows, listProjects } from 
 import { defaultProjectsRoot } from '../main/projectsFolder';
 import { CutSoundReader } from '../main/cutSound';
 import { fileStamp } from '../main/mediaAccess';
+import { enabledSkills, shippedSkills } from '../agent/skills';
+import { cleanSkillSettings } from '../shared/skills';
 
 /** The save folder as the app has it: Settings' folder, else "Cutroom" in the videos folder (as Electron names it). */
 async function headlessProjectsRoot(userData: string): Promise<string> {
@@ -29,6 +32,15 @@ async function headlessProjectsRoot(userData: string): Promise<string> {
   }
   const videos = join(homedir(), process.platform === 'darwin' ? 'Movies' : 'Videos');
   return defaultProjectsRoot((name) => (name === 'videos' ? videos : name === 'documents' ? join(homedir(), 'Documents') : homedir()));
+}
+
+/** The skills turned off in the app's Settings (read on every call, so a change there holds here too). */
+function skillsOff(userData: string): string[] {
+  try {
+    return cleanSkillSettings((JSON.parse(readFileSync(join(userData, 'settings.json'), 'utf8')) as { skills?: unknown }).skills).off;
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -143,6 +155,7 @@ export async function runCli(argv: string[]): Promise<number> {
       fps: async () => (await host.load()).doc.settings.fps,
       preview: async (req, signal) => renderPreview(await host.load(), req, host.previewEnv(previewDir, signal)),
       projects,
+      skills: () => enabledSkills(shippedSkills(), skillsOff(userData)),
       intercept: async (tool, args) => {
         // The projects go to the app whenever it runs (it may show Home); the rest only when it has this project open.
         const running = PROJECT_TOOL_NAMES.includes(tool) ? await readAppState(userData) : null;

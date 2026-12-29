@@ -141,6 +141,7 @@ together; it has no other meaning.
 | Chat access, permission modes, approval cards, download_to_media | r3-chat | r3-chat |
 | MCP over HTTP and stdio (started from any folder, only its messages on standard output), keys per agent, the Agents page | agents, m3, m41, basics | mcpHttp, m3-agent-keys, api, basics-stdio |
 | The API and the script sandbox | agents | api, sandbox, validate |
+| Skills: the loader, what open_skill may return, the off switch, plan mode, the chat card, Settings > Agents > Skills, copying the video skills in | chat, agents | skills |
 | Media jobs for agents | agents | mediaJobs, mediaOps |
 | Render machines | r4-render | r4-render |
 | Security: file trust, the app origin, the production build | security, m3 | mediaAccess, appOrigin, fileHost |
