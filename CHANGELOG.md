@@ -12,6 +12,7 @@ The first public version.
 
 ### Added
 
+- Export: a cut inside a stretch where nothing moves (a screen recording) shows its picture, not black.
 - Sync by audio: select clips from several cameras or microphones, right-click the one that should stay, and the others line up with it.
 - Trusted files stay trusted after the computer restarts (macOS asked again, and Home lost pictures).
 - A right-click on one of several selected clips keeps the selection.
