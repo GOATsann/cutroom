@@ -246,8 +246,8 @@ test('by default (Project and Cutroom tools) a model asking for Bash is refused;
   await expect(row.locator('.fg3')).toHaveText('How to edit footage well in Cutroom and check your own work.');
   await expect(row.getByTestId('skill-on')).toBeChecked();
   await expect(skills.locator('[data-skill="animations"]').getByTestId('skill-on')).toBeChecked();
-  expect(await skills.evaluate((el) => [el, ...el.querySelectorAll('.skill-list, .skill-row, .skill-main')].every((e) => e.scrollWidth <= e.clientWidth))).toBe(true);
   await shot(page, 'skills-02-settings');
+  expect(await skills.evaluate((el) => [el.closest('.settings-body')!, ...el.querySelectorAll('.skill-list, .skill-row, .skill-main')].filter((e) => e.scrollWidth > e.clientWidth).map((e) => `${e.className} ${e.scrollWidth} > ${e.clientWidth}`))).toEqual([]);
   // Off: saved, and Claude's next turn can neither see nor open it.
   await row.getByTestId('skill-on').uncheck();
   await expect.poll(async () => (await page.evaluate(() => window.cutroom.getSettings())).skills).toEqual({ off: ['cutroom-editing'] });
