@@ -1,18 +1,21 @@
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { Editor, type Author, type CommandBody } from '../../src/core';
 import type { MediaItem } from '../../src/core';
 import { deriveArgs, deriveFile } from '../../src/agent/mediaOps';
 import { prepareAttachment } from '../../src/main/attachments';
 import { beatsOf, decodeArgs, decodeMono, enhanceArgs, enhancedCopy, soundStarts, speechOf } from '../../src/main/audioKit';
 import { cutSoundArgs, readCutSound } from '../../src/main/cutSound';
-import { findTool, parseProbe, probeFile } from '../../src/main/ffprobe';
+import { runExport } from '../../src/main/export/job';
+import { LocalFfmpegTarget } from '../../src/main/export/target';
+import { audioDecoders, findTool, parseProbe, probeFile, setOwnTools } from '../../src/main/ffprobe';
 import { cutAudio } from '../../src/main/machines/jobs';
 import { makeRetimeProxy, retimeGraph } from '../../src/main/retimeProxy';
 import { pickAudio } from '../../src/main/sdrPreview';
-import { soundMap, soundStreamOf } from '../../src/main/soundStream';
+import { SOUND_STREAM_RETRY_MS, soundChoice, soundMap, soundStreamOf } from '../../src/main/soundStream';
 import { speechWavArgs } from '../../src/main/stt/run';
 import { readWaveform, waveformArgs } from '../../src/main/waveform';
 
@@ -47,6 +50,8 @@ describe('the readers of a file whose first sound stream is the usual one are as
     const copy = { path: '/m/a.mov', stamp: 's', timing: { in: 0, out: 300, length: 30, speed: 10 }, fps: 30, sound: true };
     expect(retimeGraph(copy).graph).toContain('[1:a]atrim=');
     expect(retimeGraph(copy, 1).graph).toContain('[1:a:1]atrim=');
+    // A file with two streams names its first one too.
+    expect(retimeGraph(copy, 0).graph).toContain('[1:a:0]atrim=');
     // An Enhance voice copy holds one stream, whatever the file has.
     expect(retimeGraph({ ...copy, soundPath: '/c/enhanced.flac' }, 1).graph).toContain('[1:a]atrim=');
   });
@@ -139,8 +144,14 @@ describe.skipIf(!ffmpeg || !ffprobe)('every reader of a clip\'s sound reads the 
   it('the stream is found once for a file, and again when the file changes', async () => {
     expect(await soundStreamOf(spatial)).toBe(1);
     expect(await soundMap(spatial)).toEqual(['-map', '0:a:1']);
+    // Two streams that can both be decoded: the first, and it is named (ffmpeg's own choice need not be the first).
     expect(await soundStreamOf(plain)).toBe(0);
-    expect(await soundMap(plain)).toEqual([]);
+    expect(await soundMap(plain)).toEqual(['-map', '0:a:0']);
+    // One stream: nothing is named, the run is as it always was.
+    const single = join(dir, 'single.wav');
+    expect(spawnSync(ffmpeg!, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=f=440:d=1', single], { timeout: 60_000 }).status).toBe(0);
+    expect(await soundChoice(single)).toEqual({ stream: 0, many: false });
+    expect(await soundMap(single)).toEqual([]);
     expect(await soundStreamOf(spatialSound)).toBe(1);
     // Kept by path and file identity: with the same identity the file is not read again (it now holds
     // other streams, and the kept answer comes back); a new identity reads it.
@@ -152,11 +163,141 @@ describe.skipIf(!ffmpeg || !ffprobe)('every reader of a clip\'s sound reads the 
     expect(await soundStreamOf(moving, 'two')).toBe(0);
     // Without an identity from the caller, the file's size and time are it.
     expect(await soundStreamOf(moving)).toBe(0);
-    // A file that is not there is the first stream, and is asked again when it is there.
-    const late = join(dir, 'late.mp4');
-    expect(await soundStreamOf(late, 'x')).toBe(0);
-    copyFileSync(spatial, late);
-    expect(await soundStreamOf(late, 'x')).toBe(1);
+  });
+
+  /** A stand-in for a tool: a shell script (not on Windows). */
+  const script = (name: string, body: string): string => {
+    const file = join(dir, name);
+    writeFileSync(file, `#!/bin/sh\n${body}\n`);
+    chmodSync(file, 0o755);
+    return file;
+  };
+
+  it.skipIf(process.platform === 'win32')('a file that cannot be read is asked once, then again after a short time, not on every call', async () => {
+    const log = join(dir, 'probe-calls.txt');
+    writeFileSync(log, '');
+    const asked = () => readFileSync(log, 'utf8').split('\n').filter(Boolean).length;
+    const now = vi.spyOn(Date, 'now');
+    try {
+      setOwnTools({ ffmpeg: ffmpeg!, ffprobe: script('ffprobe-fails', `echo asked >> '${log}'\nexit 1`) });
+      const t0 = 1_000_000;
+      now.mockReturnValue(t0);
+      // (The sound at the cuts asks once per window: dozens of calls for one file.)
+      for (let i = 0; i < 5; i += 1) expect(await soundStreamOf(spatial, 'unreadable')).toBe(0);
+      expect(asked()).toBe(1);
+      now.mockReturnValue(t0 + SOUND_STREAM_RETRY_MS - 1);
+      expect(await soundMap(spatial, 'unreadable')).toEqual([]);
+      expect(asked()).toBe(1);
+      now.mockReturnValue(t0 + SOUND_STREAM_RETRY_MS + 1);
+      expect(await soundStreamOf(spatial, 'unreadable')).toBe(0);
+      expect(asked()).toBe(2);
+      // Readable again (the real ffprobe): the answer, as soon as the short time is over.
+      setOwnTools({ ffmpeg: ffmpeg!, ffprobe: ffprobe! });
+      expect(await soundStreamOf(spatial, 'unreadable')).toBe(1);
+    } finally {
+      now.mockRestore();
+      setOwnTools(null);
+    }
+  });
+
+  it.skipIf(process.platform === 'win32')('an ffmpeg that did not say what it can decode is asked again, and no choice made without it is kept', async () => {
+    const mark = join(dir, 'codecs-asked');
+    // The first "-codecs" run fails (a busy computer: it timed out); every other run is the real ffmpeg.
+    const flaky = script('ffmpeg-flaky', `case "$*" in *-codecs*) if [ ! -e '${mark}' ]; then : > '${mark}'; exit 1; fi;; esac\nexec '${ffmpeg!}' "$@"`);
+    try {
+      setOwnTools({ ffmpeg: flaky, ffprobe: ffprobe! });
+      expect(await audioDecoders()).toBeNull();
+      rmSync(mark);
+      // Without the decoders the first stream is all that can be said, and it is not kept ...
+      expect(await soundStreamOf(spatial, 'no-decoders')).toBe(0);
+      expect(existsSync(mark)).toBe(true);
+      // ... so the next call, when ffmpeg answers, finds the stream that can be decoded. (It stayed 0 for the session.)
+      expect(await soundStreamOf(spatial, 'no-decoders')).toBe(1);
+      expect((await audioDecoders())?.has('aac')).toBe(true);
+    } finally {
+      setOwnTools(null);
+    }
+  });
+
+  describe('the stream that cannot be decoded comes second, with more channels and the default flag', () => {
+    const USER: Author = { kind: 'user', name: 'You' };
+    let later = '';
+    let laterSound = '';
+    beforeAll(() => {
+      later = join(dir, 'later.mp4');
+      laterSound = join(dir, 'later-sound.m4a');
+      // Stereo AAC first (880 Hz, not the default), then four channels (330 Hz, the default): ffmpeg's own
+      // choice for a run that names no stream is the second. Its header is then changed as above.
+      const make = (out: string, picture: boolean) => {
+        const r = spawnSync(
+          ffmpeg!,
+          ['-v', 'error', '-y', ...(picture ? ['-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=30:d=3'] : []), '-f', 'lavfi', '-i', 'sine=f=880:r=48000:d=3', '-f', 'lavfi', '-i', 'sine=f=330:r=48000:d=3', ...(picture ? ['-map', '0:v', '-map', '1:a', '-map', '2:a', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p'] : ['-map', '0:a', '-map', '1:a']), '-c:a', 'aac', '-ac:a:0', '2', '-ac:a:1', '4', '-disposition:a:0', '0', '-disposition:a:1', 'default', '-f', 'mp4', out],
+          { timeout: 60_000 },
+        );
+        if (r.status !== 0) throw new Error(String(r.stderr));
+        const bytes = readFileSync(out);
+        const first = bytes.indexOf('mp4a', bytes.lastIndexOf('moov'), 'latin1');
+        const name = bytes.indexOf('mp4a', first + 4, 'latin1');
+        const settings = bytes.indexOf('esds', name, 'latin1');
+        if (first < 0 || name < 0 || settings < 0) throw new Error('The test file has no second AAC track header.');
+        bytes.write('apac', name, 'latin1');
+        bytes.write('skip', settings, 'latin1');
+        writeFileSync(out, bytes);
+      };
+      make(later, true);
+      make(laterSound, false);
+    }, 120_000);
+
+    it('the test file is what it should be: left to itself ffmpeg takes the stream it cannot decode', () => {
+      const own = spawnSync(ffmpeg!, ['-v', 'error', '-i', later, '-vn', '-f', 'null', '-'], { timeout: 60_000 });
+      expect(own.status).not.toBe(0);
+      expect(String(own.stderr)).toMatch(/no decoder found|Decoder .*not found|could not find codec parameters|Unsupported codec/i);
+      const named = spawnSync(ffmpeg!, ['-v', 'error', '-i', later, '-vn', '-map', '0:a:0', '-f', 'null', '-'], { timeout: 60_000 });
+      expect(named.status, String(named.stderr)).toBe(0);
+    });
+
+    it('every reader names the first stream and reads it', async () => {
+      expect(await soundChoice(later)).toEqual({ stream: 0, many: true });
+      expect(await soundMap(later)).toEqual(['-map', '0:a:0']);
+      const w = await readWaveform(later);
+      expect(w).not.toBeNull();
+      expect(Math.max(...w!.peaks)).toBeGreaterThan(20);
+      const cut = await readCutSound(ffmpeg!, later, 1, 0.02);
+      expect(cut).not.toBeNull();
+      expect(Math.max(...cut!)).toBeGreaterThan(0.02);
+      const mono = await decodeMono(later, 8000, 10);
+      expect(mono).not.toBeNull();
+      second(hz(mono!, 8000));
+      const wav = join(dir, 'later-stt.wav');
+      expect(spawnSync(ffmpeg!, speechWavArgs(later, wav, 0.5, 2.5, await soundMap(later)), { timeout: 60_000 }).status).toBe(0);
+      second(toneOf(wav));
+      const sent = join(dir, 'later-sent.wav');
+      await cutAudio(later, 0.5, 2.5, sent, new AbortController().signal);
+      second(toneOf(sent));
+      const a = await prepareAttachment(laterSound, join(dir, 'later-attached'));
+      expect(a.text).toMatch(/Loudness \(RMS dB\) every \d+ s: -?\d+/);
+      const copy = await enhancedCopy(later, 'later', join(dir, 'later-enhanced'));
+      second(toneOf(copy!));
+      const speed = await makeRetimeProxy({ path: later, stamp: 'later', timing: { in: 0, out: 80, length: 10, speed: 8 }, fps: 30, sound: true }, join(dir, 'later-copies'));
+      expect(speed).not.toBeNull();
+    }, 60_000);
+
+    it('the export takes the same stream', async () => {
+      const ed = new Editor();
+      const run = (body: CommandBody) => ed.apply(body, { author: USER, baseVersion: ed.version });
+      const v = ed.doc.tracks.find((t) => t.kind === 'video')!.id;
+      run({ type: 'setSettings', settings: { width: 320, height: 180, fps: 30 } });
+      run({ type: 'addMedia', media: { ...media(later), name: 'later.mp4' } });
+      run({ type: 'addClip', clip: { id: 'c', trackId: v, mediaId: 'm', start: 0, in: 0, out: 45 } });
+      const out = join(dir, 'later-out.mp4');
+      await runExport(
+        { doc: ed.doc, options: { ratio: 'project', resolution: 'project', fps: 30, quality: 'small', dynamicRange: 'sdr', captions: 'video' }, texts: [], outFile: out, workDir: join(dir, 'later-work'), stamps: new Map(), apple: null, log: () => undefined },
+        new LocalFfmpegTarget({ timeoutMs: 90_000, stallMs: 60_000 }),
+        { progress: () => undefined },
+        new AbortController().signal,
+      );
+      second(toneOf(out));
+    }, 120_000);
   });
 
   it('import: the probe says AAC, the codec of the stream that is read', async () => {

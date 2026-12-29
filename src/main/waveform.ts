@@ -28,7 +28,7 @@ export function waveformArgs(absPath: string, sound: readonly string[] = []): st
     '-i', `file:${absPath}`,
     '-t', String(MAX_SECONDS),
     '-vn', '-sn', '-dn',
-    // Which sound stream, when it is not the file's first (soundStream.ts soundMap).
+    // Which sound stream, for a file with two or more (soundStream.ts soundMap).
     ...sound,
     '-ac', '1',
     '-ar', String(SAMPLE_RATE),

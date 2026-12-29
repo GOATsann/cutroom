@@ -8,7 +8,7 @@ import { curvePicture, curveSound } from './export/curve';
 import { atempoChain } from './export/plan';
 import { filterGraphFlagSync } from './export/target';
 import { spawnTool } from './guardedSpawn';
-import { soundStreamOf } from './soundStream';
+import { namedSoundStream } from './soundStream';
 import { toneMapFilters, toneMapGlobal, type ToneMapPath } from './tonemap';
 import type { RetimeTiming } from '../shared/retime';
 
@@ -57,8 +57,8 @@ function timingClip(t: RetimeTiming): Clip {
   return c;
 }
 
-/** The filter graph and inputs of a copy. `soundStream`: the file's sound stream, when it is not its first (soundStream.ts). */
-export function retimeGraph(r: RetimeRequest, soundStream = 0): { inputs: string[]; graph: string; maps: string[] } {
+/** The filter graph and inputs of a copy. `soundStream`: the file's sound stream, for a file with two or more (soundStream.ts). */
+export function retimeGraph(r: RetimeRequest, soundStream?: number): { inputs: string[]; graph: string; maps: string[] } {
   const clip = timingClip(r.timing);
   const len = r.timing.length;
   const FR = fpsArg(r.fps);
@@ -76,7 +76,7 @@ export function retimeGraph(r: RetimeRequest, soundStream = 0): { inputs: string
   }
   const ai = r.picture !== false ? 1 : 0;
   // (An Enhance voice copy holds one stream.)
-  const sound = `${ai}:a${soundStream > 0 && !r.soundPath ? `:${soundStream}` : ''}`;
+  const sound = `${ai}:a${soundStream !== undefined && !r.soundPath ? `:${soundStream}` : ''}`;
   if (r.sound) {
     let n = 0;
     const label = (p: string) => `${p}${(n += 1)}`;
@@ -144,7 +144,7 @@ export async function makeRetimeProxy(r: RetimeRequest, dir: string, signal?: Ab
   rmSync(work, { recursive: true, force: true });
   mkdirSync(work, { recursive: true });
   try {
-    const { inputs, graph, maps } = retimeGraph(r, r.sound && !r.soundPath ? await soundStreamOf(r.path, r.stamp) : 0);
+    const { inputs, graph, maps } = retimeGraph(r, r.sound && !r.soundPath ? await namedSoundStream(r.path, r.stamp) : undefined);
     const graphFile = join(work, 'graph.txt');
     writeFileSync(graphFile, graph);
     const out = join(work, 'copy.mp4');

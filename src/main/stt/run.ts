@@ -216,7 +216,7 @@ function runGuarded(tool: string, args: string[], cwd: string, pidName: string, 
 
 /**
  * ffmpeg arguments: the sound of a file (or of [from, to) seconds of it) as the 16 kHz mono WAV whisper
- * reads. `sound`: which sound stream, when it is not the file's first (soundStream.ts soundMap).
+ * reads. `sound`: which sound stream, for a file with two or more (soundStream.ts soundMap).
  */
 export function speechWavArgs(file: string, wav: string, from: number | undefined, to: number | undefined, sound: readonly string[] = []): string[] {
   const span: string[] = [];

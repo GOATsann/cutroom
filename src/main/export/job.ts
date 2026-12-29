@@ -21,7 +21,7 @@ import { loudnessGain, loudnessNote, measureLoudness, measureMix, withGain } fro
 import type { AudioKitInputs } from './audioKitPlan';
 import { prepareEffectRasters } from './effectRasters';
 import { isHeifPath, stillCopyFor } from '../heif';
-import { soundStreamOf } from '../soundStream';
+import { namedSoundStream } from '../soundStream';
 
 export interface ExportJobInput {
   doc: Doc;
@@ -268,8 +268,8 @@ export async function runExport(input: ExportJobInput, target: RenderTarget, eve
     for (const m of doc.media) {
       if (m.kind === 'image' || !m.probe.hasAudio || !doc.clips.some((c) => c.mediaId === m.id)) continue;
       if (signal.aborted) throw new Error('Export canceled.');
-      const stream = await soundStreamOf(m.path, input.stamps.get(m.path));
-      if (stream > 0) soundStreams.set(m.id, stream);
+      const stream = await namedSoundStream(m.path, input.stamps.get(m.path));
+      if (stream !== undefined) soundStreams.set(m.id, stream);
     }
     // Audio kit: ducking envelopes and Enhance voice copies (only when the project uses them).
     const kit = doc.tracks.some((t) => t.duck) || doc.clips.some((c) => c.audioKit?.enhance) ? await audioKitInputs(doc, input.stamps, input.enhancedDir ?? join(workDir, 'enhanced'), signal) : undefined;

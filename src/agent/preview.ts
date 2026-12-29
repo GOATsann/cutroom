@@ -1,6 +1,6 @@
 import { chmod, mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { CommandError, Editor, clipEnd, looseNote, exportAnimations, framesToSeconds, renderStatusText, tidyTransitions, timelineDuration, type CommandBody, type Doc, type ProjectFile, type RenderStatus } from '../core';
+import { CommandError, Editor, clipEnd, crossfadeLead, looseNote, exportAnimations, framesToSeconds, renderStatusText, tidyTransitions, timelineDuration, type Clip, type CommandBody, type Doc, type ProjectFile, type RenderStatus } from '../core';
 import type { DynamicRange, TextDrawingMessage } from '../shared/export';
 import { runExport } from '../main/export/job';
 import { LocalFfmpegTarget } from '../main/export/target';
@@ -55,9 +55,10 @@ const AUTHOR = { kind: 'user' as const, name: 'Preview' };
 /**
  * The timeline cut down to [from, to) and moved to start at 0: clips are
  * trimmed at the edges (ids kept, so text pictures still match) and the rest
- * dropped. Uses the same commands as the editor, on a scratch copy.
+ * dropped. Uses the same commands as the editor, on a scratch copy. `crossfades`: what that did to
+ * crossfades at the start of the range (crossfadeNotes).
  */
-export function sliceDoc(file: ProjectFile, from: number, to: number): { doc: Doc; notes: string[] } {
+export function sliceDoc(file: ProjectFile, from: number, to: number): { doc: Doc; notes: string[]; crossfades: string[] } {
   // Clips outside the range are left out of the copy directly, not with Delete: a delete closes empty
   // time on every track (the void rule), which would move the clips this slice keeps.
   const ed = new Editor(withoutClips(structuredClone(file), new Set(file.doc.clips.filter((c) => clipEnd(c) <= from || c.start >= to).map((c) => c.id))));
@@ -77,8 +78,34 @@ export function sliceDoc(file: ProjectFile, from: number, to: number): { doc: Do
   }
   const sliced = dropped.size ? new Editor(withoutClips(ed.toFile(), dropped)) : ed;
   const move = (body: CommandBody) => sliced.apply(body, { author: AUTHOR, baseVersion: sliced.version });
+  // (Their own list: a range render says them; look_at_footage, which slices every frame, has its own sentence.)
+  const crossfades = crossfadeNotes(file.doc.clips, sliced.doc.clips, from);
   if (from > 0 && sliced.doc.clips.length) move({ type: 'moveClips', moves: sliced.doc.clips.map((c) => ({ clipId: c.id, trackId: c.trackId, start: c.start - from })) });
-  return { doc: sliced.doc, notes };
+  return { doc: sliced.doc, notes, crossfades };
+}
+
+/**
+ * What a slice did to the crossfades into its clips (a crossfade is drawn in the frames before its
+ * clip starts, over the clip before it, and goes or gets shorter when that clip is left out or cut:
+ * tidyTransitions). Said, so nobody takes a missing crossfade in the pictures for a missing one in
+ * the project. `kept`: the slice's clips, still at their project frames.
+ */
+function crossfadeNotes(all: readonly Clip[], kept: readonly Clip[], from: number): string[] {
+  const was = new Map(all.map((c) => [c.id, c]));
+  let ended = 0;
+  let cut: { frames: number; whole: number } | null = null;
+  for (const c of kept) {
+    const o = was.get(c.id);
+    const lead = o ? crossfadeLead(o) : 0;
+    // (A clip that starts before the range has its crossfade before the range too.)
+    if (!o || lead === 0 || o.start < from || crossfadeLead(c) === lead) continue;
+    if (o.start === from) ended += 1;
+    else if (!cut || o.start - lead < cut.whole) cut = { frames: o.start - from, whole: o.start - lead };
+  }
+  const notes: string[] = [];
+  if (ended) notes.push(`${ended === 1 ? 'A crossfade ends' : `${ended} crossfades end`} exactly where this range starts, so ${ended === 1 ? 'it is' : 'they are'} not in these pictures: the first frame shows the clip after ${ended === 1 ? 'it' : 'them'}, as the project does at that frame. Start the range earlier to see ${ended === 1 ? 'the crossfade' : 'them'}`);
+  if (cut) notes.push(`This range starts inside a crossfade, which is drawn shorter or not at all here: its first ${cut.frames} frame${cut.frames === 1 ? '' : 's'} do not look as they do in the project. Start the range at frame ${cut.whole} or earlier to see the crossfade as it is`);
+  return notes;
 }
 
 /** One sentence per animation in the document that is not rendered yet (its placeholder is on a clip). */
@@ -187,7 +214,8 @@ export async function renderPreview(file: ProjectFile, req: PreviewRequest, env:
   if (!(to > from)) throw new CommandError('The range must end after it starts (and start inside the timeline).');
   if (framesToSeconds(to - from, fps) > MAX_PREVIEW_SECONDS) throw new CommandError(`A preview is at most ${MAX_PREVIEW_SECONDS} seconds. Render a shorter range.`);
   const frameCount = Math.max(0, Math.min(MAX_PREVIEW_FRAMES, Math.round(req.frames)));
-  const { doc, notes } = sliceDoc(file, from, to);
+  const { doc, notes, crossfades } = sliceDoc(file, from, to);
+  notes.push(...crossfades);
   const { stamps, texts, cutouts } = await readyForExport(doc, notes, env);
   await privateDir(env.dir);
   await prune(env.dir, 8);

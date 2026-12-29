@@ -27,7 +27,7 @@ export function cutSoundArgs(absPath: string, from: number, seconds: number, sou
     '-i', `file:${absPath}`,
     '-t', Math.min(MAX_SECONDS, seconds).toFixed(5),
     '-vn', '-sn', '-dn',
-    // Which sound stream, when it is not the file's first (soundStream.ts soundMap).
+    // Which sound stream, for a file with two or more (soundStream.ts soundMap).
     ...sound,
     '-ac', '1',
     '-ar', String(CUT_SOUND_RATE),
