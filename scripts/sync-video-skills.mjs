@@ -12,9 +12,11 @@
 // - replaces the folder, so a skill that is gone from the repository is gone here;
 // - writes SOURCE.json: the repository, the commit and its date;
 // - refuses, and changes nothing, when a skill is not valid (the app's own loader checks it), when
-//   one has the name of a skill in resources/skills, when a file is a link, or when there is no LICENSE.
+//   one has the name of a skill in resources/skills, when a file is a link, or when there is no LICENSE;
+// - refuses to replace a folder that is not an earlier copy (it has files, but no SOURCE.json).
+// Use a checkout you cloned yourself: git reads the settings in a checkout's own .git folder.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { transform } from 'sucrase';
@@ -28,6 +30,9 @@ const NOTICE_FILE = /^(LICENSE|CREDITS)(\.md|\.txt)?$/;
 
 class Refused extends Error {}
 
+/** File names come from the other repository: no control characters reach the terminal (line breaks of our own stay). */
+const printable = (s) => s.replace(/(?!\n)[\p{Cc}\p{Cf}]/gu, '?');
+
 /** The app's loader (src/agent/skills.ts), so a skill is checked here exactly as the app reads it. */
 async function appLoader() {
   const source = readFileSync(join(root, 'src', 'agent', 'skills.ts'), 'utf8');
@@ -37,7 +42,9 @@ async function appLoader() {
 
 /** Copy the skills of `checkout` at `ref` into `to`. Returns what was copied; throws Refused (nothing changed) otherwise. */
 export async function syncVideoSkills({ checkout, ref = 'HEAD', to = join(root, 'resources', 'video-skills'), own = join(root, 'resources', 'skills') }) {
-  const git = (args, encoding = 'utf8') => execFileSync('git', ['-C', checkout, ...args], { encoding, maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
+  if (existsSync(to) && readdirSync(to).length && !existsSync(join(to, 'SOURCE.json'))) throw new Refused(`${to} has files that this script did not write (no SOURCE.json), so it is not replaced.`);
+  // log.showSignature would run the program that the checkout's own settings name for signatures.
+  const git = (args, encoding = 'utf8') => execFileSync('git', ['-C', checkout, '-c', 'log.showSignature=false', ...args], { encoding, maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
   let commit;
   try {
     commit = git(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]).trim();
@@ -105,10 +112,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const r = await syncVideoSkills({ checkout: resolve(checkout), ...(ref ? { ref } : {}), ...(to ? { to: resolve(to) } : {}) });
     console.log(`Copied ${r.skills.length} skill${r.skills.length === 1 ? '' : 's'} (${r.files} files) at ${r.commit.slice(0, 12)}: ${r.skills.join(', ')}.`);
     console.log(`With them: ${r.notices.join(', ')} and SOURCE.json.`);
-    if (r.skipped.length) console.log(`Left out (open_skill serves SKILL.md and references/*.md only): ${r.skipped.join(', ')}.`);
+    if (r.skipped.length) console.log(`Left out (open_skill serves SKILL.md and references/*.md only): ${printable(r.skipped.join(', '))}.`);
   } catch (e) {
     if (!(e instanceof Refused)) throw e;
-    console.error(e.message);
+    console.error(printable(e.message));
     process.exit(1);
   }
 }

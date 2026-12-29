@@ -103,6 +103,7 @@ describe('SKILL.md frontmatter', () => {
     for (const name of ['Covers', 'my_skill', '-covers', 'covers-', 'a--b', '../covers', 'a'.repeat(65)]) expect(bad(`---\nname: "${name}"\ndescription: x\n---\nBody`), name).toMatch(/must be lowercase letters, digits and single hyphens/);
     expect(bad(`---\nname: covers\ndescription: ${'x'.repeat(MAX_DESCRIPTION_CHARS + 1)}\n---\nBody`)).toMatch(/the most is 1024/);
     expect(bad('---\nname: covers\ndescription: x\n---\n\n')).toMatch(/nothing after its frontmatter/);
+    for (const c of ['\u001b[2J', '\u0000', '\u202e', '\u200b']) expect(bad(`---\nname: covers\ndescription: Make a cover${c}now\n---\nBody`), JSON.stringify(c)).toMatch(/control or invisible characters/);
   });
 
   it('the page and the settings agree with the loader on what a name is', () => {
@@ -156,6 +157,17 @@ describe('loading skills', () => {
       expect.stringMatching(/^test\/renamed: its name is "other-name", but the folder is "renamed"/),
       expect.stringMatching(/^test\/spaces: references\/my file\.md: a file name may have/),
     ]);
+  });
+
+  it('does not read a file far over the limit, and keeps control characters of a folder name out of the message', () => {
+    const at = join(dir, 'odd');
+    mkdirSync(join(at, 'huge'), { recursive: true });
+    writeFileSync(join(at, 'huge', 'SKILL.md'), md('huge', 'Too big.', 'x'.repeat(MAX_PAGE_CHARS * 5)));
+    if (process.platform !== 'win32') mkdirSync(join(at, 'red\u001b[31m'));
+    const { skills, problems } = loadSkills([{ id: 'odd', dir: at }]);
+    expect(skills).toEqual([]);
+    expect(problems[0]).toMatch(/^odd\/huge: SKILL\.md is too big \(\d+ bytes\)/);
+    if (process.platform !== 'win32') expect(problems[1]).toMatch(/^odd\/red\?\[31m: /);
   });
 
   it('the first source wins a name; the second one is named as a problem', () => {
@@ -756,6 +768,14 @@ describe('scripts/sync-video-skills.mjs', () => {
     }
     git('rm', '-q', 'LICENSE');
     refused('No license', /has no LICENSE file at that commit/);
+    // A folder with someone's own files is not replaced.
+    const mine = join(dir, 'mine');
+    mkdirSync(mine);
+    writeFileSync(join(mine, 'notes.txt'), 'keep me');
+    const kept2 = sync(mine, 'HEAD');
+    expect(kept2.status).toBe(1);
+    expect(kept2.stderr).toMatch(/not replaced/);
+    expect(tree(mine)).toEqual(['notes.txt']);
     // A ref that is not there, and a folder that is not a checkout.
     const none = sync(to, 'no-such-ref');
     expect(none.status).toBe(1);
@@ -763,5 +783,27 @@ describe('scripts/sync-video-skills.mjs', () => {
     const usage = spawnSync(process.execPath, [script], { encoding: 'utf8', timeout: 100_000 });
     expect(usage.status).toBe(2);
     expect(usage.stderr).toMatch(/^Usage: node scripts\/sync-video-skills\.mjs/);
+  });
+
+  it.skipIf(!hasGit || process.platform === 'win32')("does not run a program that the checkout's own git settings name", () => {
+    const ran = join(dir, 'signature-program-ran');
+    const program = join(dir, 'signature-program.sh');
+    writeFileSync(program, `#!/bin/sh\ntouch '${ran}'\n`, { mode: 0o755 });
+    // A commit with a signature header, made without signing.
+    const [tree0, parent] = [git('rev-parse', 'HEAD^{tree}'), git('rev-parse', 'HEAD')];
+    const who = 'Test <test@example.com> 1700000000 +0000';
+    const signed = execFileSync('git', ['-C', repo, 'hash-object', '-t', 'commit', '-w', '--stdin'], {
+      input: `tree ${tree0}\nparent ${parent}\nauthor ${who}\ncommitter ${who}\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n x\n -----END PGP SIGNATURE-----\n\nSigned\n`,
+      encoding: 'utf8',
+      timeout: 60_000,
+    }).trim();
+    git('config', 'log.showSignature', 'true');
+    git('config', 'gpg.program', program);
+    // The trap works: plain git show runs it.
+    spawnSync('git', ['-C', repo, 'show', '-s', signed], { timeout: 60_000 });
+    expect(existsSync(ran)).toBe(true);
+    rmSync(ran);
+    expect(sync(join(dir, 'synced', 'video-skills'), signed).status).toBe(0);
+    expect(existsSync(ran)).toBe(false);
   });
 });

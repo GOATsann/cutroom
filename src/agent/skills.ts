@@ -22,6 +22,9 @@ export const MAX_PAGE_CHARS = 40_000;
 export const MAX_DESCRIPTION_CHARS = 1024;
 const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const MAX_NAME = 64;
+/** Control and invisible formatting characters: they can hide text from a reader, or steer a terminal. */
+const HIDDEN = /[\p{Cc}\p{Cf}]/u;
+const printable = (s: string) => s.replace(new RegExp(HIDDEN, 'gu'), '?');
 const REFERENCE = /^[A-Za-z0-9][A-Za-z0-9._-]*\.md$/;
 
 export interface Skill {
@@ -102,6 +105,7 @@ export function parseSkillFile(text: string): { name: string; description: strin
   if (name.length > MAX_NAME || !NAME.test(name)) throw new Error(`the name ${JSON.stringify(name.slice(0, 80))} must be lowercase letters, digits and single hyphens, at most ${MAX_NAME} characters`);
   if (!description) throw new Error('the frontmatter has no description');
   if (description.length > MAX_DESCRIPTION_CHARS) throw new Error(`the description has ${description.length} characters; the most is ${MAX_DESCRIPTION_CHARS}`);
+  if (HIDDEN.test(description)) throw new Error('the description has control or invisible characters. Take them out');
   const body = lines.slice(end + 1).join('\n').trim();
   if (!body) throw new Error('SKILL.md has nothing after its frontmatter');
   return { name, description, body: `${body}\n` };
@@ -112,6 +116,8 @@ function readReal(path: string, label: string): string {
   const info = lstatSync(path, { throwIfNoEntry: false });
   if (!info) throw new Error(`${label} is missing`);
   if (!info.isFile()) throw new Error(`${label} is not a plain file (links are not followed)`);
+  // A character is at most 4 bytes: a file past this is over the page limit whatever is in it, so it is not read.
+  if (info.size > MAX_PAGE_CHARS * 4) throw new Error(`${label} is too big (${info.size} bytes); a page has at most ${MAX_PAGE_CHARS} characters`);
   return readFileSync(path, 'utf8');
 }
 
@@ -154,7 +160,7 @@ export function loadSkills(sources: readonly SkillSource[]): LoadedSkills {
         if (first) throw new Error(`the source "${first.source}" already has a skill of this name, and that one is used`);
         skills.push(skill);
       } catch (e) {
-        problems.push(`${where}: ${e instanceof Error ? e.message : String(e)}`);
+        problems.push(printable(`${where}: ${e instanceof Error ? e.message : String(e)}`));
       }
     }
   }
