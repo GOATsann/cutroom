@@ -815,7 +815,9 @@ export interface CutroomApi {
    * Captions track; they stick to the footage they were spoken in (moving, trimming, splitting,
    * speed and frame-rate changes keep them in sync). Generating again over the same clip and time
    * replaces the earlier captions; the transcript is saved in the project, so other rules or a
-   * style never run speech-to-text again. What is said twice (a slip and a new start) is in the
+   * style never run speech-to-text again. Every caption of the set has one text size: in a narrow
+   * project the lines are shorter than maxChars so that each fits at the style's size (for more
+   * words in a caption, pass a style with a smaller size). What is said twice (a slip and a new start) is in the
    * words twice. Where voice is left that no word carries, `note` names those stretches in the
    * file's time ("voice without words in "talk.mov" (file time): 5.4–7.9 s; listen or look there"):
    * look there (look_at_footage with from and to) before you cut or trust the captions around it.

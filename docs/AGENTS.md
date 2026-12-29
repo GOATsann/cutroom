@@ -317,7 +317,7 @@ own, and puts their words in at their times (a talk without slips is heard once)
 | `rules` | `fillers` (remove um, uh), `punctuation` (remove it), `censor` (profanity as "f***"), `numbers` (spell them out; an amount of money such as "\$5" stays in digits), `latin` (write in Latin letters) and `acronyms` (expand them). The first four are word lists and number spelling (English, Spanish, French, German, Portuguese); the last two use Claude (a text-only pass that keeps each word's id, so no time drifts). |
 | `range` | `{ start, end }` in timeline times, or `"marked"` (the In/Out range): only the words said there. |
 | `style` | A look: `"Highlight"`, `"Karaoke"`, `"Pop"`, `"Word box"`, `"Line by line"`, `"Word by word"`, `"Clean"`, any text style, or style fields. |
-| `maxChars`, `lines` | Characters per line (default 24) and 1 or 2 lines (default 2). A line runs up to 20% over `maxChars` only to keep a short word from standing alone. |
+| `maxChars`, `lines` | Characters per line (default 24) and 1 or 2 lines (default 2). A line runs up to 20% over `maxChars` only to keep a short word from standing alone. Every caption of the set has one text size: where fewer characters fit a line at the style's size (a 9:16 project), the lines are shorter than `maxChars` (fewer words in a caption, another line break), never one caption drawn smaller; a single word wider than the frame makes the whole set a little smaller. For more words in a caption there, pass a `style` with a smaller `size`. |
 | `wait` | How long this call waits for speech-to-text, in **seconds** (default 20, at most 25). |
 
 It returns `{ status: "done", language, captions }` (each caption a ClipInfo with `words`, each word's

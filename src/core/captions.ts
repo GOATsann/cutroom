@@ -19,9 +19,10 @@
  */
 import { clipEnd, clipSpeed, framesToSeconds, secondsToFrames, sourcePos, timelinePos } from './time';
 import { bare, censorWord, isFiller, isProfane, ruleLang, spellNumber, stripPunctuation, type RuleLang } from './captionRules';
-import type { TextStyle } from './textStyle';
+import { effectiveTextStyle, type TextStyle } from './textStyle';
 import type { Clip, Doc } from './types';
-import { safeTextTransform } from './safeZones';
+import { TEXT_MAX_WIDTH, safeTextTransform } from './safeZones';
+import { WEIGHT_FACTOR, charEm, textEm } from './textWidth';
 
 /** A word as speech-to-text heard it: seconds in the media file. */
 export interface TranscriptWord {
@@ -528,6 +529,48 @@ export function groupText(g: CaptionGroup): string {
   return lines.filter((l) => l !== undefined).join('\n');
 }
 
+// ------------------------------------------------------------------ one size for a set
+
+/**
+ * How much of its style's size a caption keeps when it is drawn in a W x H project: 1 when every
+ * line of it fits the width text may take (TEXT_MAX_WIDTH of the frame), less when its widest line
+ * does not (the drawing then makes that caption smaller, and it alone). Measured without a canvas
+ * (core/textWidth.ts, erring wide).
+ */
+export function captionFit(text: string, style: TextStyle, W: number, H: number): number {
+  const k = WEIGHT_FACTOR[style.weight] ?? 1;
+  const px = Math.round(style.size * H);
+  let widest = 0;
+  for (const line of text.split('\n')) {
+    const tokens = captionTokens(line);
+    const em = tokens.reduce((n, t) => n + textEm(tokenText(t)) * k, 0) + Math.max(0, tokens.length - 1) * charEm(' ') * k;
+    widest = Math.max(widest, em);
+  }
+  const maxW = W * TEXT_MAX_WIDTH;
+  return widest * px <= maxW ? 1 : maxW / (widest * px);
+}
+
+/**
+ * The captions of one set all have one size. `maxChars` is what was asked for; in a narrow project
+ * (9:16) fewer characters fit a line at the style's size, and a caption with a longer line would be
+ * drawn smaller than the others. So the lines get shorter (fewer words in a caption, another line
+ * break) until every caption fits at the style's size. A single word wider than the frame cannot be
+ * broken: then `size` is the smaller size the whole set takes (never one caption alone).
+ */
+export function groupToFit(words: readonly CapWord[], o: LineOptions, style: TextStyle, W: number, H: number): { groups: CaptionGroup[]; maxChars: number; size: number } {
+  let maxChars = Math.max(CAPTION_LIMITS.minChars, Math.min(CAPTION_LIMITS.maxChars, Math.round(o.maxChars)));
+  const fit = (g: CaptionGroup) => captionFit(groupText(g), style, W, H);
+  // A caption whose every word fits on a line of its own can be made to fit by breaking it differently.
+  const helped = (g: CaptionGroup) => g.words.length > 1 && fit(g) < 1 && g.words.every((w) => captionFit(w.text, style, W, H) >= 1);
+  let groups = groupCaptions(words, { ...o, maxChars });
+  while (maxChars > CAPTION_LIMITS.minChars && groups.some(helped)) {
+    maxChars -= 1;
+    groups = groupCaptions(words, { ...o, maxChars });
+  }
+  const least = groups.reduce((n, g) => Math.min(n, fit(g)), 1);
+  return { groups, maxChars, size: least >= 1 ? style.size : Math.max(0.02, Math.floor(style.size * least * 1000) / 1000) };
+}
+
 // ------------------------------------------------------------------ sticking to the footage
 
 /** Where a linked caption goes on the timeline now, from its link and the clip it was spoken in; null when all its footage is trimmed away. */
@@ -776,7 +819,11 @@ export function planAutoCaptions(doc: Doc, req: AutoCaptionRequest): AutoCaption
   // Where the captions go: where the person put the ones they replace, or (a 9:16 project made for
   // a platform) inside its safe area (core/safeZones.ts), or the usual place.
   const place = old.find((c) => c.transform)?.transform ?? safeTextTransform(doc.settings, 'captions');
-  const groups = groupCaptions(words, { maxChars: req.maxChars, maxLines: req.maxLines ?? 2 });
+  // One size for the whole set: lines as long as fit at the style's size, never one caption drawn smaller.
+  const look = effectiveTextStyle(req.style ?? undefined, 'captions').style;
+  const fitted = groupToFit(words, { maxChars: req.maxChars, maxLines: req.maxLines ?? 2 }, look, doc.settings.width, doc.settings.height);
+  const groups = fitted.groups;
+  const style: TextStyle | null | undefined = fitted.size < look.size ? { ...look, size: fitted.size } : req.style;
   // The last caption ends by the end of the time asked for.
   const endSec = sourcePos(lead, w1) / secondsToFrames(1, fps);
   const clips: Omit<Clip, 'editedBy'>[] = [];
@@ -808,7 +855,7 @@ export function planAutoCaptions(doc: Doc, req: AutoCaptionRequest): AutoCaption
       out: placed.out,
       words: placed.words,
       caption: link,
-      ...(req.style ? { style: req.style } : {}),
+      ...(style ? { style } : {}),
       ...(place ? { transform: { ...place } } : {}),
     });
   }
