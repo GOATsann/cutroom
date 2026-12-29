@@ -15,7 +15,7 @@ Universal craft, for any edit:
 - Never put text, captions, titles, stickers or pictures-in-picture over the subject: faces, hands doing the demo, the product or board shown, the action. Use empty space (sky, wall, table edge) inside the safe zones; one text block at a time, titles and captions never overlapping; an outline or box for contrast; readable on a phone; on screen long enough to read (about 3 words a second, at least 1 s, longer with numbers).
 - No flash frames (slivers under a quarter second, 1 to 2 frame black gaps), no cut mid-word, no clipped or jumping sound; voice clear over music.
 - run_script and render_preview list problems under "subjects" (text over a face, with a clearSpot call) and "pacing" (flash frames, black flashes, short text, cuts nearly on the beat, repeated shots, mid-word cuts, sound cuts that pop, each with a fix.call): fix them unless they are on purpose. The face check sees faces only: look at the pictures for hands, products and the action yourself.
-- read_project first; small undoable steps; after edits render_preview the changed moments and LOOK before you report; say what changed and what you are unsure of.
+- read_project first; look_at_footage before you choose takes, moments, B-roll or a cover frame (wide, then closer); small undoable steps; after edits render_preview the changed moments and LOOK before you report; say what changed and what you are unsure of.
 Style defaults depend on the video: hook timing, cut density, music and caption style follow the person's words and the template notes first. When nothing says, infer from the project (Made for, shape, length; talking head, tutorial, montage or story) and SAY which defaults you assumed so the person can correct them. Short-form rules (the payoff in the first seconds, tight cuts, big captions) are only for short vertical videos; ask when a choice is a matter of taste.`;
 
 /** The full page (api_docs page "editing"). */
@@ -26,7 +26,7 @@ Two tiers. UNIVERSAL CRAFT is right for almost any edit. STYLE DEFAULTS depend o
 # Part 1: Universal craft
 
 ## Text, captions, titles and stickers
-- Never cover the subject: faces, the hands doing the demo, the product, board or screen being shown, the action. Before placing text, look at the frame (render_preview) and find the empty area: sky, a plain wall, the table edge, the space beside the person.
+- Never cover the subject: faces, the hands doing the demo, the product, board or screen being shown, the action. Before placing text, look at the frame (look_at_footage; render_preview after an edit) and find the empty area: sky, a plain wall, the table edge, the space beside the person.
 - run_script and render_preview list under "subjects" every caption, title, sticker and picture-in-picture that covers a face, with the share covered, a "clearSpot" (the nearest place clear of faces, the safe zones and other text) and its "call" (cutroom.setFrame with that transform: one step). "freeArea" is the largest clear rectangle. "pending" means frames are still being read: preview that range again. The check only finds faces: hands, products, screens and the action you must see in the pictures yourself.
 - Keep inside the platform's safe zones (read_project safeZones; the "safeZones" list after edits).
 - One text block on screen at a time. A title and a caption never overlap: move the title, or end it before the captions start.
@@ -47,13 +47,13 @@ Two tiers. UNIVERSAL CRAFT is right for almost any edit. STYLE DEFAULTS depend o
 - No pops: a hard sound cut where the sound jumps clicks (audioPop lists those; cuts in silence or at a matching level are fine); a one-frame fade on each side fixes it. J and L cuts (the sound leading or trailing the picture) smooth a cut in a conversation.
 
 ## Picture
-- B-roll matches what is said at that moment.
+- B-roll matches what is said at that moment: look at the B-roll file (look_at_footage with media) and pick the part that shows it.
 - Never zoom, crop or punch in so far that the thing being explained leaves the frame or a face is cut at the eyes.
 - Keyframed moves are eased and slow enough to follow; one move at a time.
 - Transitions sparingly; when used, the same kind throughout. Match color between clips of one scene.
 
 ## Process
-1. read_project first: the clips, the comments, the template notes, the safe zones.
+1. read_project first: the clips, the comments, the template notes, the safe zones. Then look_at_footage: the whole file or timeline, then closer at the parts that matter, then one frame full size for a cover frame or to check focus and eyes. It also shows files in Media that are on no timeline.
 2. Small, undoable steps: one script per idea, with a clear description.
 3. After an edit, render_preview the moments you changed and LOOK at the pictures: text over a face or a hand, text cut off, a black frame, a jump. Fix, then preview again.
 4. Fix what "subjects", "safeZones" and "pacing" list, unless it is on purpose (the person asked, or a montage).

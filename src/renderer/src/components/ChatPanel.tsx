@@ -11,6 +11,7 @@ import {
   CircleAlert,
   Clapperboard,
   Download,
+  Eye,
   FilePen,
   FileSearch,
   FileText,
@@ -249,6 +250,8 @@ export interface EditResult {
   changes?: string[];
   changedClipIds?: string[];
   error?: string;
+  /** look_at_footage: the size of each picture it returned. */
+  pictures?: { width?: number; height?: number }[];
 }
 
 function parseResult(text: string | undefined): EditResult | null {
@@ -265,6 +268,7 @@ const TOOL_LABELS: Record<string, { running: string; done: string; icon: Icon }>
   read_project: { running: 'Reading the project', done: 'Read the project', icon: FileSearch },
   api_docs: { running: 'Looking up how to edit', done: 'Looked up how to edit', icon: BookOpen },
   render_preview: { running: 'Previewing its work', done: 'Previewed its work', icon: Clapperboard },
+  look_at_footage: { running: 'Looking at the footage', done: 'Looked at the footage', icon: Eye },
   run_script: { running: 'Editing the timeline', done: 'Edited the timeline', icon: Wand2 },
   // The web, downloads, and Claude Code's own tools at Full.
   download_to_media: { running: 'Downloading a file', done: 'Downloaded a file', icon: Download },
@@ -306,12 +310,12 @@ function doneLabel(name: string): string {
   return TOOL_LABELS[name]?.done ?? fallbackLabel(name, false);
 }
 
-/** Preview frames in boxes of the project's shape, so the view never shifts while they load. */
-function Thumbs({ images, aspect, compact, testId }: { images: string[]; aspect: number; compact?: boolean; testId: string }) {
+/** Preview frames in boxes of the project's shape (or each picture's own, when `shapes` has it), so the view never shifts while they load. */
+function Thumbs({ images, aspect, shapes, compact, testId }: { images: string[]; aspect: number; shapes?: number[]; compact?: boolean; testId: string }) {
   return (
     <div className={`tool-thumbs${compact ? ' compact' : ''}`} data-testid={testId}>
       {images.map((src, i) => (
-        <span key={i} className="thumb-box" style={{ aspectRatio: String(aspect > 0 ? aspect : 16 / 9) }}>
+        <span key={i} className="thumb-box" style={{ aspectRatio: String(shapes && shapes[i] > 0 ? shapes[i] : aspect > 0 ? aspect : 16 / 9) }}>
           <img src={src} alt={`Preview frame ${i + 1}`} />
         </span>
       ))}
@@ -391,7 +395,7 @@ interface CardProps {
 
 function ToolCard({ item, onShowClips, onUndoEdit, editState, onNotice, aspect }: { item: Extract<ChatItem, { kind: 'tool' }> } & CardProps) {
   const known = TOOL_LABELS[item.name];
-  const res = item.name === 'run_script' || item.name === 'render_preview' || item.name === 'download_to_media' ? parseResult(item.result) : null;
+  const res = item.name === 'run_script' || item.name === 'render_preview' || item.name === 'look_at_footage' || item.name === 'download_to_media' ? parseResult(item.result) : null;
   const message = item.name === 'download_to_media' ? (res as { message?: string } | null)?.message : undefined;
   const failed = item.state === 'error' || res?.ok === false;
   let label = known ? (item.state === 'running' ? known.running : known.done) : fallbackLabel(item.name, item.state === 'running');
@@ -402,6 +406,9 @@ function ToolCard({ item, onShowClips, onUndoEdit, editState, onNotice, aspect }
     else label = `Edited the timeline · ${changes.length} change${changes.length === 1 ? '' : 's'}`;
   }
   if (item.name === 'render_preview' && failed) label = "The preview didn't work";
+  if (item.name === 'look_at_footage' && failed) label = "Couldn't look at the footage";
+  // A contact sheet has its own shape, not the project's.
+  const shapes = item.name === 'look_at_footage' ? res?.pictures?.map((p) => (p.width && p.height ? p.width / p.height : 0)) : undefined;
   const ToolIcon = known?.icon ?? Sparkle;
   // The version token this script made ("<project id>:<version>"); the number is shown.
   const token = typeof res?.version === 'string' ? res.version : undefined;
@@ -428,7 +435,7 @@ function ToolCard({ item, onShowClips, onUndoEdit, editState, onNotice, aspect }
       {item.name === 'run_script' && typeof item.input?.description === 'string' && <div className="tool-desc">{item.input.description}</div>}
       {failed && res?.error && <div className="tool-error">{res.error}</div>}
       {message && <div className={failed ? 'tool-error' : 'tool-desc'} data-testid="tool-message">{message}</div>}
-      {item.images && item.images.length > 0 && <Thumbs images={item.images} aspect={aspect} testId="tool-thumbs" />}
+      {item.images && item.images.length > 0 && <Thumbs images={item.images} aspect={aspect} shapes={shapes} testId="tool-thumbs" />}
       {changes.length > 0 && (
         <>
           <ul className="tool-changes" data-testid="tool-changes">
