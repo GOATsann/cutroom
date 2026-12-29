@@ -103,7 +103,7 @@ export class SharedJobs<T> {
  * DECODE_MAX_MS, or on the signal. Resolves true when it finished. `keepTime` fills in a late start
  * and gaps with silence, so sample n is always the sound at n / sampleRate in the file.
  */
-/** ffmpeg arguments of decodeStream. `sound`: which sound stream, when it is not the file's first (soundStream.ts soundMap). */
+/** ffmpeg arguments of decodeStream. `sound`: which sound stream, for a file with two or more (soundStream.ts soundMap). */
 export function decodeArgs(path: string, sampleRate: number, maxSec: number, keepTime: boolean, sound: readonly string[] = []): string[] {
   return ['-v', 'error', '-nostdin', '-protocol_whitelist', 'file', '-format_whitelist', FORMAT_WHITELIST, '-i', `file:${path}`, '-t', String(maxSec), '-vn', '-sn', '-dn', ...sound, ...(keepTime ? ['-af', 'aresample=async=1:first_pts=0'] : []), '-ac', '1', '-ar', String(sampleRate), '-f', 'f32le', 'pipe:1'];
 }

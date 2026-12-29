@@ -10,7 +10,8 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { TrustStore, fileIdentity } from '../../src/main/mediaAccess';
 
 const dir = mkdtempSync(join(tmpdir(), 'cutroom-trust-'));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+// (Tried again for a moment: a file still being written when the tests end made the folder "not empty".)
+afterAll(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 const PROJECT = '/p/Trip/Trip.cutroom';
 const FILE = '/clips/a.mp4';
 const id = { dev: 10, ino: 5, size: 900, born: 1_700_000_000_000 };

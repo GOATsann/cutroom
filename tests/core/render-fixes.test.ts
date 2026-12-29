@@ -1,13 +1,14 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Editor, ProjectFileError, clipPlacementAt, pictureAt, type Author, type CommandBody, type Doc, type MediaItem } from '../../src/core';
+import { grab } from '../../src/agent/footage';
 import { sliceDoc } from '../../src/agent/preview';
 import { runFfmpeg } from '../../src/agent/mediaOps';
 import { FfmpegStderr, ffmpegErrorText } from '../../src/main/ffmpegError';
-import { findTool } from '../../src/main/ffprobe';
+import { findTool, setOwnTools } from '../../src/main/ffprobe';
 import { parseAudioDecoders, pickSoundStream, soundStreamOf } from '../../src/main/soundStream';
 import { runExport } from '../../src/main/export/job';
 import { LocalFfmpegTarget } from '../../src/main/export/target';
@@ -90,6 +91,51 @@ describe('what ffmpeg said went wrong', () => {
     expect(long.text()).toMatch(/line 499\nnot ended$/);
   });
 
+  it('errors a long run got over do not hide the one that stopped it', () => {
+    // A damaged file: hundreds of decoder lines, then the disk is full. (The text was the first three decoder lines.)
+    const kept = new FfmpegStderr();
+    for (let i = 0; i < 300; i += 1) kept.add(`[h264 @ 0x1234] error while decoding MB ${i} 3, bytestream -5\n[h264 @ 0x1234] concealing ${i} DC, ${i} AC, ${i} MV errors in P frame\n`);
+    kept.add('[vost#0:0/libx264 @ 0x55] Error submitting a packet to the muxer: No space left on device\n[out#0/mp4 @ 0x66] Error muxing a packet\nConversion failed!\n');
+    expect(kept.text().length).toBeLessThan(9000);
+    expect(ffmpegErrorText(kept.text())).toBe('[h264] error while decoding MB 0 3, bytestream -5 ... [vost#0:0/libx264] Error submitting a packet to the muxer: No space left on device [out#0/mp4] Error muxing a packet');
+    // In a short text too: the end is what must fit.
+    const short = ffmpegErrorText(kept.text(), 200);
+    expect(short.length).toBeLessThanOrEqual(200);
+    expect(short).toContain('No space left on device');
+    // A driver's error that was not what stopped the run does not stand alone.
+    const lines = ['[mvk-error] VK_ERROR_FORMAT_NOT_SUPPORTED: x', ...Array.from({ length: 5 }, (_, i) => `[warn @ 0x1] step ${i}`), '[fc#0 @ 0x1] Error reinitializing filters!', '[fc#0 @ 0x1] Task finished with error code: -22 (Invalid argument)'];
+    expect(ffmpegErrorText(lines.join('\n'))).toBe('[mvk-error] VK_ERROR_FORMAT_NOT_SUPPORTED: x ... [warn] step 4 [fc#0] Error reinitializing filters!');
+    // One line never takes all the room, however long it is, with or without a line end.
+    const big = new FfmpegStderr();
+    for (let i = 0; i < 50; i += 1) big.add(`${'['.repeat(65536)}\n`);
+    for (let i = 0; i < 50; i += 1) big.add('['.repeat(65536));
+    expect(big.text().length).toBeLessThan(13_000);
+  });
+
+  it('control characters never reach the text (a file name is whatever its maker chose)', () => {
+    const said = '[in#0 @ 0x1] Error opening input: No such file or directory\nError opening input file file:/m/\u001b[31mRED\u001b[0m\u202egpj.\u0007\u0085\u2066mov.\n';
+    const text = ffmpegErrorText(said);
+    expect(text).toBe('[in#0] Error opening input: No such file or directory Error opening input file file:/m/REDgpj.mov.');
+    // eslint-disable-next-line no-control-regex
+    expect(text).not.toMatch(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/);
+  });
+
+  it.skipIf(!ffmpeg || process.platform === 'win32')('a frame of look_at_footage that fails says the cause, not the driver (its lines can be the last 2000 characters)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cutroom-grab-'));
+    try {
+      const said = join(dir, 'said.txt');
+      writeFileSync(said, `[mvk-info] MoltenVK version 1.4.2\n[Parsed_libplacebo_0 @ 0x1] Failed creating shader\n[mvk-info] Created VkDevice to run on GPU A GPU with the following extensions enabled:\n${Array.from({ length: 90 }, (_, i) => `\tVK_KHR_extension_number_${i} v${i}`).join('\n')}\n[mvk-info] Destroyed VkDevice on GPU A GPU with 5 Vulkan extensions enabled.\n`);
+      const fake = join(dir, 'ffmpeg');
+      writeFileSync(fake, `#!/bin/sh\ncat '${said}' >&2\nexit 1\n`);
+      chmodSync(fake, 0o755);
+      setOwnTools({ ffmpeg: fake, ffprobe: ffprobe ?? fake });
+      expect(await grab(['-version'], 16)).toBe('ffmpeg failed: [Parsed_libplacebo_0] Failed creating shader');
+    } finally {
+      setOwnTools(null);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it.skipIf(!ffmpeg)('a media operation that fails says why (the same text as an export)', async () => {
     const err = await runFfmpeg(['-v', 'error', '-nostdin', '-f', 'lavfi', '-i', 'color=c=black:s=16x16:r=1:d=1', '-vf', 'crop=64:64', '-f', 'null', '-'], 30_000);
     expect(err).toMatch(/^ffmpeg failed: \[Parsed_crop_0\] /);
@@ -120,6 +166,8 @@ describe('a preview that starts where a crossfade ends', () => {
     let sliced: ReturnType<typeof sliceDoc> | undefined;
     expect(() => (sliced = sliceDoc(ed.toFile(), 60, 180))).not.toThrow(ProjectFileError);
     expect(sliced!.notes).toEqual([]);
+    // The crossfade lay before the range (it is drawn in the frames before its clip starts): said, for a range render.
+    expect(sliced!.crossfades).toEqual(['A crossfade ends exactly where this range starts, so it is not in these pictures: the first frame shows the clip after it, as the project does at that frame. Start the range earlier to see the crossfade']);
     expect(sliced!.doc.clips.map((c) => [c.id, c.start, c.in, c.out, c.transitionIn])).toEqual([
       ['b', 0, 200, 260, undefined],
       // A crossfade inside the range stays as it is.
@@ -128,6 +176,17 @@ describe('a preview that starts where a crossfade ends', () => {
     // The slice is a project the editor opens, and the project itself is untouched.
     expect(() => new Editor({ ...ed.toFile(), doc: sliced!.doc })).not.toThrow();
     expect(ed.doc.clips.find((c) => c.id === 'b')!.transitionIn?.length).toBe(6);
+  });
+
+  it('a range that starts inside a crossfade says its first frames are not as in the project; a range with the whole crossfade says nothing', () => {
+    const file = timeline().toFile();
+    // b's crossfade is drawn on frames 54..59 over "a": from 57 only three frames of "a" are left for it.
+    const inside = sliceDoc(file, 57, 180);
+    expect(inside.doc.clips.find((c) => c.id === 'b')!.transitionIn?.length ?? 0).toBeLessThan(6);
+    expect(inside.crossfades).toEqual(['This range starts inside a crossfade, which is drawn shorter or not at all here: its first 3 frames do not look as they do in the project. Start the range at frame 54 or earlier to see the crossfade as it is']);
+    for (const from of [0, 30, 54]) expect(sliceDoc(file, from, 180).crossfades, `from ${from}`).toEqual([]);
+    // After the crossfade's clip has started, its crossfade is behind the range: nothing to say.
+    expect(sliceDoc(file, 61, 180).crossfades).toEqual([]);
   });
 
   it('every one-frame slice of the timeline opens (look_at_footage renders those)', () => {

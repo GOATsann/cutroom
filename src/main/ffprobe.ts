@@ -130,7 +130,10 @@ export function parseAudioDecoders(codecs: string): Set<string> {
 const decodersAsked = new Map<string, Promise<ReadonlySet<string> | null>>();
 onToolsChanged(() => decodersAsked.clear());
 
-/** The audio codecs this ffmpeg can decode, asked once per ffmpeg; null when it does not say. */
+/**
+ * The audio codecs this ffmpeg can decode, asked once per ffmpeg; null when it does not say. Only an
+ * answer is kept: a run that failed or timed out (a busy computer) is asked again next time.
+ */
 export function audioDecoders(ffmpeg: string | null = findTool('ffmpeg')): Promise<ReadonlySet<string> | null> {
   if (!ffmpeg) return Promise.resolve(null);
   let known = decodersAsked.get(ffmpeg);
@@ -142,6 +145,10 @@ export function audioDecoders(ffmpeg: string | null = findTool('ffmpeg')): Promi
       });
     });
     decodersAsked.set(ffmpeg, known);
+    const mine = known;
+    void mine.then((found) => {
+      if (!found && decodersAsked.get(ffmpeg) === mine) decodersAsked.delete(ffmpeg);
+    });
   }
   return known;
 }
