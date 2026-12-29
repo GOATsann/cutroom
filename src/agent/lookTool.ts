@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { CommandError } from '../core';
-import { LOOK_DEFAULT_FRAMES, LOOK_MAX_FRAMES, LOOK_TIMELINE_FRAMES, LOOK_TIMELINE_MAX_FRAMES, type LookRequest, type LookResult } from './footage';
+import { LOOK_DEFAULT_FRAMES, LOOK_MAX_CUTS, LOOK_MAX_FRAMES, LOOK_TIMELINE_FRAMES, LOOK_TIMELINE_MAX_FRAMES, type LookRequest, type LookResult } from './footage';
+import { CUT_SIDE_TILES } from './footageSheet';
 import type { ToolDef, ToolResult } from './tools';
 
 /**
@@ -71,13 +72,42 @@ export function lookText(r: LookResult, max = MAX_LOOK_CHARS): string {
   return build(0);
 }
 
+/** The cuts view as text: what the rows show, each cut's facts, how to see the next ones, and the totals last. */
+export function cutsText(r: LookResult, max = MAX_LOOK_CHARS): string {
+  const c = r.cuts!;
+  const ref = `timeline: ${JSON.stringify(r.timeline!.id)}`;
+  const count = c.list.length;
+  const shows = count
+    ? `Cut${count === 1 ? '' : 's'} ${c.list[0].cut}${count > 1 ? ` to ${c.list[count - 1].cut}` : ''} of the ${c.onTimeline} on this timeline's main picture track${c.track ? ` (${c.track})` : ''}. Each row of a picture is one cut, with its number and time above it: about 1 s and 0.3 s before it and its last frame, a yellow line at the cut, then its first frame and about 0.3 s and 1 s after, each with its time under it, as the timeline renders them.`
+    : c.onTimeline
+      ? `No cut from ${r.from} to ${r.to}: the main picture track has ${c.onTimeline} cut${c.onTimeline === 1 ? '' : 's'} elsewhere.`
+      : 'The main picture track has no cut: it is one shot, or empty.';
+  const times = 'Timeline time: "at" is the first frame after the cut, and "frame" the same moment in frames. "before" and "after" name the clip either side, its file and the FILE\'s own times. Levels are dBFS over the last and first 0.05 s. These are facts, not a verdict: a cut can break a sentence on purpose.';
+  let seen = 0;
+  const pictures = r.pictures.map((p, i) => ({ picture: i + 1, width: p.width, height: p.height, cuts: c.list.slice(seen, (seen += p.frames.length / (CUT_SIDE_TILES * 2))).map((x) => x.cut) }));
+  const build = (words: boolean) =>
+    JSON.stringify({
+      ok: true,
+      timeline: r.timeline,
+      shows,
+      ...(count ? { times } : {}),
+      pictures,
+      cuts: words ? c.list : c.list.map(({ words: _words, ...x }) => x),
+      ...(r.notes.length || !words ? { notes: [...r.notes.slice(0, MAX_NOTES).map((n) => (n.length > MAX_NOTE_CHARS ? `${n.slice(0, MAX_NOTE_CHARS)} ...` : n)), ...(words ? [] : ['The words are left out here to keep this answer short.'])] } : {}),
+      next: `${c.next ? `${c.next} ` : ''}A cut closer: { ${ref}, from, to } around its time shows every frame; render_preview plays it with its sound.`,
+      totals: c.totals,
+    });
+  const text = build(true);
+  return text.length <= max ? text : build(false);
+}
+
 const error = (message: string): ToolResult => ({ content: [{ type: 'text', text: JSON.stringify({ ok: false, error: message }) }], isError: true });
 
 export const LOOK_TOOL: ToolDef = {
   name: 'look_at_footage',
   title: 'Look at footage',
   description:
-    `See the footage: the pictures of a file in Media, or of a timeline. Look BEFORE you choose a take, a moment, B-roll for what is said, or a cover frame: never pick from file names or words alone. Look wide first, then closer, as a person does. Wide: { media: "IMG_1.MOV" } gives contact sheets of the whole file (${LOOK_DEFAULT_FRAMES} small frames, each with its time printed under it). Closer: add from and to for a short range; a range of no more frames than "frames" shows every single frame. One frame: at gives that frame alone, full size and in true color, to judge sharpness and focus. Closer still: area shows only a part of the picture in more detail, with at or with a short range: in a wide shot use it on each face before you say anything about eyes or an expression. \`media\` is a file's id or exact name from read_project, also a file that is on no timeline, and its times are the FILE's own time (use them as addClip's in and out). Without \`media\` you see a timeline as the viewer does (crop, text, overlays, color; ${LOOK_TIMELINE_FRAMES} frames, each one a small render), and its times are TIMELINE time. The answer says which time it is, lists each frame's time and the words said from it to the next frame (when the file has a transcript), and says how to look closer. HDR footage is converted to SDR as the app shows it. It only reads: nothing in the project changes. Use render_preview, not this, to check an edit in motion with its checks.`,
+    `See the footage: the pictures of a file in Media, or of a timeline. Look BEFORE you choose a take, a moment, B-roll for what is said, or a cover frame: never pick from file names or words alone. Look wide first, then closer, as a person does. Wide: { media: "IMG_1.MOV" } gives contact sheets of the whole file (${LOOK_DEFAULT_FRAMES} small frames, each with its time printed under it). Closer: add from and to for a short range; a range of no more frames than "frames" shows every single frame. One frame: at gives that frame alone, full size and in true color, to judge sharpness and focus. Closer still: area shows only a part of the picture in more detail, with at or with a short range: in a wide shot use it on each face before you say anything about eyes or an expression. \`media\` is a file's id or exact name from read_project, also a file that is on no timeline, and its times are the FILE's own time (use them as addClip's in and out). Without \`media\` you see a timeline as the viewer does (crop, text, overlays, color; ${LOOK_TIMELINE_FRAMES} frames, each one a small render), and its times are TIMELINE time. The answer says which time it is, lists each frame's time and the words said from it to the next frame (when the file has a transcript), and says how to look closer. HDR footage is converted to SDR as the app shows it. After you build or change a cut, { cuts: true } shows EVERY cut of the timeline: the frames before and after each one, and whether it breaks a sentence or the sound. It only reads: nothing in the project changes. Use render_preview, not this, to check an edit in motion with its checks.`,
   shape: {
     media: z.string().max(512).optional().describe('A file in Media: its id or its exact name (read_project lists both). Left out: a timeline.'),
     timeline: z.string().max(128).optional().describe('Without media: the timeline to look at (an id or a name); default: the one the person sees.'),
@@ -86,6 +116,7 @@ export const LOOK_TOOL: ToolDef = {
     at: timeArg.optional().describe('Instead of from and to: ONE frame at this time, full size.'),
     area: z.object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() }).optional().describe('Only this part of the picture, in more detail (with at, a range or a still picture). Fractions of the picture from 0 to 1, x and y the top left corner: { x: 0.4, y: 0.1, width: 0.2, height: 0.3 }.'),
     frames: z.number().optional().describe(`How many frames to show, evenly spread over the range (default ${LOOK_DEFAULT_FRAMES} for a file, at most ${LOOK_MAX_FRAMES}; default ${LOOK_TIMELINE_FRAMES} for a timeline, at most ${LOOK_TIMELINE_MAX_FRAMES}).`),
+    cuts: z.boolean().optional().describe(`A timeline's cuts in place of evenly spread frames (with timeline, from and to only): for every cut on the main picture track in the range, a row of frames before and after it, and its facts: the file and file times either side, the shot lengths, the words either side, a sentence that may be unfinished, the sound level either side and loud sound that is cut hard. At most ${LOOK_MAX_CUTS} cuts a call; the answer says how to see the next ones.`),
   },
   readOnly: true,
   async run(args, env, signal) {
@@ -93,11 +124,11 @@ export const LOOK_TOOL: ToolDef = {
     if (!look) return error('This connection cannot look at footage.');
     // (An empty name is passed on and refused there: it must never mean "the timeline".)
     const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
-    const req: LookRequest = { media: str(args.media), timeline: str(args.timeline), from: args.from ?? undefined, to: args.to ?? undefined, at: args.at ?? undefined, frames: typeof args.frames === 'number' ? args.frames : undefined, area: (args.area as LookRequest['area']) ?? undefined };
+    const req: LookRequest = { media: str(args.media), timeline: str(args.timeline), from: args.from ?? undefined, to: args.to ?? undefined, at: args.at ?? undefined, frames: typeof args.frames === 'number' ? args.frames : undefined, area: (args.area as LookRequest['area']) ?? undefined, ...(args.cuts === true ? { cuts: true } : {}) };
     try {
       // A timeline's frames are renders: they wait their turn with render_preview's. Looks at files go one at a time, and only a few wait.
       const r = req.media !== undefined ? await env.service.look(() => look(req, signal)) : await env.service.preview(() => look(req, signal));
-      return { content: [{ type: 'text', text: lookText(r) }, ...r.pictures.map((p) => ({ type: 'image' as const, data: p.jpeg.toString('base64'), mimeType: 'image/jpeg' }))] };
+      return { content: [{ type: 'text', text: r.cuts ? cutsText(r) : lookText(r) }, ...r.pictures.map((p) => ({ type: 'image' as const, data: p.jpeg.toString('base64'), mimeType: 'image/jpeg' }))] };
     } catch (e) {
       if (e instanceof CommandError) return error(e.message);
       throw e;

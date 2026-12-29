@@ -6,6 +6,7 @@ import { runExport } from '../main/export/job';
 import { LocalFfmpegTarget } from '../main/export/target';
 import type { JobQueue } from '../main/jobQueue';
 import { runFfmpeg } from './mediaOps';
+import type { CutSoundSource } from './pacing';
 import { FORMAT_WHITELIST } from '../main/ffprobe';
 import { toneMapFor } from '../main/tonemap';
 
@@ -47,6 +48,8 @@ export interface PreviewEnv {
   animationStatus?(mediaId: string): RenderStatus | null;
   /** Remove background's made mattes by clip id (the app has them; media paths as in the document). */
   cutouts?(doc: Doc): ReadonlyMap<string, { matte: string; from: number }>;
+  /** The sound either side of cuts (look_at_footage's cuts view); absent: no levels. */
+  cutSound?: CutSoundSource;
   signal?: AbortSignal;
 }
 

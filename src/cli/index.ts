@@ -155,7 +155,7 @@ export async function runCli(argv: string[]): Promise<number> {
       owner: () => `stdio:${process.pid}`,
       fps: async () => (await host.load()).doc.settings.fps,
       preview: async (req, signal) => renderPreview(await host.load(), req, host.previewEnv(previewDir, signal)),
-      look: async (req, signal) => lookAtFootage(await host.load(), req, host.previewEnv(previewDir, signal)),
+      look: async (req, signal) => lookAtFootage(await host.load(), req, { ...host.previewEnv(previewDir, signal), cutSound }),
       projects,
       skills: () => enabledSkills(shippedSkills(), skillsOff(userData)),
       intercept: async (tool, args) => {

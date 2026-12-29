@@ -12,6 +12,7 @@ The first public version.
 
 ### Added
 
+- Claude looks at every cut it made before it says it is done: the frames before and after each cut, and where a sentence or loud sound is cut off.
 - Feedback: tell your agent what bothers you about Cutroom, and it writes a report. You read it, change it and post it as an issue on GitHub; Cutroom sends nothing by itself.
 - Export: a cut inside a stretch where nothing moves (a screen recording) shows its picture, not black.
 - Skills: Claude and outside agents open know-how before a job (how to edit footage, how to write an animation), the chat shows which skill was used, and Settings > Agents > Skills turns each one off.

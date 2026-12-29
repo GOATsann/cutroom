@@ -95,6 +95,11 @@ function roll(doc: PacingDoc, a: Clip, b: Clip, d: number): { commands: CommandB
   return d > 0 ? { commands: [tb, ta], call: `${cb} ${ca}` } : { commands: [ta, tb], call: `${ca} ${cb}` };
 }
 
+/** The main picture track: the lowest video track with a clip on it. */
+export function mainPictureTrack(doc: Pick<Doc, 'tracks' | 'clips'>): Track | undefined {
+  return [...doc.tracks].reverse().find((t) => t.kind === 'video' && doc.clips.some((c) => c.trackId === t.id));
+}
+
 function sortedOn(doc: PacingDoc, track: Track): Clip[] {
   return doc.clips.filter((c) => c.trackId === track.id).sort((x, y) => x.start - y.start);
 }
@@ -111,6 +116,9 @@ function hasSound(doc: PacingDoc, c: Clip, track: Track): boolean {
   const m = doc.media.find((x) => x.id === c.mediaId);
   return Boolean(m && m.kind !== 'image' && !m.animation && m.probe.hasAudio);
 }
+
+/** For the cuts view (agent/footageCuts.ts): the same rules for a split that plays on and for a clip that is heard. */
+export { continues as playsOn, hasSound as clipHasSound };
 
 function words(doc: PacingDoc, mediaId: string | null): [string, number, number][] | null {
   const t = mediaId ? doc.transcripts?.find((x) => x.mediaId === mediaId) : undefined;
@@ -184,7 +192,8 @@ export function cutJump(before: Float32Array, after: Float32Array): number {
   return Math.max(0, step - 2 * local);
 }
 
-function rmsDb(x: Float32Array): number {
+/** The level of samples in dBFS (RMS); -100 for silence. */
+export function rmsDb(x: Float32Array): number {
   let s = 0;
   for (const v of x) s += v * v;
   const r = x.length ? Math.sqrt(s / x.length) : 0;
@@ -239,8 +248,7 @@ export function checkPacing(doc: PacingDoc, opts: PacingOptions = {}): PacingIss
   const fps = doc.settings.fps;
   const sec = (f: number) => framesToSeconds(f, fps);
   const out: PacingIssue[] = [];
-  const videoTracks = doc.tracks.filter((t) => t.kind === 'video');
-  const main = [...videoTracks].reverse().find((t) => doc.clips.some((c) => c.trackId === t.id));
+  const main = mainPictureTrack(doc);
   const beats = timelineBeats(doc as Doc);
   const frame = 1 / fps;
 
