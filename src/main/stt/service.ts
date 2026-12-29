@@ -7,6 +7,7 @@ import { SttSetupError, ensureBinary, ensureModel, installedBinary, modelReady }
 import { TranscribeError, transcribe, type TranscribeResult } from './run';
 import { EasedProgress, learnSpeed, readSpeed, writeSpeed } from './progress';
 import type { TranscriptWord } from '../../core/captions';
+import { cleanStretches } from '../../core/cleanStretches';
 import type { TaskWhere } from '../../shared/tasks';
 
 /**
@@ -17,6 +18,12 @@ import type { TaskWhere } from '../../shared/tasks';
  * ever run. Results are kept on disk by file, part, language, keywords and model, so asking again
  * (an undo, then Generate) never runs the speech step twice.
  */
+
+/**
+ * The way of hearing, in the key of every kept result: 2 hears again what the first pass left out
+ * (a line said twice is there twice). A result kept by an earlier way is not used.
+ */
+const HEARING = 2;
 
 export type SttPrepState = 'ready' | 'preparing' | 'missing' | 'failed';
 
@@ -48,6 +55,8 @@ export interface SttRequest {
 export interface SttResult {
   language: string;
   words: TranscriptWord[];
+  /** Voice no word carries, as [from, to] seconds in the file. */
+  unheard?: [number, number][];
   audioSec: number;
   tookSec: number;
   /** Came from the disk cache (no speech step ran). */
@@ -140,7 +149,7 @@ export class SttService {
 
   private async cacheKey(r: SttRequest): Promise<string> {
     const st = await stat(r.file);
-    return createHash('sha256').update(JSON.stringify([r.file, st.size, Math.round(st.mtimeMs), r.from.toFixed(3), r.to.toFixed(3), r.language, r.keywords, r.model])).digest('hex');
+    return createHash('sha256').update(JSON.stringify([HEARING, r.file, st.size, Math.round(st.mtimeMs), r.from.toFixed(3), r.to.toFixed(3), r.language, r.keywords, r.model])).digest('hex');
   }
 
   /**
@@ -153,8 +162,10 @@ export class SttService {
     const key = await this.cacheKey(r).catch(() => null);
     if (key) {
       try {
-        const hit = JSON.parse(await readFile(join(cacheDir, `${key}.json`), 'utf8')) as { language: string; words: TranscriptWord[] };
-        if (typeof hit.language === 'string' && Array.isArray(hit.words)) return { language: hit.language, words: hit.words, audioSec: 0, tookSec: 0, cached: true };
+        const hit = JSON.parse(await readFile(join(cacheDir, `${key}.json`), 'utf8')) as { language: string; words: TranscriptWord[]; unheard?: unknown };
+        // The kept stretches are checked like a machine's answer (finite seconds, an end not before its start): a damaged file never puts "NaN" in a note.
+        const unheard = cleanStretches(hit.unheard);
+        if (typeof hit.language === 'string' && Array.isArray(hit.words)) return { language: hit.language, words: hit.words, ...(unheard.length ? { unheard } : {}), audioSec: 0, tookSec: 0, cached: true };
       } catch {
         // Not cached.
       }
@@ -167,7 +178,7 @@ export class SttService {
       if (remote) {
         if (key) {
           await mkdir(cacheDir, { recursive: true, mode: 0o700 }).catch(() => undefined);
-          await writeFile(join(cacheDir, `${key}.json`), JSON.stringify({ language: remote.language, words: remote.words }), { mode: 0o600 }).catch(() => undefined);
+          await writeFile(join(cacheDir, `${key}.json`), JSON.stringify({ language: remote.language, words: remote.words, ...(remote.unheard?.length ? { unheard: remote.unheard } : {}) }), { mode: 0o600 }).catch(() => undefined);
         }
         return { ...remote, cached: false };
       }
@@ -214,7 +225,7 @@ export class SttService {
       if (!res || signal.aborted) throw new TranscribeError('Stopped.', 'stopped');
       if (key) {
         await mkdir(cacheDir, { recursive: true, mode: 0o700 }).catch(() => undefined);
-        await writeFile(join(cacheDir, `${key}.json`), JSON.stringify({ language: res.language, words: res.words }), { mode: 0o600 }).catch(() => undefined);
+        await writeFile(join(cacheDir, `${key}.json`), JSON.stringify({ language: res.language, words: res.words, ...(res.unheard?.length ? { unheard: res.unheard } : {}) }), { mode: 0o600 }).catch(() => undefined);
       }
       return { ...res, cached: false };
     } finally {

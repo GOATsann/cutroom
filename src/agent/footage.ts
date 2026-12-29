@@ -5,6 +5,7 @@ import { cpus } from 'node:os';
 import { join } from 'node:path';
 import { CommandError, activeTimelineId, checkPacing, clipEnd, cutSoundAsks, exportAnimations, framesToSeconds, mainPictureTrack, sourceSeconds, timelineDuration, timelineList, viewOf, type Clip, type Doc, type MediaItem, type ProjectFile, type TranscriptTuple } from '../core';
 import { cleanLabel } from '../api/session';
+import { unheardIn, voiceNote } from '../core/hearAgain';
 import { toFrames } from '../api/time';
 import { timelineByRef } from '../api/timelineApi';
 import { colorReading } from '../shared/colorMatrix';
@@ -15,6 +16,7 @@ import { LocalFfmpegTarget } from '../main/export/target';
 import { FORMAT_WHITELIST, findTool, probeSlot } from '../main/ffprobe';
 import { spawnTool } from '../main/guardedSpawn';
 import { HeifError, probeMediaFile, readablePath } from '../main/heif';
+import { FfmpegStderr, ffmpegErrorText } from '../main/ffmpegError';
 import { ToneMapUnavailable, toneMapFor, type ToneMap } from '../main/tonemap';
 import { cutFrames, cutLevelAsks, cutReport, timelineCuts, type CutReport } from './footageCuts';
 import { CUT_SIDE_TILES, TIME_SLACK, composeCutSheet, composeSheet, cutSheetLayout, flatten, frameOnScreen, fullSize, planSheets, sampleTimes, timeLabel, type Sample } from './footageSheet';
@@ -207,7 +209,7 @@ function planRange(req: LookRequest, total: number, fps: number, frameOf: (v: un
 // ------------------------------------------------------------------ frames from ffmpeg
 
 /** Run ffmpeg writing raw frames of `bytes` bytes to its output: the last whole frame, or what went wrong. */
-function grab(args: string[], bytes: number, signal?: AbortSignal): Promise<Buffer | string> {
+export function grab(args: string[], bytes: number, signal?: AbortSignal): Promise<Buffer | string> {
   const ffmpeg = findTool('ffmpeg');
   if (!ffmpeg) return Promise.resolve('ffmpeg was not found. Install ffmpeg to look at footage.');
   if (signal?.aborted) return Promise.resolve(CANCELED);
@@ -215,7 +217,7 @@ function grab(args: string[], bytes: number, signal?: AbortSignal): Promise<Buff
     const child = spawnTool(ffmpeg, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     let chunks: Buffer[] = [];
     let total = 0;
-    let err = '';
+    const err = new FfmpegStderr();
     child.stdout.on('data', (d: Buffer) => {
       chunks.push(d);
       total += d.length;
@@ -226,10 +228,9 @@ function grab(args: string[], bytes: number, signal?: AbortSignal): Promise<Buff
         total -= drop;
       }
     });
-    // The end of what ffmpeg said (a graphics driver may print a lot before it).
-    child.stderr.on('data', (d: Buffer) => {
-      err = (err + d.toString()).slice(-2000);
-    });
+    // What ffmpeg said, without what a graphics driver prints around it (kept whole lines: the end of
+    // the output alone could begin inside the driver's lines, which then read as the error).
+    child.stderr.on('data', (d: Buffer) => err.add(d));
     const timer = setTimeout(() => child.kill('SIGKILL'), FRAME_TIMEOUT_MS);
     const onAbort = () => child.kill('SIGKILL');
     signal?.addEventListener('abort', onAbort);
@@ -242,7 +243,7 @@ function grab(args: string[], bytes: number, signal?: AbortSignal): Promise<Buff
       if (signal?.aborted) return resolve(CANCELED);
       const whole = Math.floor(total / bytes);
       if (whole > 0) return resolve(Buffer.concat(chunks).subarray((whole - 1) * bytes, whole * bytes));
-      resolve(code === 0 ? EMPTY : `ffmpeg failed: ${err.trim().split('\n').slice(-2).join(' ').slice(0, 300) || 'it stopped'}`);
+      resolve(code === 0 ? EMPTY : `ffmpeg failed: ${ffmpegErrorText(err.text(), 300) || 'it stopped'}`);
     };
     child.on('error', () => finish(1));
     child.on('close', finish);
@@ -554,6 +555,32 @@ function timelineWords(doc: Doc, a: number, b: number): string[] {
   return said.sort((x, y) => x.at - y.at).map((w) => w.word).filter(Boolean);
 }
 
+/**
+ * Voice without words on a timeline between two of its frames, in timeline seconds: each clip's
+ * part of its file's stretches, put where the clip plays them (as timelineWords places the words).
+ */
+function timelineUnheard(doc: Doc, a: number, b: number): [number, number][] {
+  const fps = doc.settings.fps;
+  const out: [number, number][] = [];
+  for (const clip of doc.clips) {
+    if (!clip.mediaId || clip.audioDetached || clip.hold || clip.start >= b || clipEnd(clip) <= a) continue;
+    const stretches = doc.transcripts?.find((t) => t.mediaId === clip.mediaId)?.unheard;
+    if (!stretches?.length) continue;
+    const from = Math.max(a, clip.start);
+    const to = Math.min(b, clipEnd(clip));
+    const s0 = sourceSeconds(clip, from, fps);
+    const s1 = sourceSeconds(clip, to, fps);
+    if (s0 === s1) continue;
+    const at = (s: number) => (from + ((s - s0) / (s1 - s0)) * (to - from)) / fps;
+    for (const [x, y] of unheardIn(stretches, Math.min(s0, s1), Math.max(s0, s1))) {
+      const p = at(Math.max(Math.min(s0, s1), x));
+      const q = at(Math.min(Math.max(s0, s1), y));
+      out.push([Math.min(p, q), Math.max(p, q)]);
+    }
+  }
+  return out.sort((x, y) => x[0] - y[0]);
+}
+
 // ------------------------------------------------------------------ a media file
 
 async function lookAtMedia(file: ProjectFile, req: LookRequest, env: PreviewEnv, timeLimitMs: number): Promise<LookResult> {
@@ -602,6 +629,10 @@ async function lookAtMedia(file: ProjectFile, req: LookRequest, env: PreviewEnv,
   // The words, from the project as it is now (the pictures may be kept ones).
   const transcript = kind === 'video' ? file.doc.transcripts?.find((t) => t.mediaId === item.id) : undefined;
   if (kind === 'video' && probe.hasAudio && !transcript) notes.push('No words are listed: this file has no transcript yet. cutroom.generateCaptions on a clip of it makes one.');
+  // Voice in the part looked at that the transcript has no words for (a line said twice, a laugh).
+  const first = range.samples[0]?.seconds ?? 0;
+  const voice = transcript ? voiceNote(unheardIn(transcript.unheard, range.single ? first - WORDS_AROUND_ONE_FRAME : first, range.single ? first + WORDS_AROUND_ONE_FRAME : range.to / fps)) : '';
+  if (voice) notes.push(`${voice[0].toUpperCase()}${voice.slice(1)} (the words listed there are not all that is said).`);
   const frames: LookFrame[] = range.samples.map((s, i) => {
     const until = range.single ? s.seconds + WORDS_AROUND_ONE_FRAME : (range.samples[i + 1]?.seconds ?? range.to / fps);
     const words = transcript ? wordsBetween(transcript.words, range.single ? s.seconds - WORDS_AROUND_ONE_FRAME : s.seconds, until) : [];
@@ -693,6 +724,10 @@ async function lookAtTimeline(file: ProjectFile, req: LookRequest, env: PreviewE
     }
   }, timeLimitMs);
   for (const n of made.notes) notes.add(n);
+  // Voice in the part looked at that the transcripts have no words for, where the timeline plays it.
+  const around = range.single ? Math.round(WORDS_AROUND_ONE_FRAME * fps) : 0;
+  const voice = range.samples.length ? voiceNote(timelineUnheard(doc, range.samples[0].frame - around, range.single ? range.samples[0].frame + around : range.to), ' (timeline time)') : '';
+  if (voice) notes.add(`${voice[0].toUpperCase()}${voice.slice(1)} (the words listed there are not all that is said).`);
   const tracks = new Map(doc.tracks.map((t, i) => [t.id, i]));
   const pictureClip = (f: number) =>
     shown(f)

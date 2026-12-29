@@ -2,6 +2,7 @@ import { isAbsolute } from 'node:path';
 import { CUT_SOUND_RATE, type CutSoundAsk } from '../core/pacingCheck';
 import { FORMAT_WHITELIST, findTool } from './ffprobe';
 import { spawnTool } from './guardedSpawn';
+import { soundMap } from './soundStream';
 
 /**
  * The audioPop check's sound reader: the few ms of sound either side of a hard cut
@@ -15,7 +16,7 @@ const MAX_SECONDS = 0.05;
 const TIMEOUT_MS = 15_000;
 
 /** ffmpeg arguments: `seconds` of a local file's sound from `from`, as mono 32-bit float samples on stdout. */
-export function cutSoundArgs(absPath: string, from: number, seconds: number): string[] {
+export function cutSoundArgs(absPath: string, from: number, seconds: number, sound: readonly string[] = []): string[] {
   if (!isAbsolute(absPath)) throw new Error('ffmpeg needs an absolute path.');
   return [
     '-v', 'error',
@@ -26,6 +27,8 @@ export function cutSoundArgs(absPath: string, from: number, seconds: number): st
     '-i', `file:${absPath}`,
     '-t', Math.min(MAX_SECONDS, seconds).toFixed(5),
     '-vn', '-sn', '-dn',
+    // Which sound stream, for a file with two or more (soundStream.ts soundMap).
+    ...sound,
     '-ac', '1',
     '-ar', String(CUT_SOUND_RATE),
     '-f', 'f32le',
@@ -34,14 +37,17 @@ export function cutSoundArgs(absPath: string, from: number, seconds: number): st
 }
 
 /** Read one window with ffmpeg; null when it cannot (no ffmpeg, no sound there, an error). */
-export function readCutSound(ffmpeg: string, absPath: string, from: number, seconds: number, signal?: AbortSignal): Promise<Float32Array | null> {
+export async function readCutSound(ffmpeg: string, absPath: string, from: number, seconds: number, signal?: AbortSignal): Promise<Float32Array | null> {
+  if (signal?.aborted || !isAbsolute(absPath) || !(seconds > 0) || !(from >= 0)) return null;
+  // (Asked once per file: every window of the same file gets the kept answer.)
+  const sound = await soundMap(absPath);
   return new Promise((resolve) => {
-    if (signal?.aborted || !isAbsolute(absPath) || !(seconds > 0) || !(from >= 0)) {
+    if (signal?.aborted) {
       resolve(null);
       return;
     }
     const chunks: Buffer[] = [];
-    const child = spawnTool(ffmpeg, cutSoundArgs(absPath, from, seconds), { stdio: ['ignore', 'pipe', 'ignore'] });
+    const child = spawnTool(ffmpeg, cutSoundArgs(absPath, from, seconds, sound), { stdio: ['ignore', 'pipe', 'ignore'] });
     const timer = setTimeout(() => child.kill('SIGKILL'), TIMEOUT_MS);
     const onAbort = () => child.kill('SIGKILL');
     signal?.addEventListener('abort', onAbort);

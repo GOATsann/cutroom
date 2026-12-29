@@ -184,6 +184,14 @@ describe('transcripts are saved in the project', () => {
     const file = validateProjectFile(JSON.parse(JSON.stringify(ed.toFile())));
     expect(file.doc.transcripts![0].words).toHaveLength(3);
     expect(() => validateProjectFile({ ...file, doc: { ...file.doc, transcripts: [{ ...file.doc.transcripts![0], mediaId: 'zz' }] } })).toThrow('transcript is for media');
+    // Voice without words is kept with the transcript (a file without it reads as before); a new part replaces its own.
+    expect(file.doc.transcripts![0].unheard).toBeUndefined();
+    const voiced = validateProjectFile({ ...file, doc: { ...file.doc, transcripts: [{ ...file.doc.transcripts![0], unheard: [[5.4, 7.9]] }] } });
+    expect(voiced.doc.transcripts![0].unheard).toEqual([[5.4, 7.9]]);
+    expect(() => validateProjectFile({ ...file, doc: { ...file.doc, transcripts: [{ ...file.doc.transcripts![0], unheard: [[5.4]] }] } })).toThrow('[start, end]');
+    const old = { mediaId: 'm', language: 'en', model: 'small', covered: [[0, 10]] as [number, number][], words: packWords(talk()), unheard: [[2, 3], [8, 9]] as [number, number][], createdAt: '2026-12-15T00:00:00Z' };
+    expect(mergeTranscript(old, { mediaId: 'm', language: 'en', model: 'small', words: [], unheard: [[6, 6.8]], createdAt: '2026-12-15T00:00:02Z', span: [5, 10] }).unheard).toEqual([[2, 3], [6, 6.8]]);
+    expect(mergeTranscript(old, { mediaId: 'm', language: 'en', model: 'small', words: [], createdAt: '2026-12-15T00:00:02Z', span: [0, 10] }).unheard).toBeUndefined();
     run({ type: 'deleteClip', clipId: 'v' });
     run({ type: 'removeMedia', mediaId: 'm' });
     expect(ed.doc.transcripts).toBeUndefined();

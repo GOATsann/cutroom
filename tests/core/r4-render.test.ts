@@ -324,6 +324,9 @@ describe('what comes back from a machine', () => {
     expect(() => checkTranscript({ words: [{ text: 'x', start: 0, end: 99 }] }, 10, 16)).toThrow(/outside/);
     expect(() => checkTranscript({ words: 'nope' }, 0, 1)).toThrow();
     expect(checkTranscript({ language: '<script>', words: [] }, 0, 1).language).toBe('auto');
+    // Voice without words comes along, moved the same way; stretches that make no sense are dropped.
+    expect(r.unheard).toBeUndefined();
+    expect(checkTranscript({ words: [], unheard: [[1, 2.5], [5, 99], 'x', [3, 2]] }, 10, 16).unheard).toEqual([[11, 12.5]]);
   });
 });
 

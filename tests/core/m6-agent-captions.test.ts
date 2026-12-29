@@ -43,6 +43,28 @@ function commit(ed: Editor, c: ScriptCommit | null) {
 }
 
 describe('generateCaptions (agents)', () => {
+  it('names voice that has no words, in one line, also from the saved transcript', async () => {
+    const ed = project();
+    const { mh } = host();
+    const quiet = new ScriptSession(ed.toFile(), VIEW, AGENT, mh);
+    expect(await quiet.call('generateCaptions', [{}])).not.toHaveProperty('note');
+    const heard = mh.captions!.transcribe;
+    mh.captions!.transcribe = async (...a) => {
+      const r = await heard(...a);
+      return r.state === 'done' ? { ...r, result: { ...r.result, unheard: [[6.42, 7.79], [16.02, 17.01]] as [number, number][] } } : r;
+    };
+    const s = new ScriptSession(ed.toFile(), VIEW, AGENT, mh);
+    const r = (await s.call('generateCaptions', [{}])) as { status: string; note?: string };
+    expect(r.note).toBe('voice without words in "m1.mp4" (file time): 6.4–7.8 s; listen or look there');
+    commit(ed, s.finish());
+    expect(ed.doc.transcripts?.[0].unheard).toEqual([[6.42, 7.79]]);
+    // Again (no speech-to-text runs): the note comes from the project. A range away from it has none.
+    const s2 = new ScriptSession(ed.toFile(), VIEW, AGENT, mh);
+    expect(((await s2.call('generateCaptions', [{ style: 'Pop' }])) as { note?: string }).note).toBe(r.note);
+    const s3 = new ScriptSession(ed.toFile(), VIEW, AGENT, mh);
+    expect(await s3.call('generateCaptions', [{ range: 'marked' }])).not.toHaveProperty('note');
+  });
+
   it('makes the same captions as the sheet, under the agent name, with the rules; the transcript is saved', async () => {
     const ed = project();
     const { mh, calls } = host();

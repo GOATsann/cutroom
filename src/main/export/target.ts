@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { FfmpegStderr, ffmpegErrorText } from '../ffmpegError';
 import { findTool } from '../ffprobe';
 import { spawnTool } from '../guardedSpawn';
 import { logLine } from '../logLine';
@@ -285,7 +286,7 @@ export class LocalFfmpegTarget implements RenderTarget {
     return new Promise((resolve, reject) => {
       const child = spawnTool(ffmpeg, [...args], { stdio: ['ignore', 'pipe', 'pipe'] });
       let why: string | null = null;
-      let errText = '';
+      const errText = new FfmpegStderr();
       let lastFrame = -1;
       const stop = (reason: string) => {
         if (why) return;
@@ -315,9 +316,7 @@ export class LocalFfmpegTarget implements RenderTarget {
           }
         }
       });
-      child.stderr.on('data', (chunk: Buffer) => {
-        errText = (errText + chunk.toString('utf8')).slice(-4000);
-      });
+      child.stderr.on('data', (chunk: Buffer) => errText.add(chunk));
       const done = (err: Error | null) => {
         clearTimeout(total);
         clearTimeout(stall);
@@ -328,7 +327,7 @@ export class LocalFfmpegTarget implements RenderTarget {
       child.on('error', (e) => done(new Error(`ffmpeg could not start: ${e.message}`)));
       child.on('close', (code) => {
         if (why) done(new Error(why));
-        else if (code !== 0) done(new Error(`ffmpeg failed: ${lastLines(errText) || `exit code ${code}`}`));
+        else if (code !== 0) done(new Error(`ffmpeg failed: ${ffmpegErrorText(errText.text()) || `exit code ${code}`}`));
         else {
           events.progress(frames);
           done(null);
@@ -338,13 +337,9 @@ export class LocalFfmpegTarget implements RenderTarget {
   }
 }
 
-/** The end of an error, short enough for one log line. */
+/** The start of an error (ffmpegErrorText puts the cause first), short enough for one log line. */
 function reason(e: Error): string {
-  return e.message.replace(/\s+/g, ' ').slice(-200);
-}
-
-function lastLines(text: string): string {
-  return text.trim().split('\n').slice(-3).join(' ').slice(0, 600);
+  return e.message.replace(/\s+/g, ' ').slice(0, 200);
 }
 
 export type GraphFlag = '-/filter_complex' | '-filter_complex_script';

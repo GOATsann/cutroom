@@ -26,6 +26,7 @@ Two tiers. UNIVERSAL CRAFT is right for almost any edit. STYLE DEFAULTS depend o
 ## Cuts
 - No flash frames: a sliver shorter than about a quarter second left by a trim or a split, or a 1 to 2 frame gap (a black flash) on the main video track. "pacing" lists them (flashFrame, gap) with a fix: extend the neighbour, or remove the sliver and close the gap. A run of very short clips in a fast montage is on purpose and is not flagged.
 - Never cut in the middle of a word (midWord; the transcript's word times say where the gaps are). Keep natural pauses and every recorded line unless asked; ask before cutting a whole line.
+- A line said twice (a slip, then a new start) is in the transcript twice, each telling at its time. Where an answer says "voice without words", something is said there that is not written down: look or listen there before you cut around it.
 - The same shot twice in a row reads as a mistake (repeatShot).
 - Cut on action (a hand reaching, a turn) so the cut hides in the motion. With music and beat markers, a picture cut one or two frames off a beat looks like a miss: snap it (nearBeat). Do not force every cut onto a beat: talking-head cuts follow the speech.
 

@@ -24,6 +24,7 @@ import { clipPlacementAt } from './ranges';
 import { CAPTION_BOTTOM, TEXT_MAX_WIDTH, activePlatforms, safeZoneMessage, unsafeAreas, zoneSet, type AreaKind, type Platform } from './safeZones';
 import { counterTextAt } from './textAnim';
 import { effectiveTextStyle, type TextStyle } from './textStyle';
+import { WEIGHT_FACTOR, charEm, textEm } from './textWidth';
 import { clipEnd } from './time';
 import type { Clip, Doc, Track } from './types';
 
@@ -69,26 +70,6 @@ const MAX_SAMPLES = 64;
 const LINE_HEIGHT = 1.15;
 const MAX_LINES = 3;
 const MAX_HEIGHT = 0.9;
-const WEIGHT_FACTOR: Record<TextStyle['weight'], number> = { 400: 0.94, 600: 0.98, 700: 1, 800: 1.04 };
-
-/** A character's width in ems (Inter-like sans serif, bold), erring wide. */
-function charEm(ch: string): number {
-  if (ch === ' ') return 0.27;
-  if ('iljI.,:;\'!|`'.includes(ch)) return 0.3;
-  if ('ftr()[]{}"-/'.includes(ch)) return 0.42;
-  if ('mwMW@%'.includes(ch)) return 0.9;
-  if (/[A-Z0-9#$&?]/.test(ch)) return 0.7;
-  if (/[a-z]/.test(ch)) return 0.58;
-  // Other scripts, symbols and emoji: about a whole em.
-  return (ch.codePointAt(0) ?? 0) >= 0x2e80 ? 1.05 : 0.7;
-}
-
-function textEm(s: string): number {
-  let n = 0;
-  for (const ch of s) n += charEm(ch);
-  return n;
-}
-
 /**
  * A text clip's drawn size without a canvas: `width` x `height` is the visible text (and its line
  * boxes), `boxHeight` the whole drawn picture's height (captions are placed by it).

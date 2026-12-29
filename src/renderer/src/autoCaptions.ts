@@ -43,7 +43,7 @@ export interface AutoCaptionChoices {
 
 export interface AutoCaptionBridge {
   sttStatus(): Promise<{ model: string }>;
-  sttTranscribe(job: string, path: string, from: number, to: number, language: string, keywords: string): Promise<{ language: string; words: TranscriptWord[]; model: string }>;
+  sttTranscribe(job: string, path: string, from: number, to: number, language: string, keywords: string): Promise<{ language: string; words: TranscriptWord[]; unheard?: [number, number][]; model: string }>;
   captionAi(words: string[], rules: { latin?: boolean; acronyms?: boolean }, language: string): Promise<[number, string][]>;
 }
 
@@ -86,7 +86,7 @@ export async function makeAutoCaptions(
       });
       try {
         const r = await bridge.sttTranscribe(id, t.media.path, t.w.from, t.w.to, o.language, keywords);
-        heard.set(t.media.id, mergeTranscript(have, { mediaId: t.media.id, language: r.language, model: r.model, ...(keywords ? { keywords } : {}), words: r.words, createdAt: new Date().toISOString(), span: [t.w.from, t.w.to] }));
+        heard.set(t.media.id, mergeTranscript(have, { mediaId: t.media.id, language: r.language, model: r.model, ...(keywords ? { keywords } : {}), words: r.words, ...(r.unheard?.length ? { unheard: r.unheard } : {}), createdAt: new Date().toISOString(), span: [t.w.from, t.w.to] }));
       } catch (e) {
         if (signal.aborted) throw new AutoCaptionStopped('Stopped.');
         throw e;

@@ -21,6 +21,7 @@ import { loudnessGain, loudnessNote, measureLoudness, measureMix, withGain } fro
 import type { AudioKitInputs } from './audioKitPlan';
 import { prepareEffectRasters } from './effectRasters';
 import { isHeifPath, stillCopyFor } from '../heif';
+import { namedSoundStream } from '../soundStream';
 
 export interface ExportJobInput {
   doc: Doc;
@@ -261,6 +262,15 @@ export async function runExport(input: ExportJobInput, target: RenderTarget, eve
         throw new Error(`"${m.name}" couldn't be prepared for the export. ${e instanceof Error ? e.message : String(e)}`);
       }
     }
+    // The sound of each file is its first stream ffmpeg can decode (soundStream.ts): not always the first.
+    // (Asked once per file: a look_at_footage sheet runs this for every frame.)
+    const soundStreams = new Map<string, number>();
+    for (const m of doc.media) {
+      if (m.kind === 'image' || !m.probe.hasAudio || !doc.clips.some((c) => c.mediaId === m.id)) continue;
+      if (signal.aborted) throw new Error('Export canceled.');
+      const stream = await namedSoundStream(m.path, input.stamps.get(m.path));
+      if (stream !== undefined) soundStreams.set(m.id, stream);
+    }
     // Audio kit: ducking envelopes and Enhance voice copies (only when the project uses them).
     const kit = doc.tracks.some((t) => t.duck) || doc.clips.some((c) => c.audioKit?.enhance) ? await audioKitInputs(doc, input.stamps, input.enhancedDir ?? join(workDir, 'enhanced'), signal) : undefined;
     let hdr: HdrPlan | undefined;
@@ -273,7 +283,7 @@ export async function runExport(input: ExportJobInput, target: RenderTarget, eve
     const video: StepVideo = { quality: options.quality, encoder: options.encoder ?? 'auto', segmentBytes };
     const atOnce = options.dynamicRange === 'sdr' && target.atOnce ? await target.atOnce(video) : 1;
     const maxSegmentFrames = atOnce > 1 ? Math.round(pieceSeconds(framesToSeconds(timelineDuration(doc), doc.settings.fps), atOnce, toneMaps.size > 0) * exactFps(doc.settings.fps)) : undefined;
-    const plan = buildExportPlan(doc, options, { texts, reversed, toneMaps, toneMapGlobal, sdrPieces, pictureSizes, segmentBytes, ...(maxSegmentFrames ? { maxSegmentFrames } : {}), stillCopies, colorIn, hdr, workDir, graphFlag: await filterGraphFlag(), limiterLatency: await limiterHasLatency(), audioKit: kit, effects, ...(input.cutouts ? { cutouts: input.cutouts } : {}), ...(input.cutoutProblems ? { cutoutProblems: input.cutoutProblems } : {}) }, partial);
+    const plan = buildExportPlan(doc, options, { texts, reversed, toneMaps, toneMapGlobal, sdrPieces, pictureSizes, segmentBytes, ...(maxSegmentFrames ? { maxSegmentFrames } : {}), stillCopies, soundStreams, colorIn, hdr, workDir, graphFlag: await filterGraphFlag(), limiterLatency: await limiterHasLatency(), audioKit: kit, effects, ...(input.cutouts ? { cutouts: input.cutouts } : {}), ...(input.cutoutProblems ? { cutoutProblems: input.cutoutProblems } : {}) }, partial);
     for (const f of plan.files) await writeFile(f.path, f.content);
     events.progress('planning', 1, 1);
     events.progress('rendering', 0, plan.frames);
