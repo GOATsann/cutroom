@@ -570,6 +570,17 @@ describe('skills in the chat', () => {
     expect(calls[2].options.disallowedTools).not.toContain('mcp__cutroom_chat__open_skill');
     expect(events.filter((e) => e.type === 'tool').at(-1)).toMatchObject({ state: 'done' });
     expect(events.some((e) => e.type === 'approval')).toBe(false);
+
+    // Claude read the list earlier in the chat, so a change is told: off, then on again, and on every turn after.
+    const told = (n: number) => JSON.stringify(calls[n].options.systemPrompt);
+    expect(told(0)).not.toContain('changed skills');
+    expect(told(1)).toContain('during this chat (off now: cutroom-editing)');
+    await chat.send('[skill] once more');
+    for (const n of [2, 3]) expect(told(n)).toContain('during this chat (on now: cutroom-editing). Open one that is on before a job it covers');
+    // A new chat reads the list fresh: nothing to tell.
+    chat.newSession();
+    await chat.send('[skill] a new chat');
+    expect(told(4)).not.toContain('changed skills');
     await service.endAll().catch(() => undefined);
   });
 

@@ -141,6 +141,13 @@ export interface ChatDeps {
 /** Told to Claude in a chat that goes on in another project than its last turn's. */
 export const CONTINUED_ELSEWHERE = 'This chat goes on in another project than before: earlier messages may be about that project, its clips and its comments. Read this project first (read_project): your tools act on the project open now.';
 
+/** Told to Claude once a skill was turned on or off during the chat: it read the list earlier and does not look again by itself. */
+export function skillsChanged(on: readonly string[], off: readonly string[]): string {
+  if (!on.length && !off.length) return '';
+  const parts = [on.length ? `on now: ${on.join(', ')}` : '', off.length ? `off now: ${off.join(', ')}` : ''].filter(Boolean).join('; ');
+  return `The person changed skills in Settings during this chat (${parts}).${on.length ? ' Open one that is on before a job it covers, also when you did such a job here without it.' : ''}`;
+}
+
 /** Cutroom's tools in the chat (code mode's four, make_animation and open_skill); download_to_media is added per turn. */
 export const CHAT_TOOLS = TOOLS.map((t) => `${CUTROOM_PREFIX}${t.name}`);
 export { PLAN_TOOLS };
@@ -439,6 +446,8 @@ export class ChatManager {
   private modelNote: string | null = null;
   /** The project folder this chat's last turn was in (undefined: not known, as for chats saved before). */
   private sessionProject: string | null | undefined = undefined;
+  /** The skills that were on at this chat's last turn here, and those turned on or off since its first. */
+  private skillsSeen: { last: string[]; changed: Set<string> } | null = null;
   /** The project file open now, as openProject was told (undefined: not told). */
   private project: string | null | undefined = undefined;
   /** The turn running now (openProject waits for a stopped turn to end). */
@@ -511,6 +520,7 @@ export class ChatManager {
     this.mode = this.startMode();
     this.modelNote = null;
     this.sessionProject = undefined;
+    this.skillsSeen = null;
     this.remembered = [];
     this.trusted = null;
     this.emitMode();
@@ -532,6 +542,7 @@ export class ChatManager {
     const saved = cleanMode(s.mode);
     this.mode = saved === 'bypassPermissions' && !this.deps.bypassConfirmed?.() ? 'default' : saved;
     this.sessionProject = typeof s.project === 'string' ? s.project : undefined;
+    this.skillsSeen = null;
     this.remembered = [];
     this.modelNote = null;
     this.trusted = null;
@@ -700,6 +711,16 @@ export class ChatManager {
     return true;
   }
 
+  /** What to tell Claude about skills turned on or off since this chat's first turn here. */
+  private noteSkills(now: string[]): string {
+    if (!this.sessionId || !this.skillsSeen) this.skillsSeen = { last: now, changed: new Set() };
+    const { last, changed } = this.skillsSeen;
+    for (const n of now) if (!last.includes(n)) changed.add(n);
+    for (const n of last) if (!now.includes(n)) changed.add(n);
+    this.skillsSeen.last = now;
+    return skillsChanged([...changed].filter((n) => now.includes(n)), [...changed].filter((n) => !now.includes(n)));
+  }
+
   /** Send a message. Resolves when Claude's turn is over (or stopped). */
   async send(text: string, turnMode: TurnMode = 'normal', attachments: { names: string[]; blocks: unknown[] } | null = null): Promise<void> {
     if (this.running) throw new Error(CHAT_BUSY);
@@ -762,6 +783,7 @@ export class ChatManager {
         }
       };
       const skills = skillsOf(env);
+      const skillNote = this.noteSkills(skills.map((s) => s.name));
       const server = sdk.createSdkMcpServer({
         name: CHAT_SERVER,
         version: '0.1.0',
@@ -801,7 +823,7 @@ export class ChatManager {
           })()
         : promptText;
       // The template's notes for Claude ride along in every access level and mode.
-      const systemText = chatSystemPrompt(turnMode, snap.file.doc, `${accessPrompt(access, mode, plan, opts.cwd)}${elsewhere ? `\n${CONTINUED_ELSEWHERE}` : ''}`, Boolean(env.machines));
+      const systemText = chatSystemPrompt(turnMode, snap.file.doc, `${accessPrompt(access, mode, plan, opts.cwd)}${[elsewhere ? CONTINUED_ELSEWHERE : '', skillNote].filter(Boolean).map((t) => `\n${t}`).join('')}`, Boolean(env.machines));
       const q = sdk.query({
         prompt,
         options: {
