@@ -1355,9 +1355,36 @@ export function buildExportPlan(project: Doc, options: ExportOptions, inputs: Pl
         // frame. (Turning at the footage's size and scaling up after was cheaper for a zoom, but ffmpeg's
         // rotate spreads an edge by about a pixel, and the scaling multiplied that: 3 to 4 px off at 2x
         // with a quarter turn. The group's pixel budget already counts the turned, scaled size.)
-        const scaleFirst = turns;
-        const C = scaleFirst ? Math.ceil(Math.hypot(U.w * g.k, U.h * g.k)) + 4 : 0;
         const idx = (j: number) => j >= g.from && j < g.to && per[j].v !== null;
+        /** The size the group's part of the footage is scaled to on frame j (2 x 2 on a frame where it does not show). */
+        const sizeAt = (j: number) => {
+          const k = per[j].p.w / per[j].p.crop.w;
+          return idx(j) ? { sw: Math.max(1, Math.round(U.w * k)), sh: Math.max(1, Math.round(U.h * k)) } : { sw: 2, sh: 2 };
+        };
+        /**
+         * One canvas for all the group's frames, when their sizes differ (a zoom) or the picture turns:
+         * each scaled frame is padded into it (see-through around it), so everything after the scaling
+         * gets frames of one size. ffmpeg's filters take a frame size from their first frame; only a
+         * few (scale, pad with eval=frame, format, setsar, setpts, overlay) take another size later,
+         * and a newer ffmpeg (measured: 9.1; 6.1 went on) stops at any other ("Frame size or format
+         * changed without filter graph reinitialization", "Error while filtering: Invalid argument"):
+         * the fade of a transition, the drop shadow and the un-premultiplying of a masked picture all
+         * come after the scaling.
+         * A turned picture's canvas is a square big enough for its largest frame at any angle.
+         */
+        let maxW = 1;
+        let maxH = 1;
+        let varies = false;
+        for (let j = g.from; j < g.to; j += 1) {
+          const { sw, sh } = sizeAt(j);
+          if (j > g.from && (sw !== sizeAt(g.from).sw || sh !== sizeAt(g.from).sh)) varies = true;
+          maxW = Math.max(maxW, sw);
+          maxH = Math.max(maxH, sh);
+        }
+        const C = turns ? Math.ceil(Math.hypot(U.w * g.k, U.h * g.k)) + 4 : 0;
+        const onCanvas = turns || varies;
+        const CW = turns ? C : maxW;
+        const CH = turns ? C : maxH;
         const sizeW: number[] = [];
         const sizeH: number[] = [];
         const angle: number[] = [];
@@ -1378,26 +1405,19 @@ export function buildExportPlan(project: Doc, options: ExportOptions, inputs: Pl
           // From the crop's centre (where the core puts the picture) to the middle of what is overlaid.
           let ex = (p.crop.x + p.crop.w / 2 - (U.x + U.w / 2)) * k;
           let ey = (p.crop.y + p.crop.h / 2 - (U.y + U.h / 2)) * k;
-          let sw: number;
-          let sh: number;
-          let ow: number;
-          let oh: number;
-          if (scaleFirst) {
-            sw = Math.max(1, Math.round(U.w * k));
-            sh = Math.max(1, Math.round(U.h * k));
-            // Padded into the C x C canvas at floor((C - size) / 2), then turned about the canvas's middle.
-            ex += Math.floor((C - sw) / 2) + sw / 2 - C / 2;
-            ey += Math.floor((C - sh) / 2) + sh / 2 - C / 2;
-            ow = C;
-            oh = C;
-          } else {
-            sw = Math.max(1, Math.round(U.w * k));
-            sh = Math.max(1, Math.round(U.h * k));
-            ow = sw;
-            oh = sh;
+          const sw = Math.max(1, Math.round(U.w * k));
+          const sh = Math.max(1, Math.round(U.h * k));
+          let ow = sw;
+          let oh = sh;
+          if (onCanvas) {
+            // Padded into the canvas at floor((canvas - size) / 2); a turned one is then turned about the canvas's middle.
+            ex += Math.floor((CW - sw) / 2) + sw / 2 - CW / 2;
+            ey += Math.floor((CH - sh) / 2) + sh / 2 - CH / 2;
+            ow = CW;
+            oh = CH;
           }
-          sizeW.push(on ? sw : 2);
-          sizeH.push(on ? sh : 2);
+          sizeW.push(sizeAt(j).sw);
+          sizeH.push(sizeAt(j).sh);
           const mx = p.cx - (ex * Math.cos(th) - ey * Math.sin(th));
           const my = p.cy - (ex * Math.sin(th) + ey * Math.cos(th));
           posX.push(on ? Math.round(mx - ow / 2) : -10);
@@ -1468,13 +1488,13 @@ export function buildExportPlan(project: Doc, options: ExportOptions, inputs: Pl
           cur2 = rot;
         };
         const sized = `scale=w='${T(sizeW)}':h='${T(sizeH)}':eval=frame:flags=bicubic,setsar=1,format=${LAYER}`;
-        if (scaleFirst) {
+        if (onCanvas) {
           const pd = label('pd');
-          graph.push(`[${cur2}]${sized},pad=w=${C}:h=${C}:x='floor((ow-iw)/2)':y='floor((oh-ih)/2)':color=black@0:eval=frame[${pd}]`);
+          graph.push(`[${cur2}]${sized},pad=w=${CW}:h=${CH}:x='floor((ow-iw)/2)':y='floor((oh-ih)/2)':color=black@0:eval=frame[${pd}]`);
           cur2 = pd;
-          turn(C);
+          if (turns) turn(C);
         }
-        const chain: string[] = [...(scaleFirst ? [] : [sized]), ...(cut ? ['unpremultiply=inplace=1'] : []), ...ramps, shift];
+        const chain: string[] = [...(onCanvas ? [] : [sized]), ...(cut ? ['unpremultiply=inplace=1'] : []), ...ramps, shift];
         let top = label('fg');
         graph.push(`[${cur2}]${chain.length ? chain.join(',') : 'null'}[${top}]`);
         const when = frameRuns(shown, a - w0 + g.from);

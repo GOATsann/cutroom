@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Editor, ProjectFileError, type Author, type CommandBody } from '../../src/core';
+import { Editor, ProjectFileError, clipPlacementAt, pictureAt, type Author, type CommandBody, type Doc, type MediaItem } from '../../src/core';
 import { sliceDoc } from '../../src/agent/preview';
 import { runFfmpeg } from '../../src/agent/mediaOps';
 import { FfmpegStderr, ffmpegErrorText } from '../../src/main/ffmpegError';
@@ -15,6 +15,7 @@ import { LocalFfmpegTarget } from '../../src/main/export/target';
 /**
  * Render errors found in real edits, each with the smallest timeline that had it:
  * - a file whose first sound stream ffmpeg cannot decode (a phone's spatial audio) stopped the export;
+ * - a zoom on a clip that also fades to black stopped the render ("Error while filtering: Invalid argument");
  * - a preview that starts at a crossfade was refused as a damaged project;
  * - "ffmpeg failed: ..." gave the graphics driver's last lines, not the cause.
  */
@@ -257,4 +258,86 @@ describe('the sound of a file with more than one sound stream', () => {
       expect(hz).toBeLessThan(350);
     }, 120_000);
   });
+});
+
+describe.skipIf(!ffmpeg)('a zoom on a clip that also fades, casts a shadow or is masked', () => {
+  const W = 160;
+  const H = 90;
+  let dir = '';
+  let white = '';
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), 'cutroom-render-zoom-'));
+    white = join(dir, 'white.mp4');
+    const r = spawnSync(ffmpeg!, ['-v', 'error', '-y', '-f', 'lavfi', '-i', `color=white:s=${W}x${H}:r=30:d=3`, '-c:v', 'libx264', '-qp', '0', '-pix_fmt', 'yuv420p', white], { timeout: 60_000 });
+    if (r.status !== 0) throw new Error(String(r.stderr));
+  }, 120_000);
+  afterAll(() => {
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  });
+
+  const media: MediaItem = { id: 'm', path: '', name: 'white.mp4', kind: 'video', probe: { durationSec: 3, hasVideo: true, hasAudio: false, width: W, height: H, fps: 30 }, proxy: null };
+  /** A white picture on black for two seconds, growing from half the frame to all of it (a push-in). */
+  const timeline = (more: (run: (body: CommandBody) => void) => void): Doc => {
+    const ed = new Editor();
+    const run = (body: CommandBody) => ed.apply(body, { author: USER, baseVersion: ed.version });
+    const v = ed.doc.tracks.find((t) => t.kind === 'video')!.id;
+    run({ type: 'setSettings', settings: { width: W, height: H, fps: 30 } });
+    run({ type: 'addMedia', media: { ...media, path: white } });
+    run({ type: 'addClip', clip: { id: 'c', trackId: v, mediaId: 'm', start: 0, in: 0, out: 60 } });
+    run({ type: 'setKeyframes', clipId: 'c', keyframes: { scale: [{ at: 0, value: 0.5, ease: 'linear' }, { at: 59, value: 1 }] } });
+    more(run);
+    return ed.doc;
+  };
+  /** The export's frames as grey bytes. */
+  const exported = async (doc: Doc, name: string): Promise<Buffer[]> => {
+    const out = join(dir, `${name}.mp4`);
+    await runExport(
+      { doc, options: { ratio: 'project', resolution: 'project', fps: 30, quality: 'high', dynamicRange: 'sdr', captions: 'video' }, texts: [], outFile: out, workDir: join(dir, `work-${name}`), stamps: new Map(), apple: null, log: () => undefined },
+      new LocalFfmpegTarget({ timeoutMs: 90_000, stallMs: 60_000 }),
+      { progress: () => undefined },
+      new AbortController().signal,
+    );
+    const r = spawnSync(ffmpeg!, ['-v', 'error', '-i', out, '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], { timeout: 60_000, maxBuffer: 1 << 26 });
+    if (r.status !== 0) throw new Error(String(r.stderr));
+    const raw = r.stdout as Buffer;
+    return Array.from({ length: Math.floor(raw.length / (W * H)) }, (_, i) => raw.subarray(i * W * H, (i + 1) * W * H));
+  };
+  /** The bright box of a frame: its middle's level, and how wide and high the part at least half as bright is. */
+  const box = (frame: Buffer) => {
+    const level = frame[(H / 2) * W + W / 2];
+    let w = 0;
+    let h = 0;
+    for (let x = 0; x < W; x += 1) if (frame[(H / 2) * W + x] * 2 > level) w += 1;
+    for (let y = 0; y < H; y += 1) if (frame[y * W + W / 2] * 2 > level) h += 1;
+    return { level, w, h };
+  };
+
+  it('a push-in that ends in a fade to black exports, each frame at its size and its brightness (it was "Error while filtering: Invalid argument")', async () => {
+    const doc = timeline((run) => run({ type: 'setClipTransition', clipId: 'c', edge: 'out', kind: 'fadeBlack', length: 12 }));
+    const clip = doc.clips[0];
+    const frames = await exported(doc, 'fade');
+    expect(frames).toHaveLength(60);
+    let faded = 0;
+    for (let f = 0; f < 60; f += 1) {
+      const p = clipPlacementAt(clip, doc.media[0], doc.settings, f);
+      const got = box(frames[f]);
+      // The size of the zoom on this frame (as the preview places it), the fade's step on this frame.
+      expect(Math.abs(got.w - p.w), `frame ${f} width ${got.w} for ${p.w}`).toBeLessThanOrEqual(2);
+      expect(Math.abs(got.h - p.h), `frame ${f} height ${got.h} for ${p.h}`).toBeLessThanOrEqual(2);
+      const bright = pictureAt(clip, f)!.brightness;
+      expect(Math.abs(got.level - 255 * bright), `frame ${f} level ${got.level} for ${Math.round(255 * bright)}`).toBeLessThanOrEqual(8);
+      if (bright < 1) faded += 1;
+    }
+    expect(faded).toBe(12);
+  }, 120_000);
+
+  it('the same push-in under a drop shadow, and under a round mask, exports too', async () => {
+    const shadow = await exported(timeline((run) => run({ type: 'setFrameStyle', clipId: 'c', style: { shadow: { color: '#000000', opacity: 0.5, blur: 6, x: 0, y: 4 } } })), 'shadow');
+    expect(shadow).toHaveLength(60);
+    expect(box(shadow[30]).level).toBeGreaterThan(240);
+    const masked = await exported(timeline((run) => run({ type: 'setFrameStyle', clipId: 'c', style: { radius: 20 } })), 'masked');
+    expect(masked).toHaveLength(60);
+    const p = clipPlacementAt(timeline(() => undefined).clips[0], media, { width: W, height: H }, 30);
+    expect(Math.abs(box(masked[30]).w - p.w)).toBeLessThanOrEqual(2);
+  }, 120_000);
 });
