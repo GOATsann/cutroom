@@ -335,6 +335,8 @@ test('chat text can be highlighted and copied, also with a clip selected', async
   const { app, page } = await launch('chat-copy', 'e2e', { chat: 'open', env: { CUTROOM_CHAT_MOCK: '1' } });
   await stubDialogs(app, { open: [projectPath], trustAnswer: 0 });
   await openProjectViaMenu(page);
+  // The project is open first: a message sent before that belongs to the closing one, and is stopped.
+  await expect(page.getByTestId('clip')).toHaveCount(1);
   await dismissToasts(page);
   await page.getByTestId('chat-input').fill('Add a caption here please');
   await page.getByTestId('chat-input').press('Enter');
