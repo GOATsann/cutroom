@@ -1,4 +1,4 @@
-import { mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
+import { chmod, mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { CommandError, Editor, clipEnd, looseNote, exportAnimations, framesToSeconds, renderStatusText, timelineDuration, type CommandBody, type Doc, type ProjectFile, type RenderStatus } from '../core';
 import type { DynamicRange, TextDrawingMessage } from '../shared/export';
@@ -109,6 +109,29 @@ function withoutClips(file: ProjectFile, ids: ReadonlySet<string>): ProjectFile 
   };
 }
 
+/** The previews folder, made when it is not there, for this user only (it holds frames of the person's footage). */
+export async function privateDir(dir: string): Promise<void> {
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  await chmod(dir, 0o700).catch(() => undefined);
+}
+
+/**
+ * Every media file the document's clips use, as the real path of a file the host may read (written
+ * into the document), with each file's stamp. Throws for a file that is missing or not trusted.
+ */
+export async function resolveUsedMedia(doc: Doc, env: Pick<PreviewEnv, 'resolveMedia' | 'stamp'>): Promise<Map<string, string>> {
+  const stamps = new Map<string, string>();
+  const used = new Set(doc.clips.map((c) => c.mediaId).filter(Boolean));
+  for (const m of doc.media) {
+    if (!used.has(m.id)) continue;
+    const real = await env.resolveMedia(m.path);
+    if (!real) throw new CommandError(`"${m.name}" is missing or not trusted, so it cannot be rendered. Open the project in Cutroom and trust or relink it.`);
+    m.path = real;
+    stamps.set(real, await env.stamp(real).catch(() => ''));
+  }
+  return stamps;
+}
+
 /** Keep the newest few previews; remove the rest. */
 async function prune(dir: string, keep: number): Promise<void> {
   const names = (await readdir(dir).catch(() => [] as string[])).filter((n) => n.startsWith('preview-'));
@@ -138,15 +161,7 @@ export async function readyForExport(doc: Doc, notes: string[], env: PreviewEnv)
   // Remove background: the mattes the app made (looked up before the paths become real ones).
   const cutouts = env.cutouts?.(doc);
   // Only media the host may read; the export reads real paths.
-  const stamps = new Map<string, string>();
-  const used = new Set(doc.clips.map((c) => c.mediaId).filter(Boolean));
-  for (const m of doc.media) {
-    if (!used.has(m.id)) continue;
-    const real = await env.resolveMedia(m.path);
-    if (!real) throw new CommandError(`"${m.name}" is missing or not trusted, so it cannot be rendered. Open the project in Cutroom and trust or relink it.`);
-    m.path = real;
-    stamps.set(real, await env.stamp(real).catch(() => ''));
-  }
+  const stamps = await resolveUsedMedia(doc, env);
   let texts: TextDrawingMessage[] = [];
   const hasText = doc.clips.some((c) => !c.mediaId && c.text?.trim());
   if (hasText) {
@@ -171,7 +186,7 @@ export async function renderPreview(file: ProjectFile, req: PreviewRequest, env:
   const frameCount = Math.max(0, Math.min(MAX_PREVIEW_FRAMES, Math.round(req.frames)));
   const { doc, notes } = sliceDoc(file, from, to);
   const { stamps, texts, cutouts } = await readyForExport(doc, notes, env);
-  await mkdir(env.dir, { recursive: true });
+  await privateDir(env.dir);
   await prune(env.dir, 8);
   const id = `preview-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
   const outFile = join(env.dir, `${id}.mp4`);

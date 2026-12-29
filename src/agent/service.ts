@@ -128,11 +128,16 @@ export interface AnimationWait {
 export const MAX_ANIMATION_WAIT_SECONDS = 120;
 
 /** Runs one agent script at a time per project (a later one waits, then re-checks its version). */
+/** Looks at media files that may wait for the one running (an agent often asks for a few files at once). */
+export const MAX_WAITING_LOOKS = 6;
+
 export class AgentService {
   private queue: Promise<unknown> = Promise.resolve();
   readonly jobs: AgentJobs;
   private previews: Promise<unknown> = Promise.resolve();
   private waitingPreviews = 0;
+  private looks: Promise<unknown> = Promise.resolve();
+  private waitingLooks = 0;
 
   constructor(
     private readonly host: ProjectHost,
@@ -228,6 +233,18 @@ export class AgentService {
   async pacingReport(from: number, to: number): Promise<PacingReport | null> {
     const doc = (await this.host.snapshot()).file.doc;
     return pacingReportFor(doc, { from, to }, this.options.cutSound);
+  }
+
+  /** Looks at media files one at a time; at most a few wait (look_at_footage with `media`). */
+  async look<T>(run: () => Promise<T>): Promise<T> {
+    if (this.waitingLooks >= MAX_WAITING_LOOKS) throw new CommandError('Other looks at footage are waiting. Try again when they are done.');
+    this.waitingLooks += 1;
+    const job = this.looks.then(async () => {
+      this.waitingLooks -= 1;
+      return run();
+    });
+    this.looks = job.catch(() => undefined);
+    return job;
   }
 
   /** Renders one at a time; at most a few wait (render_preview, and look_at_footage's timeline frames). */

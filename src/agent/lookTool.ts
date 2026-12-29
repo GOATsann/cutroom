@@ -11,6 +11,9 @@ import type { ToolDef, ToolResult } from './tools';
 /** The answer's text stays far under what read_project may take (projectText.ts), so text and pictures together fit an agent's limit for one tool result. */
 export const MAX_LOOK_CHARS = 12_000;
 
+const MAX_NOTES = 8;
+const MAX_NOTE_CHARS = 400;
+
 const timeArg = z.union([z.number(), z.string().max(40)]);
 
 const seconds = (v: number) => (v >= 10 ? `${Math.round(v)} s` : v >= 1 ? `${Math.round(v * 10) / 10} s` : `${Math.round(v * 100) / 100} s`);
@@ -40,6 +43,9 @@ export function lookText(r: LookResult, max = MAX_LOOK_CHARS): string {
     : r.everyFrame
       ? `One of these full size, to judge sharpness, eyes and focus: { ${ref}, at: "${first}" }.`
       : `${(r.step ?? 0) >= 2 ? `The frames are ${seconds(r.step ?? 0)} apart, so short moments fall between them. ` : ''}Look closer at a part: { ${ref}, from: "${first}", to: "${second}" } (a range of ${r.media ? LOOK_DEFAULT_FRAMES : LOOK_TIMELINE_FRAMES} frames or fewer shows every frame). One frame full size: { ${ref}, at: "${first}" }.`;
+  // (Notes can come from many frames and files: a few, each short, so they always fit.)
+  const notes = r.notes.slice(0, MAX_NOTES).map((n) => (n.length > MAX_NOTE_CHARS ? `${n.slice(0, MAX_NOTE_CHARS)} ...` : n));
+  if (r.notes.length > MAX_NOTES) notes.push(`${r.notes.length - MAX_NOTES} more notes are left out.`);
   const build = (mostWords: number) =>
     JSON.stringify({
       ok: true,
@@ -52,7 +58,7 @@ export function lookText(r: LookResult, max = MAX_LOOK_CHARS): string {
         height: p.height,
         frames: p.frames.map(({ words, seconds: _seconds, ...f }) => ({ ...f, ...(words?.length && mostWords > 0 ? { words: words.length > mostWords ? `${words.slice(0, mostWords).join(' ')} ...` : words.join(' ') } : {}) })),
       })),
-      ...(mostWords === 0 && r.pictures.some((p) => p.frames.some((f) => f.words?.length)) ? { notes: [...r.notes, 'The words are left out here to keep this answer short: look at a shorter range to read them.'] } : r.notes.length ? { notes: r.notes } : {}),
+      ...(mostWords === 0 && r.pictures.some((p) => p.frames.some((f) => f.words?.length)) ? { notes: [...notes, 'The words are left out here to keep this answer short: look at a shorter range to read them.'] } : notes.length ? { notes } : {}),
       ...(next ? { next } : {}),
     });
   for (const most of [16, 8, 4]) {
@@ -81,11 +87,12 @@ export const LOOK_TOOL: ToolDef = {
   async run(args, env, signal) {
     const look = env.look;
     if (!look) return error('This connection cannot look at footage.');
-    const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
+    // (An empty name is passed on and refused there: it must never mean "the timeline".)
+    const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
     const req: LookRequest = { media: str(args.media), timeline: str(args.timeline), from: args.from ?? undefined, to: args.to ?? undefined, at: args.at ?? undefined, frames: typeof args.frames === 'number' ? args.frames : undefined };
     try {
-      // A timeline's frames are renders: they wait their turn with render_preview's. A file's frames are read at once.
-      const r = req.media !== undefined ? await look(req, signal) : await env.service.preview(() => look(req, signal));
+      // A timeline's frames are renders: they wait their turn with render_preview's. Looks at files go one at a time, and only a few wait.
+      const r = req.media !== undefined ? await env.service.look(() => look(req, signal)) : await env.service.preview(() => look(req, signal));
       return { content: [{ type: 'text', text: lookText(r) }, ...r.pictures.map((p) => ({ type: 'image' as const, data: p.jpeg.toString('base64'), mimeType: 'image/jpeg' }))] };
     } catch (e) {
       if (e instanceof CommandError) return error(e.message);

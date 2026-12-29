@@ -1,8 +1,9 @@
+import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdir, readFile, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { readFile, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { cpus } from 'node:os';
 import { join } from 'node:path';
-import { CommandError, activeTimelineId, clipEnd, framesToSeconds, sourceSeconds, timelineDuration, timelineList, viewOf, type Clip, type Doc, type MediaItem, type ProjectFile, type TranscriptTuple } from '../core';
+import { CommandError, activeTimelineId, clipEnd, exportAnimations, framesToSeconds, sourceSeconds, timelineDuration, timelineList, viewOf, type Clip, type Doc, type MediaItem, type ProjectFile, type TranscriptTuple } from '../core';
 import { cleanLabel } from '../api/session';
 import { toFrames } from '../api/time';
 import { timelineByRef } from '../api/timelineApi';
@@ -11,13 +12,13 @@ import { colorTags } from '../main/colorTags';
 import { runExport } from '../main/export/job';
 import { stillInput } from '../main/export/plan';
 import { LocalFfmpegTarget } from '../main/export/target';
-import { FORMAT_WHITELIST, findTool } from '../main/ffprobe';
+import { FORMAT_WHITELIST, findTool, probeSlot } from '../main/ffprobe';
 import { spawnTool } from '../main/guardedSpawn';
 import { HeifError, probeMediaFile, readablePath } from '../main/heif';
 import { ToneMapUnavailable, toneMapFor, type ToneMap } from '../main/tonemap';
-import { composeSheet, flatten, fullSize, planSheets, sampleTimes, timeLabel, type Sample } from './footageSheet';
+import { TIME_SLACK, composeSheet, flatten, frameOnScreen, fullSize, planSheets, sampleTimes, timeLabel, type Sample } from './footageSheet';
 import { runFfmpeg } from './mediaOps';
-import { readyForExport, sliceDoc, type PreviewEnv } from './preview';
+import { privateDir, readyForExport, resolveUsedMedia, sliceDoc, type PreviewEnv } from './preview';
 
 /**
  * look_at_footage: the pictures of a media file or of a timeline, for an agent to look at. One
@@ -48,6 +49,14 @@ const MAX_JPEG_BYTES = 900_000;
 /** Part of every cache name: a change of how pictures are made makes new ones. */
 const LOOK_VERSION = 1;
 const FRAME_TIMEOUT_MS = 90_000;
+/** One look takes at most this long, its wait for other ffmpeg work included; then it is stopped. */
+export const LOOK_TIME_LIMIT_MS = 180_000;
+/** A picture larger than this (twice 4K) is decoded by one ffmpeg at a time: each decoder holds several whole frames. */
+export const ONE_DECODER_PIXELS = 4096 * 4096;
+/** The frame grid of a file is at most this fine, whatever rate the file claims. */
+const MAX_GRID_FPS = 240;
+/** A shown picture this much older than the time asked for is said (a still stretch, or a part that cannot be read). */
+const STILL_NOTE_SECONDS = 1;
 const CANCELED = 'Looking at the footage was canceled.';
 /** ffmpeg ran and gave no frame. */
 const EMPTY = 'no frame';
@@ -140,14 +149,16 @@ interface Range {
 }
 
 /** The frames a request asks for, of something `total` frames long at `fps`. `frameOf` turns a time argument into a frame. */
-function planRange(req: LookRequest, total: number, fps: number, frameOf: (v: unknown, what: string) => number, limits: { dflt: number; max: number }, what: string): Range {
+function planRange(req: LookRequest, total: number, fps: number, frameOf: (v: unknown, what: string) => number, limits: { dflt: number; max: number }, what: string, file?: { frameOf: typeof frameOnScreen; seconds: (v: unknown) => number }): Range {
   const length = `${plainTime(total / fps)} long`;
   const notes: string[] = [];
   if (req.at !== undefined) {
     if (req.from !== undefined || req.to !== undefined) fail('Pass either at (one frame, full size) or from and to (a range as a sheet), not both.');
     const f = frameOf(req.at, 'at');
     if (f >= total) fail(`at is past the end: ${what} is ${length}. Pass a time before that.`);
-    return { samples: [{ frame: f, seconds: f / fps, label: timeLabel(f / fps, 3) }], single: true, everyFrame: false, from: f, to: f + 1, notes };
+    // A file is asked at the time itself (its frames need not be evenly spaced); a timeline at its frame.
+    const seconds = file ? file.seconds(req.at) : f / fps;
+    return { samples: [{ frame: f, seconds, label: timeLabel(seconds, 3) }], single: true, everyFrame: false, from: f, to: f + 1, notes };
   }
   const from = req.from === undefined ? 0 : frameOf(req.from, 'from');
   if (from >= total) fail(`from is past the end: ${what} is ${length}.`);
@@ -159,7 +170,7 @@ function planRange(req: LookRequest, total: number, fps: number, frameOf: (v: un
     count = Math.min(limits.max, Math.round(req.frames));
     if (req.frames > limits.max) notes.push(`One call shows at most ${limits.max} frames of ${what === 'the timeline' ? 'a timeline' : 'a file'}: these are ${limits.max}. Call again with other from and to times for more.`);
   }
-  const samples = sampleTimes(from, to, count, fps);
+  const samples = sampleTimes(from, to, count, fps, file?.frameOf);
   return { samples, single: samples.length === 1, everyFrame: to - from <= count, from, to, notes };
 }
 
@@ -225,33 +236,81 @@ interface Source {
   fps: number;
   tone: ToneMap | null;
   read: { matrix: string; range: string } | null;
+  /** Where the file's own clock starts (asked once, only when a frame has to be searched for). */
+  start?: Promise<number>;
 }
 
 const HEAD = ['-v', 'error', '-nostdin'];
 const INPUT = ['-protocol_whitelist', 'file', '-format_whitelist', FORMAT_WHITELIST];
 const RAW_OUT = ['-f', 'rawvideo', '-pix_fmt', 'rgba', 'pipe:1'];
 
+/** What ffprobe prints for these arguments about the file ('' when it cannot run). */
+function probeText(path: string, args: string[], signal?: AbortSignal): Promise<string> {
+  return probeSlot(
+    () =>
+      new Promise((resolve) => {
+        const ffprobe = findTool('ffprobe');
+        if (!ffprobe) return resolve('');
+        // (A file cut off in the middle ends with an error after its good part: what was printed still counts.)
+        execFile(ffprobe, ['-v', 'error', ...INPUT, ...args, `file:${path}`], { timeout: 60_000, maxBuffer: 64 * 1024 * 1024, signal }, (_err, stdout) => resolve(String(stdout ?? '')));
+      }),
+  );
+}
+
+/**
+ * When the last picture at or before `limit` starts (seconds from the file's start), found by reading
+ * the file's packets without decoding them: first the ten seconds before, then from the start. Null
+ * when the file has no picture that early.
+ */
+async function pictureBefore(src: Source, limit: number, signal?: AbortSignal): Promise<number | null> {
+  src.start ??= probeText(src.path, ['-show_entries', 'format=start_time', '-of', 'csv=p=0'], signal).then((t) => Number(t.trim()) || 0);
+  const start = await src.start;
+  for (const back of [10, Infinity]) {
+    const from = Math.max(0, limit - back);
+    // (Packets come in decoding order, so a later picture can come first: read some seconds past the time.)
+    const text = await probeText(src.path, ['-select_streams', 'v:0', '-read_intervals', `${(from + start).toFixed(6)}%${(limit + start + 5).toFixed(6)}`, '-show_entries', 'packet=pts_time', '-of', 'csv=p=0'], signal);
+    let best: number | null = null;
+    for (const line of text.split('\n')) {
+      const at = Number.parseFloat(line) - start;
+      if (at <= limit && (best === null || at > best)) best = at;
+    }
+    if (best !== null || from === 0 || signal?.aborted) return best;
+  }
+  return null;
+}
+
 /**
  * One frame of a media file as RGBA, `w` x `h`: the picture on screen at `seconds`, which is the
- * last one that starts at or before that time.
+ * last one that starts at or before that time, however long before (a screen recording holds one
+ * picture for a long time). One seek in a file with even frames; a search through the packets else.
  */
-async function mediaFrame(src: Source, seconds: number, w: number, h: number, signal?: AbortSignal): Promise<Buffer | string> {
+async function mediaFrame(src: Source, seconds: number, w: number, h: number, signal?: AbortSignal): Promise<Shot> {
   const filters = pictureFilters(w, h, src.tone, src.read);
   const global = src.tone?.global ?? [];
-  if (src.kind === 'image') return grab([...HEAD, ...INPUT, ...stillInput(src.path, src.codec), '-i', `file:${src.path}`, '-frames:v', '1', '-vf', filters, ...RAW_OUT], w * h * 4, signal);
+  if (src.kind === 'image') return { rgba: await grab([...HEAD, ...INPUT, ...stillInput(src.path, src.codec), '-i', `file:${src.path}`, '-frames:v', '1', '-vf', filters, ...RAW_OUT], w * h * 4, signal) };
   const read = (seek: string[], first: string, rest: string[]) => grab([...HEAD, ...global, ...INPUT, ...seek, '-i', `file:${src.path}`, '-map', '0:v:0', '-an', '-sn', '-dn', '-vf', `${first}${filters}`, ...rest, ...RAW_OUT], w * h * 4, signal);
-  // A window from a frame before the time to a quarter frame after it (time stamps are never exact);
-  // where a file with a changing frame rate has no picture that close, a wider one. The last picture
-  // in it is the one on screen at that time.
-  for (const back of [1 / src.fps, 3]) {
-    const start = Math.max(0, seconds - back);
-    const length = (seconds - start + 0.25 / src.fps).toFixed(6);
-    // (ffmpeg's -t on an input lets a first picture past the end through, so the filter cuts exactly; times count from the seek.)
-    const got = await read(['-ss', start.toFixed(6), '-t', length], `trim=end=${length},`, ['-fps_mode', 'passthrough']);
-    if (got !== EMPTY) return got;
+  // The last picture of the window [start, start + length), read with one seek.
+  // (ffmpeg's -t on an input lets a first picture past the end through, so the filter cuts exactly; times count from the seek.)
+  const lastIn = (start: number, length: number) => read(['-ss', start.toFixed(6), '-t', length.toFixed(6)], `trim=end=${length.toFixed(6)},`, ['-fps_mode', 'passthrough']);
+  // Half a millisecond after the time still counts (a time printed to the millisecond names its own frame).
+  const limit = seconds + TIME_SLACK;
+  const near = Math.max(0, seconds - 1 / src.fps);
+  const got = await lastIn(near, limit - near);
+  if (got !== EMPTY) return { rgba: got };
+  // No picture within a frame of the time: the file's frames are not evenly spaced. Find the one on screen.
+  const at = await pictureBefore(src, limit, signal);
+  if (at === null) {
+    // The picture starts after this time (after the sound, in some files): its first picture, said.
+    return { rgba: await read(['-ss', seconds.toFixed(6)], '', ['-frames:v', '1']), notes: ["This file's picture starts later than the file: a frame before its first picture shows that first picture."] };
   }
-  // No picture at or before that time (the picture starts after the sound): the first one after it.
-  return read(['-ss', seconds.toFixed(6)], '', ['-frames:v', '1']);
+  const from = Math.max(0, at - 0.001);
+  const still = seconds - at > STILL_NOTE_SECONDS ? [`The picture does not change after ${timeLabel(at, 3)} for a while: frames after it show that picture (a still stretch of the file, or a part that cannot be read).`] : [];
+  return { rgba: await lastIn(from, at - from + 0.001), notes: still };
+}
+
+/** How many frames of a file of this size are read at the same time. */
+export function decodersFor(width: number, height: number, cores = cpus().length): number {
+  return width * height > ONE_DECODER_PIXELS ? 1 : Math.max(1, Math.min(4, Math.floor(cores / 2)));
 }
 
 /** Run `work` on every item, at most `limit` at a time, in order of the results. */
@@ -292,9 +351,9 @@ async function readKept(dir: string, key: string): Promise<{ kept: Kept; jpegs: 
   }
 }
 
-/** Keep the newest `keep` results; remove the rest, and work files a stopped run left (older than ten minutes). */
+/** Keep the newest `keep` results; remove the rest, and work files a stopped run left (older than ten minutes; an export's unfinished file starts with a dot). */
 export async function pruneLooks(dir: string, keep = LOOK_CACHE_RESULTS): Promise<void> {
-  const names = (await readdir(dir).catch(() => [] as string[])).filter((n) => n.startsWith('look-'));
+  const names = (await readdir(dir).catch(() => [] as string[])).filter((n) => n.startsWith('look-') || n.startsWith('.look-work-'));
   const age = async (n: string) => (await stat(join(dir, n)).catch(() => null))?.mtimeMs ?? 0;
   const results = await Promise.all(names.filter((n) => /^look-[0-9a-f]{32}\.json$/.test(n)).map(async (n) => ({ key: n.slice(5, 37), t: await age(n) })));
   results.sort((a, b) => b.t - a.t);
@@ -312,7 +371,7 @@ async function toJpeg(dir: string, rgb: Buffer, width: number, height: number, s
   const raw = join(dir, `${id}.rgb`);
   const out = join(dir, `${id}.jpg`);
   try {
-    await writeFile(raw, rgb);
+    await writeFile(raw, rgb, { mode: 0o600 });
     let jpeg: Buffer | null = null;
     // One frame alone keeps full color detail (4:4:4); a sheet's small tiles do not need it.
     for (const q of single ? [2, 4, 8, 14] : [3, 6, 10, 16]) {
@@ -354,16 +413,18 @@ async function makePictures(
   single: boolean,
   parallel: number,
   shoot: (sample: Sample, w: number, h: number, signal: AbortSignal) => Promise<Shot>,
+  timeLimitMs: number,
 ): Promise<{ pictures: { jpeg: Buffer; width: number; height: number; count: number }[]; notes: string[] }> {
   const plan = single ? null : planSheets(size.width / size.height, samples.length);
   const tile = plan ? { width: plan.layout.tileW, height: plan.layout.tileH } : fullSize(size.width, size.height);
   const key = createHash('sha256').update(JSON.stringify([LOOK_VERSION, keyParts, samples.map((s) => [s.frame, s.label]), single, tile])).digest('hex').slice(0, 32);
-  await mkdir(env.dir, { recursive: true });
+  await privateDir(env.dir);
   if (env.signal?.aborted) fail(CANCELED);
   const before = await readKept(env.dir, key);
   if (before) return { pictures: before.kept.pictures.map((p, i) => ({ ...p, jpeg: before.jpegs[i] })), notes: before.kept.notes };
   const job = env.queue.add(async (signal) => {
     const said = new Set<string>();
+    const failed = new Map<string, string[]>();
     let seeThrough = false;
     const tiles = await pooled(samples, parallel, async (s) => {
       if (signal.aborted) return null;
@@ -371,7 +432,8 @@ async function makePictures(
       const shot = await shoot(s, tile.width, tile.height, signal).catch((e: unknown): Shot => ({ rgba: e instanceof Error ? e.message : String(e) }));
       for (const n of shot.notes ?? []) said.add(n);
       if (typeof shot.rgba === 'string') {
-        if (!signal.aborted) said.add(`The frame at ${s.label} could not be read (${shot.rgba.replace(/[.\s]+$/, '')}).`);
+        const why = cleanLabel(shot.rgba, 200).replace(/[.\s]+$/, '');
+        if (!signal.aborted) failed.set(why, [...(failed.get(why) ?? []), s.label]);
         return null;
       }
       const flat = flatten(shot.rgba, tile.width);
@@ -379,9 +441,10 @@ async function makePictures(
       return flat.rgb;
     });
     if (signal.aborted) return null;
-    if (tiles.every((t) => !t)) throw new CommandError([...said].pop() ?? 'No frame could be read.');
+    const failures = failureNotes(failed);
+    if (tiles.every((t) => !t)) throw new CommandError(failures[0] ?? 'No frame could be read.');
     if (seeThrough) said.add('See-through parts are drawn as a gray checkerboard.');
-    const notes = [...said];
+    const notes = [...failures, ...said];
     const pictures: { jpeg: Buffer; width: number; height: number; count: number }[] = [];
     if (!plan) pictures.push({ jpeg: await toJpeg(env.dir, tiles[0]!, tile.width, tile.height, true, signal), ...tile, count: 1 });
     else {
@@ -392,18 +455,29 @@ async function makePictures(
     }
     // Kept only when every frame was read (a failure may pass). The pictures first and their list last: a result is there only when it is whole.
     if (tiles.some((t) => !t)) return { pictures, notes };
-    for (const [i, p] of pictures.entries()) await writeFile(join(env.dir, pictureName(key, i)), p.jpeg);
-    await writeFile(join(env.dir, keptName(key)), JSON.stringify({ pictures: pictures.map(({ jpeg: _jpeg, ...p }) => p), notes } satisfies Kept));
+    for (const [i, p] of pictures.entries()) await writeFile(join(env.dir, pictureName(key, i)), p.jpeg, { mode: 0o600 });
+    await writeFile(join(env.dir, keptName(key)), JSON.stringify({ pictures: pictures.map(({ jpeg: _jpeg, ...p }) => p), notes } satisfies Kept), { mode: 0o600 });
     await pruneLooks(env.dir);
     return { pictures, notes };
   }, null);
   const onAbort = () => job.cancel();
   env.signal?.addEventListener('abort', onAbort);
+  let late = false;
+  const timer = setTimeout(() => {
+    late = true;
+    job.cancel();
+  }, timeLimitMs);
   try {
-    return (await job.promise) ?? fail(CANCELED);
+    return (await job.promise) ?? fail(late ? `Looking took longer than ${Math.round(timeLimitMs / 1000)} seconds and was stopped. Ask for fewer frames or a shorter range.` : CANCELED);
   } finally {
+    clearTimeout(timer);
     env.signal?.removeEventListener('abort', onAbort);
   }
+}
+
+/** Frames that could not be read, as one note for each reason (never one for each frame). */
+export function failureNotes(failed: ReadonlyMap<string, readonly string[]>): string[] {
+  return [...failed].slice(0, 4).map(([why, at]) => (at.length === 1 ? `The frame at ${at[0]} could not be read (${why}).` : `${at.length} frames could not be read (${why}): the ones at ${at.slice(0, 6).join(', ')}${at.length > 6 ? ` and ${at.length - 6} more` : ''}.`));
 }
 
 // ------------------------------------------------------------------ words
@@ -434,7 +508,7 @@ function timelineWords(doc: Doc, a: number, b: number): string[] {
 
 // ------------------------------------------------------------------ a media file
 
-async function lookAtMedia(file: ProjectFile, req: LookRequest, env: PreviewEnv): Promise<LookResult> {
+async function lookAtMedia(file: ProjectFile, req: LookRequest, env: PreviewEnv, timeLimitMs: number): Promise<LookResult> {
   const item = findMedia(file.doc, req.media!);
   const name = shortName(item.name);
   if (item.animation?.placeholder) fail(`"${name}" is an animation that is still rendering: there is no picture yet. wait_for_animation waits for it.`);
@@ -453,14 +527,16 @@ async function lookAtMedia(file: ProjectFile, req: LookRequest, env: PreviewEnv)
     return fail(`"${name}" could not be read (${e instanceof HeifError ? e.message : 'its display copy could not be made'}).`);
   }
   const size = { width: Math.max(2, probe.width ?? 1920), height: Math.max(2, probe.height ?? 1080) };
-  const fps = kind === 'video' && probe.fps && probe.fps > 0 ? probe.fps : 30;
+  const fps = kind === 'video' && probe.fps && probe.fps > 0 ? Math.min(MAX_GRID_FPS, probe.fps) : 30;
   const projectFps = file.doc.settings.fps;
   // An image is one picture; a video has at least one frame, however short it is.
   const total = kind === 'image' ? 1 : Math.max(1, Math.round(probe.durationSec * fps));
+  // The frame on screen at a time: a time inside the file is never past its last frame.
+  const frameIn = (t: number) => (t < probe.durationSec ? Math.min(total - 1, frameOnScreen(t, fps)) : Math.max(total, frameOnScreen(t, fps)));
   const range =
     kind === 'image'
       ? { samples: [{ frame: 0, seconds: 0, label: timeLabel(0, 0) }], single: true, everyFrame: false, from: 0, to: 1, notes: [] }
-      : planRange(req, total, fps, (v, what) => Math.round(toSeconds(v, projectFps, what) * fps), { dflt: LOOK_DEFAULT_FRAMES, max: LOOK_MAX_FRAMES }, `"${name}"`);
+      : planRange(req, total, fps, (v, what) => frameIn(toSeconds(v, projectFps, what)), { dflt: LOOK_DEFAULT_FRAMES, max: LOOK_MAX_FRAMES }, `"${name}"`, { frameOf: frameOnScreen, seconds: (v) => toSeconds(v, projectFps, 'at') });
   const notes = [...range.notes];
   let tone: ToneMap | null = null;
   try {
@@ -472,7 +548,7 @@ async function lookAtMedia(file: ProjectFile, req: LookRequest, env: PreviewEnv)
   const tags = kind === 'video' && !tone ? await colorTags(path) : null;
   const read = tags ? colorReading({ matrix: tags.matrix, range: tags.range, pixFmt: tags.pixFmt, height: tags.height }) : null;
   const src: Source = { path, kind, codec: probe.videoCodec, fps, tone, read };
-  const made = await makePictures(env, ['media', real, stamp, tone?.key ?? '', read], range.samples, size, range.single, Math.max(1, Math.min(4, Math.floor(cpus().length / 2))), async (s, w, h, signal) => ({ rgba: await mediaFrame(src, s.seconds, w, h, signal) }));
+  const made = await makePictures(env, ['media', real, stamp, tone?.key ?? '', read], range.samples, size, range.single, decodersFor(size.width, size.height), (s, w, h, signal) => mediaFrame(src, s.seconds, w, h, signal), timeLimitMs);
   notes.push(...made.notes);
   // The words, from the project as it is now (the pictures may be kept ones).
   const transcript = kind === 'video' ? file.doc.transcripts?.find((t) => t.mediaId === item.id) : undefined;
@@ -519,22 +595,30 @@ function holdStill(doc: Doc): boolean {
   return moved;
 }
 
-async function lookAtTimeline(file: ProjectFile, req: LookRequest, env: PreviewEnv): Promise<LookResult> {
+async function lookAtTimeline(file: ProjectFile, req: LookRequest, env: PreviewEnv, timeLimitMs: number): Promise<LookResult> {
   const doc = req.timeline ? viewOf(file.doc, timelineByRef(file.doc, req.timeline).id) : file.doc;
   const id = activeTimelineId(doc);
   const fps = doc.settings.fps;
   const total = timelineDuration(doc);
   if (total <= 0) fail('The timeline is empty: there is nothing to look at. To look at a file in Media (also one that is on no timeline), pass media: its id or exact name.');
-  const range = planRange(req, total, fps, (v, what) => toFrames(v, fps, what), { dflt: LOOK_TIMELINE_FRAMES, max: LOOK_TIMELINE_MAX_FRAMES }, 'the timeline');
+  // The API's rule for a time (the nearest frame); a time inside the timeline is never past its last frame.
+  const frameIn = (v: unknown, what: string) => {
+    const f = toFrames(v, fps, what);
+    return f === total && toSeconds(v, fps, what) < total / fps ? total - 1 : f;
+  };
+  const range = planRange(req, total, fps, frameIn, { dflt: LOOK_TIMELINE_FRAMES, max: LOOK_TIMELINE_MAX_FRAMES }, 'the timeline');
   const notes = new Set(range.notes);
   const size = { width: doc.settings.width, height: doc.settings.height };
   const viewed: ProjectFile = { ...file, doc };
   const shown = (f: number) => doc.clips.filter((c) => c.start <= f && f < clipEnd(c));
-  // What makes the pictures: the timeline as it is, its files as they are, and what the host can draw.
-  const used = new Set(doc.clips.map((c) => c.mediaId));
-  const stamps: string[] = [];
-  for (const m of doc.media) if (used.has(m.id)) stamps.push(await env.stamp(m.path).catch(() => ''));
-  const keyParts = ['timeline', doc.settings, doc.tracks, doc.clips, doc.media, stamps, Boolean(env.drawTexts), [...(env.cutouts?.(doc) ?? [])]];
+  // Before anything is shown, also a kept picture: every file the frames use must be one the host may
+  // read now, as render_preview asks (the files as the export reads them, so an animation's copy).
+  const there = new Set(range.samples.flatMap((s) => shown(s.frame)).map((c) => c.id));
+  const asked = structuredClone({ ...doc, clips: doc.clips.filter((c) => there.has(c.id)) });
+  exportAnimations(asked);
+  const real = await resolveUsedMedia(asked, env);
+  // What makes the pictures: the timeline as it is, its files (the real ones) as they are, and what the host can draw.
+  const keyParts = ['timeline', doc.settings, doc.tracks, doc.clips, doc.media, [...real], Boolean(env.drawTexts), [...(env.cutouts?.(doc) ?? [])]];
   const made = await makePictures(env, keyParts, range.samples, size, range.single, 1, async (s, w, h, signal) => {
     if (!shown(s.frame).length) return { rgba: blackFrame(w, h), notes: [`Nothing is on the timeline at ${s.label}: that picture is black.`] };
     const slice = sliceDoc(viewed, s.frame, s.frame + 1);
@@ -556,7 +640,7 @@ async function lookAtTimeline(file: ProjectFile, req: LookRequest, env: PreviewE
       await rm(outFile, { force: true }).catch(() => undefined);
       await rm(workDir, { recursive: true, force: true }).catch(() => undefined);
     }
-  });
+  }, timeLimitMs);
   for (const n of made.notes) notes.add(n);
   const tracks = new Map(doc.tracks.map((t, i) => [t.id, i]));
   const pictureClip = (f: number) =>
@@ -576,8 +660,10 @@ async function lookAtTimeline(file: ProjectFile, req: LookRequest, env: PreviewE
 }
 
 /** Look at a media file (`media`) or at a timeline. Throws CommandError with what to do when the request cannot be met. */
-export async function lookAtFootage(file: ProjectFile, req: LookRequest, env: PreviewEnv): Promise<LookResult> {
+export async function lookAtFootage(file: ProjectFile, req: LookRequest, env: PreviewEnv, timeLimitMs = LOOK_TIME_LIMIT_MS): Promise<LookResult> {
+  if (req.media !== undefined && !req.media.trim()) fail('media is empty. Pass the id or exact name of a file in Media (read_project lists them), or leave media out to look at the timeline.');
+  if (req.timeline !== undefined && !req.timeline.trim()) fail('timeline is empty. Pass the id or name of a timeline, or leave it out for the one the person sees.');
   if (req.media !== undefined && req.timeline !== undefined) fail('Pass either media (a file in Media, in its own time) or timeline (what the viewer sees, in timeline time), not both.');
   if (!findTool('ffmpeg')) fail('ffmpeg was not found. Install ffmpeg to look at footage.');
-  return req.media !== undefined ? lookAtMedia(file, req, env) : lookAtTimeline(file, req, env);
+  return req.media !== undefined ? lookAtMedia(file, req, env, timeLimitMs) : lookAtTimeline(file, req, env, timeLimitMs);
 }

@@ -1,16 +1,17 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { Editor, PROJECT_SCHEMA, emptyDoc, type CommandBody, type MediaItem, type ProjectFile } from '../../src/core';
 import { toFrames } from '../../src/api/time';
 import { PLAN_TOOLS } from '../../src/agent/chatAccess';
-import { LOOK_CACHE_RESULTS, LOOK_DEFAULT_FRAMES, LOOK_MAX_FRAMES, LOOK_TIMELINE_FRAMES, LOOK_TIMELINE_MAX_FRAMES, findMedia, lookAtFootage, pruneLooks, type LookRequest, type LookResult } from '../../src/agent/footage';
-import { SHEET_MAX_PIXELS, SHEET_MAX_SIDE, composeSheet, drawLabel, flatten, fullSize, imageTokens, labelWidth, planSheets, sampleTimes, sheetLayout, tilePlace, timeLabel } from '../../src/agent/footageSheet';
+import { LOOK_CACHE_RESULTS, LOOK_DEFAULT_FRAMES, LOOK_MAX_FRAMES, LOOK_TIMELINE_FRAMES, LOOK_TIMELINE_MAX_FRAMES, ONE_DECODER_PIXELS, decodersFor, failureNotes, findMedia, lookAtFootage, pruneLooks, type LookRequest, type LookResult } from '../../src/agent/footage';
+import { SHEET_MAX_PIXELS, SHEET_MAX_SIDE, composeSheet, drawLabel, flatten, frameOnScreen, fullSize, imageTokens, labelWidth, planSheets, sampleTimes, sheetLayout, tilePlace, timeLabel } from '../../src/agent/footageSheet';
 import { LOOK_TOOL, MAX_LOOK_CHARS, lookText } from '../../src/agent/lookTool';
 import type { PreviewEnv } from '../../src/agent/preview';
 import { MAX_PROJECT_CHARS } from '../../src/agent/projectText';
+import { AgentService, MAX_WAITING_LOOKS } from '../../src/agent/service';
 import { TOOLS, type ToolEnv } from '../../src/agent/tools';
 import { allowToolOverride, findTool } from '../../src/main/ffprobe';
 import { probeMediaFile } from '../../src/main/heif';
@@ -248,8 +249,9 @@ describe.skipIf(!hasFfmpeg)('looking at a media file', () => {
     const frames = r.pictures.flatMap((p) => p.frames);
     expect(frames).toHaveLength(LOOK_DEFAULT_FRAMES);
     expect(r.pictures).toHaveLength(2);
-    // Each tile shows the frame its label says (the label read as a time, at the file's rate).
-    expect(framesShown(r)).toEqual(frames.map((f) => toFrames(f.at, 30, 'at')));
+    // Each tile shows the frame on screen at the time its label says.
+    const secondsOf = (label: string) => label.split(':').reduce((n, part) => n * 60 + Number(part), 0);
+    expect(framesShown(r)).toEqual(frames.map((f) => frameOnScreen(secondsOf(f.at), 30)));
     expect(frames[0].at).toBe('0:00.00');
     expect(frames.at(-1)!.at).toBe('0:02.90');
     for (const p of r.pictures) {
@@ -305,7 +307,7 @@ describe.skipIf(!hasFfmpeg)('looking at a media file', () => {
     // A time between two frames is the frame shown then; the answer says which.
     const between = await look(ed, { media: 'm1', at: '1.51s' });
     expect(frameIn(decode(between.pictures[0].jpeg, W, H), W, 0, 0, W, H)).toBe(45);
-    expect(JSON.parse(lookText(between)).shows).toBe('One frame at 0:01.500, 320x180.');
+    expect(JSON.parse(lookText(between)).shows).toBe('One frame at 0:01.510, 320x180.');
   }, 60_000);
 
   it('the words said from each frame to the next come with it, and the answer stays under its size with any transcript', async () => {
@@ -595,13 +597,14 @@ describe('the tool', () => {
     const result: LookResult = { media: { id: 'm1', name: 'a.mov', kind: 'video', seconds: 10, width: 1920, height: 1080, fps: 30 }, single: false, everyFrame: false, from: '0:00', to: '0:10', step: 5, pictures: [{ jpeg, width: 700, height: 220, frames: [{ at: '0:00', seconds: 0, words: ['hi', 'there'] }, { at: '0:05', seconds: 5 }] }], notes: [] };
     const seen: LookRequest[] = [];
     let gated = 0;
+    let looked = 0;
     const toolEnv = {
       look: async (req: LookRequest) => {
         seen.push(req);
         if (req.media === 'bad') throw new (await import('../../src/core')).CommandError('No file in Media has the id or name "bad".');
         return result;
       },
-      service: { preview: async <T,>(run: () => Promise<T>) => ((gated += 1), run()) },
+      service: { preview: async <T,>(run: () => Promise<T>) => ((gated += 1), run()), look: async <T,>(run: () => Promise<T>) => ((looked += 1), run()) },
     } as unknown as ToolEnv;
     const ok = await LOOK_TOOL.run({ media: 'a.mov' }, toolEnv);
     expect(ok.isError).toBeFalsy();
@@ -611,12 +614,16 @@ describe('the tool', () => {
     expect(text).toMatchObject({ ok: true, media: { id: 'm1' }, pictures: [{ picture: 1, width: 700, height: 220, frames: [{ at: '0:00', words: 'hi there' }, { at: '0:05' }] }] });
     expect(text.next).toContain('The frames are 5 s apart, so short moments fall between them.');
     expect(seen[0]).toEqual({ media: 'a.mov', timeline: undefined, from: undefined, to: undefined, at: undefined, frames: undefined });
-    expect(gated).toBe(0);
+    expect([gated, looked]).toEqual([0, 1]);
     await LOOK_TOOL.run({ at: '2s' }, toolEnv);
     expect(gated).toBe(1);
     const bad = await LOOK_TOOL.run({ media: 'bad' }, toolEnv);
     expect(bad.isError).toBe(true);
     expect(JSON.parse((bad.content[0] as { text: string }).text)).toEqual({ ok: false, error: 'No file in Media has the id or name "bad".' });
+    // An empty name is passed on to be refused: it never means the timeline.
+    await LOOK_TOOL.run({ media: '' }, toolEnv);
+    expect(seen.at(-1)!.media).toBe('');
+    expect(looked).toBe(3);
     const none = await LOOK_TOOL.run({}, { service: {} } as unknown as ToolEnv);
     expect(none.isError).toBe(true);
     // The arguments take what a model writes: a number or a string for a time.
@@ -627,4 +634,166 @@ describe('the tool', () => {
     expect(shape.media.safeParse('x'.repeat(600)).success).toBe(false);
     mkdirSync(join(dir, 'unused'), { recursive: true });
   });
+});
+
+describe.skipIf(!hasFfmpeg)('review findings', () => {
+  let clip = '';
+  let ed: Editor;
+  beforeAll(async () => {
+    clip = makeClip('review.mp4', 90, { gop: 300 });
+    ed = await project({ m1: clip });
+    const exec = (body: CommandBody) => ed.apply(body, { author: { kind: 'user', name: 'You' }, baseVersion: ed.version });
+    exec({ type: 'addClip', clip: { id: 'c1', trackId: 'v1', mediaId: 'm1', start: 0, in: 0, out: 90 } });
+  }, 60_000);
+  const shownAt = async (p: Editor, req: LookRequest, e: PreviewEnv = env({ dir: join(dir, 'review') })) => {
+    const r = await look(p, req, e);
+    const pic = r.pictures[0];
+    return { frame: frameIn(decode(pic.jpeg, pic.width, pic.height), pic.width, 0, 0, pic.width, pic.height), r };
+  };
+
+  it('a kept timeline picture is never given without trust: every file the frames use is checked first, and the real path is part of what a picture is kept by', async () => {
+    const cache = join(dir, 'trust');
+    let jobs = 0;
+    const queue = new JobQueue(1);
+    const counting = { add: ((...a: Parameters<JobQueue['add']>) => ((jobs += 1), queue.add(...a))) as JobQueue['add'] } as JobQueue;
+    let trusted = true;
+    let real = clip;
+    const e = env({ dir: cache, queue: counting, resolveMedia: async () => (trusted ? real : null) });
+    expect((await shownAt(ed, { at: 40 }, e)).frame).toBe(40);
+    expect((await shownAt(ed, { at: 40 }, e)).frame).toBe(40);
+    expect(jobs).toBe(1);
+    // The trust is taken away: the kept picture is not given, and nothing new is made.
+    trusted = false;
+    expect(await message(look(ed, { at: 40 }, e))).toMatch(/"review.mp4" is missing or not trusted/);
+    expect(await message(look(ed, { frames: 3 }, e))).toMatch(/missing or not trusted/);
+    expect(jobs).toBe(1);
+    // The same document reading another real file (another project, a relinked file) makes its own pictures.
+    trusted = true;
+    real = makeClip('review-other.mp4', 90);
+    expect((await shownAt(ed, { at: 40 }, e)).frame).toBe(40);
+    expect(jobs).toBe(2);
+  }, 60_000);
+
+  it('a file with a long still stretch shows the last picture before the time, however long ago, and says so; a picture that starts late is said too', async () => {
+    // Frames 0 to 29 in the first second, then nothing new until 10 s, then frames 30 to 59.
+    const sparse = makeClip('sparse.mp4', 60, { filter: "setpts='if(lt(N,30),N,300+(N-30))'", out: ['-fps_mode', 'vfr'] });
+    const p = await project({ s: sparse });
+    for (const [at, want] of [['0.5s', 15], ['0.99s', 29], ['4.1s', 29], ['5s', 29], ['9.9s', 29], ['10s', 30], ['10.5s', 45]] as const) {
+      const got = await shownAt(p, { media: 's', at });
+      expect(got.frame, at).toBe(want);
+      expect(got.r.notes.some((n) => /The picture does not change after 0:00.967 for a while: frames after it show that picture/.test(n)), at).toBe(at === '4.1s' || at === '5s' || at === '9.9s');
+    }
+    // A sheet over the still stretch: the same last picture in every tile there, never a later one.
+    const sheet = await look(p, { media: 's', from: '2s', to: '9s', frames: 4 }, env({ dir: join(dir, 'review') }));
+    expect(framesShown(sheet)).toEqual([29, 29, 29, 29]);
+    expect(sheet.notes.filter((n) => n.includes('does not change'))).toHaveLength(1);
+    // The picture starts one second after the sound: before it there is no picture, so the first one is shown, and said.
+    const late = join(dir, 'late.mkv');
+    ffmpeg(['-itsoffset', '1', '-i', makeClip('late-picture.mp4', 30), '-f', 'lavfi', '-i', 'sine=f=440:d=3', '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', late]);
+    const q = await project({ l: late });
+    const early = await shownAt(q, { media: 'l', at: '0.5s' });
+    expect(early.frame).toBe(0);
+    expect(early.r.notes.join(' ')).toMatch(/This file's picture starts later than the file/);
+    const inside = await shownAt(q, { media: 'l', at: '1.5s' });
+    expect(inside.frame).toBe(15);
+    expect(inside.r.notes.join(' ')).not.toMatch(/starts later/);
+  }, 120_000);
+
+  it('a time shows the frame on screen then: the end of the last frame is not past the end, the second half of a frame is that frame, and a printed time is its own frame', async () => {
+    expect((await shownAt(ed, { media: 'm1', at: '2.99s' })).frame).toBe(89);
+    expect((await shownAt(ed, { media: 'm1', at: '2.9999s' })).frame).toBe(89);
+    expect(await message(look(ed, { media: 'm1', at: '3s' }))).toMatch(/at is past the end/);
+    // Frame 45 is on screen from 1.5 s to 1.533 s.
+    expect((await shownAt(ed, { media: 'm1', at: '1.52s' })).frame).toBe(45);
+    expect((await shownAt(ed, { media: 'm1', at: '1.532s' })).frame).toBe(45);
+    for (const n of [1, 31, 44, 88]) expect((await shownAt(ed, { media: 'm1', at: timeLabel(n / 30, 3) })).frame, `frame ${n}`).toBe(n);
+    expect([frameOnScreen(19.99, 30), frameOnScreen(1.033, 30), frameOnScreen(1.52, 30), frameOnScreen(0, 30)]).toEqual([599, 31, 45, 0]);
+    // A range: from a time in a frame starts at that frame.
+    expect(framesShown(await look(ed, { media: 'm1', from: '2.95s', to: '99s' }, env({ dir: join(dir, 'review') })))).toEqual([88, 89]);
+    // The timeline keeps the API's rule (the nearest frame), and a time inside it is never past its last frame.
+    expect((await shownAt(ed, { at: '2.99s' })).frame).toBe(89);
+    expect(await message(look(ed, { at: '3s' }))).toMatch(/at is past the end/);
+  }, 60_000);
+
+  it('an empty media or timeline name is refused, never read as "the timeline"', async () => {
+    expect(await message(look(ed, { media: '' }))).toMatch(/^media is empty\. Pass the id or exact name of a file in Media/);
+    expect(await message(look(ed, { media: '   ' }))).toMatch(/^media is empty/);
+    expect(await message(look(ed, { timeline: '' }))).toMatch(/^timeline is empty/);
+  });
+
+  it('very large pictures are read by one decoder at a time, only a few looks wait, and one look has a time limit', async () => {
+    expect(decodersFor(3840, 2160, 10)).toBe(4);
+    expect(decodersFor(3840, 2160, 2)).toBe(1);
+    expect(decodersFor(8192, 8192, 10)).toBe(1);
+    expect(decodersFor(7680, 4320, 10)).toBe(1);
+    expect(ONE_DECODER_PIXELS).toBeGreaterThan(4096 * 2304);
+    // Looks at files: one at a time, in order; past the limit of waiting ones the next is refused with what to do.
+    const service = new AgentService({} as ConstructorParameters<typeof AgentService>[0], {} as ConstructorParameters<typeof AgentService>[1]);
+    const order: number[] = [];
+    let running = 0;
+    let most = 0;
+    const one = (i: number) => service.look(async () => {
+      running += 1;
+      most = Math.max(most, running);
+      await new Promise((r) => setTimeout(r, 5));
+      running -= 1;
+      order.push(i);
+      return i;
+    });
+    const all = Array.from({ length: MAX_WAITING_LOOKS }, (_, i) => one(i));
+    expect(await message(one(99))).toBe('Other looks at footage are waiting. Try again when they are done.');
+    expect(await Promise.all(all)).toEqual(order);
+    expect(most).toBe(1);
+    expect(await one(7)).toBe(7);
+    // The time limit: the look is stopped, says so, and keeps nothing.
+    const cache = join(dir, 'limit');
+    expect(await message(lookAtFootage(ed.toFile(), { media: 'm1', frames: 60 }, env({ dir: cache }), 30))).toBe('Looking took longer than 0 seconds and was stopped. Ask for fewer frames or a shorter range.');
+    await new Promise((r) => setTimeout(r, 200));
+    expect(readdirSync(cache)).toEqual([]);
+  }, 60_000);
+
+  it('work files an export left (their names start with a dot) are removed when stale', async () => {
+    const cache = join(dir, 'dot');
+    mkdirSync(cache, { recursive: true });
+    for (const n of ['.look-work-aaaa.mp4', '.look-work-bbbb.mp4', '.other']) writeFileSync(join(cache, n), 'x');
+    utimesSync(join(cache, '.look-work-aaaa.mp4'), new Date(2001, 0, 1), new Date(2001, 0, 1));
+    await pruneLooks(cache);
+    expect(readdirSync(cache).sort()).toEqual(['.look-work-bbbb.mp4', '.other']);
+  });
+
+  it('frames that fail are said in one note for each reason, and the notes always fit the answer', async () => {
+    const at = Array.from({ length: 60 }, (_, i) => timeLabel(i, 0));
+    expect(failureNotes(new Map([['no frame', at]]))).toEqual(['60 frames could not be read (no frame): the ones at 0:00, 0:01, 0:02, 0:03, 0:04, 0:05 and 54 more.']);
+    expect(failureNotes(new Map([['broken', ['0:07']]]))).toEqual(['The frame at 0:07 could not be read (broken).']);
+    expect(failureNotes(new Map(at.map((t) => [`reason ${t}`, [t]])))).toHaveLength(4);
+    // Whatever the notes are (many, long), the text stays under its limit.
+    const r = await look(ed, { media: 'm1', frames: 60 }, env({ dir: join(dir, 'review') }));
+    const noisy: LookResult = { ...r, notes: Array.from({ length: 80 }, (_, i) => `note ${i} ${'x'.repeat(3000)}`) };
+    const text = lookText(noisy);
+    expect(text.length).toBeLessThanOrEqual(MAX_LOOK_CHARS);
+    expect(JSON.parse(text).notes).toHaveLength(9);
+    expect(JSON.parse(text).notes[8]).toBe('72 more notes are left out.');
+    // A file cut off in the middle: frames after the cut never fail one by one.
+    const whole = makeClip('whole.mkv', 90, { gop: 10 });
+    const cut = join(dir, 'cut.mkv');
+    writeFileSync(cut, readFileSync(whole).subarray(0, Math.floor(statSync(whole).size / 2)));
+    const p = await project({ cut });
+    const got = await lookAtFootage(p.toFile(), { media: 'cut', frames: 30 }, env({ dir: join(dir, 'review') })).then((x) => lookText(x), (e: Error) => e.message);
+    expect(got.length).toBeLessThanOrEqual(MAX_LOOK_CHARS);
+    expect((got.match(/could not be read/g) ?? []).length).toBeLessThanOrEqual(4);
+  }, 60_000);
+
+  it.skipIf(process.platform === 'win32')('kept pictures are for this user only: the folder 0700, the files 0600', async () => {
+    const cache = join(dir, 'private');
+    await look(ed, { media: 'm1', frames: 4 }, env({ dir: cache }));
+    expect(statSync(cache).mode & 0o777).toBe(0o700);
+    const names = readdirSync(cache);
+    expect(names.length).toBeGreaterThanOrEqual(2);
+    for (const n of names) expect(statSync(join(cache, n)).mode & 0o777, n).toBe(0o600);
+    // A folder that was there with wider rights is narrowed.
+    const wide = join(dir, 'wide');
+    mkdirSync(wide, { mode: 0o755 });
+    await look(ed, { media: 'm1', at: 3 }, env({ dir: wide }));
+    expect(statSync(wide).mode & 0o777).toBe(0o700);
+  }, 60_000);
 });

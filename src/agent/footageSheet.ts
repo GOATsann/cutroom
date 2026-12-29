@@ -90,6 +90,16 @@ export function fullSize(width: number, height: number): { width: number; height
   return { width: Math.max(2, Math.floor((w * k) / 2) * 2), height: Math.max(2, Math.floor((h * k) / 2) * 2) };
 }
 
+/**
+ * The frame of a file that is on screen at a time: the one that started at or before it. Half a
+ * millisecond is forgiven, so a time printed to the millisecond names the frame it was printed for.
+ */
+export function frameOnScreen(seconds: number, fps: number): number {
+  return Math.max(0, Math.floor((seconds + TIME_SLACK) * fps));
+}
+/** The forgiven half millisecond (a little more, for rounding). */
+export const TIME_SLACK = 0.00051;
+
 /** "1:05", "0:07.5", "1:02:03.250": a time a person reads and the Cutroom API takes as it is. */
 export function timeLabel(seconds: number, decimals: number): string {
   const unit = 10 ** decimals;
@@ -105,6 +115,7 @@ export function timeLabel(seconds: number, decimals: number): string {
 export interface Sample {
   /** The frame, counted at `fps` from the start. */
   frame: number;
+  /** The time looked at: the label's time. */
   seconds: number;
   /** Its time as printed under the tile and listed in the answer. */
   label: string;
@@ -115,7 +126,7 @@ export interface Sample {
  * `count`, else `count` of them, evenly spread from the start. Each label is a round time, and
  * its frame is the frame at that time, so a label read off the picture finds the same frame again.
  */
-export function sampleTimes(from: number, to: number, count: number, fps: number): Sample[] {
+export function sampleTimes(from: number, to: number, count: number, fps: number, frameOf: (seconds: number, fps: number) => number = (s, f) => Math.round(s * f)): Sample[] {
   const total = to - from;
   if (total <= 0 || count <= 0) return [];
   if (total <= count) return Array.from({ length: total }, (_, i) => ({ frame: from + i, seconds: (from + i) / fps, label: timeLabel((from + i) / fps, 3) }));
@@ -126,14 +137,14 @@ export function sampleTimes(from: number, to: number, count: number, fps: number
   const out: Sample[] = [];
   for (let i = 0; i < count; i += 1) {
     const at = Math.round((from / fps + i * step) * unit) / unit;
-    let frame = Math.round(at * fps);
-    let label = timeLabel(at, decimals);
+    let frame = frameOf(at, fps);
+    let sample: Sample = { frame, seconds: at, label: timeLabel(at, decimals) };
     // A rounded time that fell out of the range: the frame at its edge, with its full time.
     if (frame < from || frame >= to) {
       frame = Math.min(to - 1, Math.max(from, frame));
-      label = timeLabel(frame / fps, 3);
+      sample = { frame, seconds: frame / fps, label: timeLabel(frame / fps, 3) };
     }
-    if (!out.length || frame > out[out.length - 1].frame) out.push({ frame, seconds: frame / fps, label });
+    if (!out.length || frame > out[out.length - 1].frame) out.push(sample);
   }
   return out;
 }
