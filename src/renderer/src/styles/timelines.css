@@ -36,6 +36,15 @@
   color: var(--fg);
   font-weight: 600;
 }
+/* Tabs selected together (Cmd or Ctrl+click, Shift+click): a row fill and a hairline ring; the shown tab keeps its own fill. */
+.tl-tab.picked {
+  background: var(--row-active);
+  color: var(--fg);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.tl-tab.on.picked {
+  background: var(--surface-3);
+}
 .tl-tab:focus-visible {
   outline: none;
   box-shadow: 0 0 0 2px var(--surface-1), 0 0 0 4px var(--focus);

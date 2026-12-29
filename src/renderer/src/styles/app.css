@@ -1490,6 +1490,23 @@ textarea.input {
 .media-row:hover {
   background: var(--row-hover);
 }
+/* Selected files (a click, Cmd or Ctrl+click, Shift+click): the row fill of an active row. */
+.media-row.selected {
+  background: var(--row-active);
+}
+.media-row:focus {
+  outline: none;
+}
+.media-row:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+.bin .list:focus {
+  outline: none;
+}
+.bin-selected {
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
 /* "Show in media bin": the row flashes with the focus ring for a moment. */
 .media-row.flash {
   background: var(--row-active);
@@ -3470,6 +3487,16 @@ textarea.input {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* Written while Claude works: faded until it goes. */
+.msg-user.queued .bubble {
+  opacity: 0.55;
+}
+.queued-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding-right: 2px;
+}
 .msg-agent {
   max-width: 100%;
   min-width: 0;
@@ -3618,6 +3645,9 @@ textarea.input {
   font: inherit;
   font-size: var(--text-md);
   line-height: 19px;
+  /* It grows with the text (two lines at first), then scrolls. */
+  field-sizing: content;
+  min-height: 42px;
   max-height: 160px;
 }
 .composer-input::placeholder {
@@ -3746,6 +3776,10 @@ textarea.input {
 }
 .composer-row {
   justify-content: flex-end;
+}
+/* Stop and the arrow side by side. */
+.send-btn + .send-btn {
+  margin-left: 0;
 }
 
 /* Markdown in chat messages (yours and Claude's). */

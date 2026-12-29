@@ -7,6 +7,7 @@ import { NEW_PROJECT_SIZES, editedAgo, filterProjects, formatLength, groupProjec
 import type { TemplateInfo } from '../../../shared/api';
 import { aspectRatioLabel } from '../aspect';
 import { HOME, TEMPLATES } from '../strings';
+import { HomeThumbs } from '../homeThumbs';
 import '../styles/home.css';
 
 const isMac = window.cutroom?.platform === 'darwin';
@@ -91,27 +92,26 @@ export function Home(p: Props) {
   }, [shown, refresh, refreshTemplates]);
 
   // Thumbnails fill in after the list, one at a time in the background (the main process queues them).
-  const asked = useRef(new Set<string>());
+  // Each answer is kept whichever draw of the list asked for it: setting one picture draws the list
+  // again, and that must not throw away the answers still on their way. Only closing Home does.
+  const thumbs = useMemo(
+    () =>
+      home
+        ? new HomeThumbs(
+            (id) => home.thumb(id),
+            (id, thumb) => setProjects((list) => list?.map((x) => (x.id === id && !x.thumb ? { ...x, thumb, thumbPending: false } : x)) ?? list),
+          )
+        : null,
+    [home],
+  );
   useEffect(() => {
-    if (!shown || !projects || !home) return;
-    let live = true;
-    for (const r of projects) {
-      if (!r.thumbPending || r.thumb || asked.current.has(r.id)) continue;
-      asked.current.add(r.id);
-      void home
-        .thumb(r.id)
-        .then((thumb) => {
-          if (live && thumb) setProjects((list) => list?.map((x) => (x.id === r.id ? { ...x, thumb, thumbPending: false } : x)) ?? list);
-        })
-        .catch(() => undefined);
-    }
-    return () => {
-      live = false;
-    };
-  }, [shown, projects, home]);
+    if (shown && projects && thumbs) thumbs.want(projects);
+  }, [shown, projects, thumbs]);
   useEffect(() => {
-    if (!shown) asked.current.clear();
-  }, [shown]);
+    if (!shown) thumbs?.close();
+  }, [shown, thumbs]);
+  // Home itself went away (the window closes): nothing is set after that.
+  useEffect(() => () => thumbs?.close(), [thumbs]);
 
   useEffect(() => {
     if (p.newRequest && shown) setPicker(true);

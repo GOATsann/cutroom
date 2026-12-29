@@ -265,6 +265,8 @@ export function exportErrorMessage(raw: string): string {
   if (/ffmpeg was not found|enoent.*ffmpeg|spawn .*ffmpeg/.test(t)) return 'ffmpeg was not found. Install ffmpeg to export.';
   if (/took too long|stopped making progress/.test(t)) return 'The export stopped because it was taking too long. Try again, or export a shorter part.';
   if (/reversed clip/.test(t)) return 'A reversed clip could not be prepared. Check that its file is still there.';
+  // (The folder is gone, for example a drive that was taken out.)
+  if (/error opening output/.test(t) && /no such file/.test(t)) return "Cutroom can't write to that folder. Pick another.";
   if (/no such file|does not exist|enoent/.test(t)) return 'A media file is missing. Import it again, then export.';
   if (/not available\. relink|is not available/.test(t)) return raw;
   // Messages Cutroom wrote itself are already plain and say the fix (the plan's limits).

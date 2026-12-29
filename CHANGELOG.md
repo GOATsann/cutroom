@@ -12,6 +12,13 @@ The first public version.
 
 ### Added
 
+- Sync by audio: select clips from several cameras or microphones, right-click the one that should stay, and the others line up with it.
+- Trusted files stay trusted after the computer restarts (macOS asked again, and Home lost pictures).
+- A right-click on one of several selected clips keeps the selection.
+- Write to Claude while it works: the message waits in the chat and goes when Claude is done.
+- Preview a file from the Media menu, without adding it to the timeline.
+- The Export window says when everything is exported, with Show in folder as its main button.
+- JPEG photos attached to a chat message reach Claude (their message did not go).
 - **Projects.** Home with new project sizes (Auto, 9:16, 16:9, 1:1, 4:5), recent projects and
   folders as series. A project is one `<Name>.cutroom` file with a `media/` folder beside it, and
   it saves itself.
@@ -63,6 +70,25 @@ The first public version.
   to stop. Nothing is installed automatically.
 - **Packages** for macOS (Apple silicon and Intel), Linux (x64 and arm64, `.deb` and AppImage)
   and Windows (x64).
+- **Media: select several files and remove them from the project.** Click, Cmd or Ctrl+click,
+  Shift+click, Cmd or Ctrl+A and Escape select files in Media. The right-click menu and the Delete
+  key remove them from the project (the files stay on your computer), add them to the timeline one
+  after the other, or select the files no timeline uses. Several files can be dragged to the
+  timeline together. A file that a clip on any timeline still uses is not removed, and the message
+  says which timelines use it.
+- **Timeline tabs: select several.** Cmd or Ctrl+click and Shift+click select tabs; Duplicate and
+  Delete in their menu then act on all of them as one undo step.
+
+### Fixed
+
+- Home shows a picture for every project (it used to stop after the first ones), and a project
+  whose first clip's file is missing shows its next usable picture.
+- `cutroom mcp` started from another folder finds the bundled sound effects, and a missing sound
+  effect file is no longer reported as an unknown name.
+- `cutroom mcp` writes its log lines to standard error, so its standard output holds only its own
+  messages.
+- A clip brought back by Undo on one timeline brings back its file when that file was removed from
+  the project in the meantime.
 
 ### Known limits
 

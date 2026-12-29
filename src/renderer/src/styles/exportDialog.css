@@ -241,6 +241,10 @@
   color: var(--fg-2);
   font-variant-numeric: tabular-nums;
 }
+.export-foot-text.done {
+  color: var(--fg);
+  font-weight: var(--weight-medium, 500);
+}
 .export-foot-status .export-bar {
   height: 4px;
   border-radius: 2px;

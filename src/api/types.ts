@@ -875,6 +875,12 @@ export interface CutroomApi {
   /** Takes the marker nearest `at` (within 0.25 s) off the clip. */
   removeBeat(clip: ClipRef, at: Time): Promise<ClipInfo>;
   /**
+   * Sync by audio: lines up clips that recorded the same moment (cameras, a phone, a microphone).
+   * `to` (default: the first) stays; the others move to it, on free or new tracks. `notSynced` clips
+   * stay put ("speed": not at normal speed; "beforeStart": it would end before the timeline starts).
+   */
+  syncByAudio(clips: ClipRef[], options?: { to?: ClipRef }): Promise<{ synced: ClipInfo[]; notSynced: { id: string; reason: 'noMatch' | 'noSound' | 'speed' | 'beforeStart' }[]; trimmedFrames: number }>;
+  /**
    * "Cut my clips to the beat": the clips (a list, a clip, or a track's clips) are laid end to end
    * from the first one's start, each ending on a marker: the `every`-th beat after its start
    * (default 1; drops count as beats) when its footage reaches it, else the last one it reaches.

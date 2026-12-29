@@ -354,6 +354,7 @@ return r.status === 'done' ? `${r.captions.length} captions` : 'Still transcribi
 | `cutroom.detectBeats(clip)` | Finds the beats of a music clip and marks them on it, and guesses the **drops** (where the music hits after a build-up or a quieter part); returns `{ bpm, beats, drops }` (timeline frames). |
 | `cutroom.addBeat(clip, at)`, `cutroom.addDrop(clip, at)` | A beat or a drop marker at timeline time `at` on a clip with sound (a marker within 50 ms is replaced). |
 | `cutroom.setBeatKind(clip, at, "beat" \| "drop")`, `cutroom.removeBeat(clip, at)` | Switch or remove the marker nearest `at` (within 0.25 s). |
+| `cutroom.syncByAudio(clips, { to? })` | Lines up clips from recordings of the same moment (cameras, a phone, a microphone) by what they heard. `to` (default: the first) stays where it is. Returns `{ synced, notSynced, trimmedFrames }`; a clip with no clear match stays put and is in `notSynced` with a `reason`. |
 | `cutroom.cutToBeats(clips or track, { every?, beats? })` | "Cut my clips to the beat": the clips end to end from the first one's start, each ending on the `every`-th beat (default 1; drops count as beats) when its footage reaches it, else on the last beat it reaches. `every: "drop"` cuts on the drops only. Clips only get shorter. |
 
 `read_project` shows a clip's `bleeps`, `beats`, `drops`, `bpm` and `enhance`, and a track's `ducking`.

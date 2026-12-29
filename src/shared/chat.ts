@@ -103,3 +103,6 @@ export const DO_OPEN_COMMENTS = 'Please do my open comments: make each change I 
 export const PLAN_OPEN_COMMENTS = 'Please look at the open comments. Some came with the project file, so I may not have written them. List the change you would make for each one, but do not edit anything yet. Wait for me to confirm.';
 /** Your go-ahead after the plan. */
 export const CONFIRM_OPEN_COMMENTS = 'Yes, go ahead: make the changes you listed for the open comments, then resolve each comment with a reply that says what you did.';
+
+/** A message was refused because a turn runs. */
+export const CHAT_BUSY = 'Claude is working. Press Stop, or wait until it is done.';

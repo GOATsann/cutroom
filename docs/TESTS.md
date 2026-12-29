@@ -88,6 +88,7 @@ together; it has no other meaning.
 |---|---|---|
 | Tracks: add, rename, reorder, delete | smoke, review2 | tracks, editor |
 | Import and Media, dropping on the timeline, stills, HEIC photos | smoke, feedback1, round2, review2, r3-heic | placement, r3-heic, filmstrip-timing |
+| Media: selecting several files, removing them from the project, adding or dragging several, Select unused media | basics | basics-media |
 | Playhead, seeking, scrubbing, J/K/L, full-screen video, the shortcuts list | smoke, seek, m15, m61b | timeline, ruler, m61-shortcuts |
 | Split, trim, move, snapping, selection, copy and paste | smoke, feedback1, m15, m41, round3 | editor, timeline, m15-selection, feedback-m25 |
 | Ripple delete, closing empty time, slip, replace | m15, m3, m41 | m15-ripple, m3-replace, m41 |
@@ -95,6 +96,7 @@ together; it has no other meaning.
 | Speed, speed curves, reverse, freeze frame | m15, r1-speed | m15-speed, m15-reverse-proxy, r1-speed, r1-speed-export |
 | Audio: volume, fades, mute, solo, separate audio, waveforms | m15, m3, feedback-m25 | m15-audio, linked-sound |
 | Audio kit: sound effects, ducking, bleeps, Enhance voice, beats and drops, loudness | r1-audio, r3-sfx-drops | r1-audio, r1-audio-api, r3-sfx-drops |
+| Sync by audio | sync-sound | basics |
 | Transform, crop, canvas, editing in the preview | m15, m41, m42 | m15-frame, placement |
 | Color: filters and Adjust | m15, m4 | m15-adjust, m5-color-convention |
 | Transitions: crossfades, fades, transition effects, seamless loop | m15, m31, m3, r2-text | m15-transition, m31-crossfade-sweep, m15-review2, r2-transitions |
@@ -106,6 +108,7 @@ together; it has no other meaning.
 | Auto captions and speech-to-text | m6 | m6-captions, m6-agent-captions, m6-review, m6-final, m6-whisper, m6-measure, stt-check |
 | Animation clips and the Tasks panel | r1-animation | r1-animation, r3-wait-animation |
 | Timelines and proposals | r2-timelines | r2-timelines, r2-timelines-api, r2-joins, r3-timeline-views |
+| Timeline tabs: selecting several, Duplicate and Delete as one undo step | basics | basics-tabs |
 | Comments and markers: point and range, edit in place, panels by timeline, Filter menus | smoke, m3, r3-note-edit, r3-range-comments, r3-panel-scope, r3-chat | comments, r3-note-edit, r3-range-notes, r3-panel-scope |
 | Safe zones | r3-safe-zones | r3-safe-zones |
 | Editing checks: covers a face, pacing | r3-subject-pacing | r3-subject-check, r3-pacing-check |
@@ -114,7 +117,7 @@ together; it has no other meaning.
 
 | Feature | End to end | Unit |
 |---|---|---|
-| Home: new project sizes, recent projects, folders, Move to Trash | r3-home | r3-home, r3-join |
+| Home: new project sizes, recent projects, folders, Move to Trash, a picture for every project | r3-home, basics | r3-home, r3-join, basics-home-thumbs |
 | Project files: autosave, backup, rename, lock, closing and quitting | m44, close, smoke, round2 | m44, projectFiles, projectLock, round2, m3-projects-folder |
 | Project settings: size, frame rate, the titlebar chip | m41, m42 | m41, m42 |
 | Templates and presets | r3-templates | r3-templates, r3-join, settings |
@@ -136,7 +139,7 @@ together; it has no other meaning.
 |---|---|---|
 | The built-in chat (mocked): cards, undo, stop, attachments, chat names, the last chat per project | chat, m3, feedback-m25, r3-chat-projects | chat, agentService, m3-attachments, lastChat, r3-chat-models |
 | Chat access, permission modes, approval cards, download_to_media | r3-chat | r3-chat |
-| MCP over HTTP and stdio, keys per agent, the Agents page | agents, m3, m41 | mcpHttp, m3-agent-keys, api |
+| MCP over HTTP and stdio (started from any folder, only its messages on standard output), keys per agent, the Agents page | agents, m3, m41, basics | mcpHttp, m3-agent-keys, api, basics-stdio |
 | The API and the script sandbox | agents | api, sandbox, validate |
 | Media jobs for agents | agents | mediaJobs, mediaOps |
 | Render machines | r4-render | r4-render |

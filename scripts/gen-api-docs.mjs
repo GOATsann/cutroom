@@ -32,8 +32,8 @@ export const TOPICS = {
     types: ['Mask', 'ClipFrame', 'ChromaKey', 'RemoveBackgroundInfo'],
   },
   audio: {
-    about: 'sound effects, music that dips under a voice, bleeps, voice cleanup, beats and drops',
-    calls: ['detachAudio', 'soundEffects', 'addSoundEffect', 'setDucking', 'bleep', 'removeBleeps', 'enhanceVoice', 'detectBeats', 'addBeat', 'addDrop', 'setBeatKind', 'removeBeat', 'cutToBeats'],
+    about: 'sound effects, music that dips under a voice, bleeps, voice cleanup, beats and drops, lining up cameras and recordings by their sound',
+    calls: ['detachAudio', 'syncByAudio', 'soundEffects', 'addSoundEffect', 'setDucking', 'bleep', 'removeBleeps', 'enhanceVoice', 'detectBeats', 'addBeat', 'addDrop', 'setBeatKind', 'removeBeat', 'cutToBeats'],
     types: [],
   },
   media: {

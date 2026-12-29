@@ -6,7 +6,7 @@ import { clipInfo, commentInfo } from '../api/session';
 import type { ViewInfo } from '../api/types';
 import { DEFAULT_CHAT_MODEL, type ChatModel } from '../shared/settings';
 import { randomBytes } from 'node:crypto';
-import { cleanChatName, suggestChatName, type ChatEvent, type ChatSessionInfo } from '../shared/chat';
+import { CHAT_BUSY, cleanChatName, suggestChatName, type ChatEvent, type ChatSessionInfo } from '../shared/chat';
 import { writeFileAtomic } from '../main/atomicWrite';
 import { TOOLS, type ToolEnv, type ToolResult } from './tools';
 import { MACHINE_TOOLS, MACHINES_PROMPT } from './machineTools';
@@ -701,7 +701,7 @@ export class ChatManager {
 
   /** Send a message. Resolves when Claude's turn is over (or stopped). */
   async send(text: string, turnMode: TurnMode = 'normal', attachments: { names: string[]; blocks: unknown[] } | null = null): Promise<void> {
-    if (this.running) throw new Error('Claude is working. Press Stop, or wait until it is done.');
+    if (this.running) throw new Error(CHAT_BUSY);
     const message = String(text ?? '').trim().slice(0, 20_000);
     if (!message) return;
     const abort = new AbortController();
@@ -825,7 +825,9 @@ export class ChatManager {
         },
       });
       this.running.q = q;
-      await this.consume(q, message);
+      const stopShown = await this.consume(q, message);
+      // Stopped, and Claude Code ended without a word: say so (queued messages then wait for the person).
+      if (abort.signal.aborted && !stopShown) emit({ type: 'done', sessionId: this.sessionId, stopped: true });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       if (abort.signal.aborted) emit({ type: 'done', sessionId: this.sessionId, stopped: true });
@@ -845,8 +847,9 @@ export class ChatManager {
     }
   }
 
-  /** Turn SDK messages into panel events. */
-  private async consume(q: AsyncIterable<SdkMessage>, title: string): Promise<void> {
+  /** Turn SDK messages into panel events. True when it told the panel that the person stopped the turn. */
+  private async consume(q: AsyncIterable<SdkMessage>, title: string): Promise<boolean> {
+    let stopShown = false;
     const emit = this.deps.emit;
     // Ids are scoped to this turn, so a card or text from an earlier turn is never overwritten.
     const turn = `t${++this.counter}`;
@@ -907,8 +910,10 @@ export class ChatManager {
           const login = looksLikeLogin(r) ? errorHelp('authentication_failed', { keySaved: this.deps.apiKeySaved?.() }) : null;
           emit({ type: 'error', message: login?.message ?? resultErrorText(r), ...(login ? { login: true } : {}) });
         }
+        stopShown ||= stoppedByPerson;
         emit({ type: 'done', sessionId: this.sessionId, ...(stoppedByPerson ? { stopped: true } : {}), ...(typeof m.total_cost_usd === 'number' ? { costUsd: m.total_cost_usd } : {}) });
       }
     }
+    return stopShown;
   }
 }

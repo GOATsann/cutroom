@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { findTool } from '../ffprobe';
 import { spawnTool } from '../guardedSpawn';
+import { logLine } from '../logLine';
 import type { Loudness, LoudnessTarget } from './loudness';
 import type { EncoderChoice, Quality } from '../../shared/export';
 import { machineLoad, segmentsAtOnce } from './atOnce';
@@ -160,7 +161,7 @@ export class LocalFfmpegTarget implements RenderTarget {
     const encoders = sdrEncodersFor(await this.opts.sdr!(), video.quality, video.encoder);
     let limit = Math.min(steps.length, await this.limit(video, encoders.first));
     let encoder = encoders.first;
-    const log = this.opts.log ?? ((line: string) => console.info(line));
+    const log = this.opts.log ?? logLine;
     const frames = steps.map(() => 0);
     const byHardware = steps.map(() => false);
     /** Whether a piece has run with no other beside it from its start to its end. */

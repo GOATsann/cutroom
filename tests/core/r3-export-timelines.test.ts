@@ -1,3 +1,5 @@
+import { exportErrorMessage } from '../../src/shared/export';
+import { previewWidth } from '../../src/renderer/src/components/MediaPreview';
 import { describe, expect, it } from 'vitest';
 import { ScriptSession, type MediaHost } from '../../src/api/session';
 import { timelineList, type Editor } from '../../src/core';
@@ -111,5 +113,23 @@ describe('agents: cutroom.export', () => {
     await expect(s.call('export', [{ folder: '/tmp' }])).rejects.toThrow(/unknown field "folder"/);
     const headless = new ScriptSession(ed.toFile(), VIEW, AGENT, null);
     await expect(headless.call('export', [])).rejects.toThrow(/needs the Cutroom app/);
+  });
+});
+
+describe('a failed export says the right reason', () => {
+  it('a folder that is gone is not a missing media file', () => {
+    expect(exportErrorMessage('[out#0/mp4] Error opening output /Volumes/Gone/a.mp4: No such file or directory\nError opening output files: No such file or directory')).toMatch(/can't write to that folder/);
+    expect(exportErrorMessage('[in#0] Error opening input: No such file or directory\nError opening input files: No such file or directory')).toMatch(/media file is missing/);
+  });
+});
+
+describe('the Preview window fits the file', () => {
+  const screen = { width: 1440, height: 900 };
+  const file = (kind: 'video' | 'image' | 'audio', width: number, height: number) => ({ kind, probe: { durationSec: 1, hasVideo: true, hasAudio: false, width, height, fps: 30 } });
+  it('wide and tall videos, a small picture, a sound', () => {
+    expect(previewWidth(file('video', 1920, 1080), screen)).toBe(1128);
+    expect(previewWidth(file('video', 1080, 1920), screen)).toBe(384);
+    expect(previewWidth(file('image', 400, 200), screen)).toBe(440);
+    expect(previewWidth(file('audio', 0, 0), screen)).toBe(420);
   });
 });
