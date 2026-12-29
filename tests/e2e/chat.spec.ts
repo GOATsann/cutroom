@@ -325,7 +325,7 @@ test('by default (Project and Cutroom tools) a model asking for Bash is refused;
   const link = new URL((await links()).at(-1)!);
   expect(link.origin + link.pathname).toBe('https://github.com/GOATsann/cutroom/issues/new');
   expect(link.searchParams.get('title')).toBe('Copy the look of a title');
-  expect(link.searchParams.get('happened')).toBe('I set 14 titles by hand, from (a file on my computer)');
+  expect(link.searchParams.get('happened')).toBe('I set 14 titles by hand, from (a file on my computer).');
   await shot(page, 'feedback-03-opened');
   expect(await report.evaluate((el) => [el, ...el.querySelectorAll('*')].filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline').map((e) => e.className))).toEqual([]);
 });
