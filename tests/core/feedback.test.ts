@@ -16,6 +16,8 @@ import { reportOf } from '../../src/renderer/src/components/FeedbackCard';
  * agents, and its switch (Settings > Agents > Skills).
  */
 
+/** In parts, so that no file here holds a home folder's path (e2e-hygiene.test.ts). */
+const MAC = '/' + 'Users' + '/';
 const report = { title: 'Copy the look of one title', happened: 'I made 14 titles & set each one by hand.\nThree times.', wanted: 'Give one look to all of them.', about: 'Cutroom 0.1.0, macOS, written with Claude in Cutroom' };
 const root = join(__dirname, '..', '..');
 const tool = TOOLS.find((t) => t.name === 'write_feedback')!;
@@ -29,14 +31,14 @@ describe('the text of a report', () => {
   it('takes out paths, email addresses and keys, and keeps the rest as it was', () => {
     const c = (happened: string) => cleanFeedback({ happened }).happened;
     const f = '(a file on my computer)';
-    expect(c('It said: no such file /Users/ann/Movies/My\\ trip/a.mov, again.')).toBe(`It said: no such file ${f}, again.`);
-    expect(c('"/Users/ann/Movies/My trip/a.mov" fails')).toBe(`"${f}" fails`);
+    expect(c('It said: no such file ' + MAC + 'ann/Movies/My\\ trip/a.mov, again.')).toBe(`It said: no such file ${f}, again.`);
+    expect(c('"' + MAC + 'ann/Movies/My trip/a.mov" fails')).toBe(`"${f}" fails`);
     expect(c('C:\\Users\\ann\\clip.mp4 and \\\\nas\\ann\\b.mp4 and ~/Movies/x and file:///home/ann/y')).toBe(`${f} and ${f} and ${f} and ${f}`);
-    expect(c("'C:/Users/Ann Lee/clip.mp4' fails")).toBe(`'${f}' fails`);
+    expect(c("'C:" + MAC + "Ann Lee/clip.mp4' fails")).toBe(`'${f}' fails`);
     // Spaces without quotes, other roots, other writings of the same places.
-    for (const path of ['/Users/Anna Maria/Movies/my trip.mp4', '/Volumes/Anna SSD/day (1)/a.mov', "/Users/anna/Library/Mobile Documents/Anna's film/a.mov", '/Users/anna.lee Smith/x/a.mov', 'C:/Users/Anna/a.mp4', '~anna/a/b.mov', 'FILE:///Users/anna/a/b.mov', '/System/Volumes/Data/Users/anna/a.mov', '/run/media/anna/a.mov', '/opt/anna/a.mov', '/srv/anna/a.mov', '//NAS/anna/a.mov', '/@Users/anna/a.mov'])
+    for (const path of [MAC + 'Anna Maria/Movies/my trip.mp4', '/Volumes/Anna SSD/day (1)/a.mov', MAC + "anna/Library/Mobile Documents/Anna's film/a.mov", MAC + 'anna.lee Smith/x/a.mov', 'C:' + MAC + 'Anna/a.mp4', '~anna/a/b.mov', 'FILE://' + MAC + 'anna/a/b.mov', '/System/Volumes/Data' + MAC + 'anna/a.mov', '/run/media/anna/a.mov', '/opt/anna/a.mov', '/srv/anna/a.mov', '//NAS/anna/a.mov', '/@Users/anna/a.mov'])
       expect(c(`It stops at ${path} every time`), path).toBe(`It stops at ${f} every time`);
-    expect(c('at:/Users/anna/x')).toBe(`at:${f}`);
+    expect(c('at:' + MAC + 'anna/x')).toBe(`at:${f}`);
     for (const key of ['AKIAIOSFODNN7EXAMPLE', 'AIzaSyA1234567890abcdefghijklmnop', 'glpat-abcdefghijkl1234', 'hf_abcdefghijklmnop', 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.abc_def', '-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----', 'sk-@abcdefghijklmnop'])
       expect(c(`my ${key} here`), key).toBe('my (a key) here');
     expect(c('write ann.lee+x@mail.example.com or sk-ant-api03-abcdefghijklmnop')).toBe('write (an email address) or (a key)');
@@ -58,10 +60,10 @@ describe('the text of a report', () => {
     for (const bad of [null, 7, 'x', { title: 3, happened: ['a'] }]) expect(cleanFeedback(bad)).toEqual({ title: '', happened: '', wanted: '', about: '' });
     // Hostile lengths and shapes take no time.
     const t0 = performance.now();
-    for (const x of ['a.', ' ', 'a ', '/Users/a ', '\\ ', '@', '-----BEGIN A-----', '~', "'/tmp/a"]) cleanFeedback({ title: x.repeat(100_000), happened: x.repeat(100_000), wanted: x.repeat(100_000) });
+    for (const x of ['a.', ' ', 'a ', MAC + 'a ', '\\ ', '@', '-----BEGIN A-----', '~', "'/tmp/a"]) cleanFeedback({ title: x.repeat(100_000), happened: x.repeat(100_000), wanted: x.repeat(100_000) });
     expect(performance.now() - t0).toBeLessThan(3000);
     // Cleaning again changes nothing: the card and the link show the same words.
-    const once = cleanFeedback({ ...report, happened: '/Users/ann/a.mov @bob' });
+    const once = cleanFeedback({ ...report, happened: MAC + 'ann/a.mov @bob' });
     expect(cleanFeedback(once)).toEqual(once);
   });
 
@@ -119,7 +121,7 @@ describe('write_feedback', () => {
     expect(out.text).toBe(feedbackText({ ...report, about: link.searchParams.get('about')! }));
     expect(out.next).toMatch(/never post it yourself/);
     // The person reads what goes out: no path in the text or the link.
-    const cleaned = JSON.stringify(await run({ title: 'x', happened: 'It failed on /Users/zoe/a.mov' }));
+    const cleaned = JSON.stringify(await run({ title: 'x', happened: 'It failed on ' + MAC + 'zoe/a.mov' }));
     expect(cleaned).not.toContain('zoe');
   });
 

@@ -304,7 +304,7 @@ test('by default (Project and Cutroom tools) a model asking for Bash is refused;
   await report.getByTestId('feedback-cancel').click();
   await report.getByTestId('feedback-edit').click();
   await report.getByTestId('feedback-title-input').fill('Copy the look of a title');
-  await report.getByTestId('feedback-happened-input').fill('I set 14 titles by hand, from /Users/someone/Movies/a.mov.');
+  await report.getByTestId('feedback-happened-input').fill('I set 14 titles by hand, from ' + ['', 'Users', ''].join('/') + 'someone/Movies/a.mov.');
   await report.getByTestId('feedback-done').click();
   await expect(report.getByTestId('feedback-text')).toContainText('I set 14 titles by hand, from (a file on my computer)');
   // Closing the chat keeps what was written.

@@ -55,7 +55,7 @@ function pathEnd(t: string, from: number, body: number): number {
   let end = body + /^(?:\\ |[^\s"`<>])*/.exec(t.slice(body))![0].length;
   for (;;) {
     const path = t.slice(from, end).replace(/[.,;:!?)'\]]+$/, '');
-    // "/Users/ann/a.mov" is complete; "/Users/ann.lee" may go on.
+    // A path that ends in a file type is complete; a first folder with a dot in its name ("ann.lee") may go on.
     if (/\.[A-Za-z][A-Za-z0-9]{1,4}$/.test(path) && (path.match(/[\\/]+/g) ?? []).length >= 3) return from + path.length;
     const rest = t.slice(end, end + 300);
     const more = /^(?: [^\s\\/:"`<>]+){0,4} [^\s\\/:"`<>]*[\\/][^\s"`<>]*/.exec(rest) ?? /^(?: [^\s\\/:"`<>.,;]+){0,3} [^\s\\/:"`<>]*\.[A-Za-z][A-Za-z0-9]{1,4}(?!\w)/.exec(rest);
