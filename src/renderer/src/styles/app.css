@@ -743,6 +743,40 @@ textarea.input {
 .choice[aria-checked='true'] {
   background: var(--row-active);
 }
+/* Settings > Agents > Skills: a switch, the name, and one line under it that wraps (never a sideways scroll). */
+.skill-list {
+  display: flex;
+  flex-direction: column;
+  padding: 2px;
+  background: var(--surface-1);
+  border-radius: var(--radius-md);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.skill-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-2);
+  border-radius: var(--radius-sm);
+}
+.skill-row:hover {
+  background: var(--row-hover);
+}
+.skill-row input {
+  flex: none;
+  margin: 2px 0 0;
+}
+.skill-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.skill-main .fg3 {
+  font-size: var(--text-xs);
+  line-height: 16px;
+}
 .choice-check {
   width: 16px;
   display: grid;

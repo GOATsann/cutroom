@@ -32,7 +32,7 @@ import {
 } from '../../src/core';
 import { FACE_INPUT_H, FACE_INPUT_W, faceInput, facePlan, mergeFaces, tileFaces } from '../../src/core/faceModel';
 import { chatSystemPrompt } from '../../src/agent/chat';
-import { EDITING_GUIDE_DOC, EDITING_GUIDE_PROMPT } from '../../src/agent/editingGuide';
+import { EDITING_GUIDE_PROMPT } from '../../src/agent/editingGuide';
 import { MCP_INSTRUCTIONS } from '../../src/agent/mcpServer';
 import { TOOLS, type ToolEnv } from '../../src/agent/tools';
 import { API_DOCS, API_PAGES } from '../../src/api/apiDocs.generated';
@@ -378,7 +378,7 @@ describe('the locked face page and the pinned model', () => {
 });
 
 describe('the editing guide', () => {
-  it('is in every chat prompt, short; the full page is api_docs page "editing", within its size', async () => {
+  it('is in every chat prompt, short; the full guide is the skill cutroom-editing (skills.test.ts)', async () => {
     const { ed } = project();
     for (const mode of ['normal', 'plan'] as const) expect(chatSystemPrompt(mode, ed.doc)).toContain(EDITING_GUIDE_PROMPT);
     expect(chatSystemPrompt('normal')).toContain(EDITING_GUIDE_PROMPT);
@@ -390,16 +390,14 @@ describe('the editing guide', () => {
     expect(EDITING_GUIDE_PROMPT).toMatch(/SAY which defaults you assumed/);
     expect(EDITING_GUIDE_PROMPT).toMatch(/only for short vertical videos/);
     expect(EDITING_GUIDE_PROMPT).toMatch(/"pacing"/);
-    expect(EDITING_GUIDE_DOC.length).toBeLessThan(9000);
-    for (const topic of ['# Part 1: Universal craft', '# Part 2: Style defaults', '## Text, captions, titles and stickers', '## Cuts', '## Audio', '## Picture', '## Process', '3 words a second', 'J and L cuts', 'flashFrame', 'nearBeat', 'midWord', 'audioPop', 'clearSpot', 'Short vertical', 'Talking head']) expect(EDITING_GUIDE_DOC).toContain(topic);
+    expect(EDITING_GUIDE_PROMPT).toContain('the skill cutroom-editing has the full guide');
     const tool = TOOLS.find((t) => t.name === 'api_docs')!;
     const read = async (args: Record<string, unknown>) => ((await tool.run(args, {} as ToolEnv)).content[0] as { text: string }).text;
-    expect(await read({ page: 'editing' })).toBe(EDITING_GUIDE_DOC);
     expect(await read({})).toBe(API_PAGES.api);
-    expect(tool.description).toContain('page: "editing"');
     // The API reference does not carry the guide (its own size budget is untouched).
-    expect(API_DOCS).not.toContain('# Editing guide');
-    expect(MCP_INSTRUCTIONS).toContain('page: "editing"');
+    expect(API_DOCS).not.toContain('# Editing');
+    expect(MCP_INSTRUCTIONS).toContain('cutroom-editing before you edit footage');
+    expect(MCP_INSTRUCTIONS).toMatch(/never put text over a face, the hands or the product being shown/);
   });
 });
 

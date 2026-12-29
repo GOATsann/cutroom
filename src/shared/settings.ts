@@ -4,6 +4,7 @@ import { EASES, type Ease } from '../core/ease';
 import { validateKitExport } from '../core/validate';
 import type { KitExport } from '../core/templates';
 import { CHAT_MODES, type ChatMode } from './chat';
+import { DEFAULT_SKILLS, cleanSkillSettings, type SkillSettings } from './skills';
 /**
  * App settings, stored by the main process in the app's data folder (never in
  * a project). Shared so both sides use the same checks.
@@ -53,6 +54,8 @@ export interface Settings {
   layout: LayoutSettings;
   /** Settings > General > Check for updates (on by default; src/main/updates.ts). */
   updates: UpdateSettings;
+  /** Settings > Agents > Skills: which skills are turned off (for the chat and for outside agents). */
+  skills: SkillSettings;
 }
 
 export interface UpdateSettings {
@@ -303,6 +306,7 @@ export const DEFAULT_SETTINGS: Settings = {
   captions: DEFAULT_CAPTIONS,
   layout: DEFAULT_LAYOUT,
   updates: DEFAULT_UPDATES,
+  skills: DEFAULT_SKILLS,
 };
 
 /** Keep only well-formed saved looks (a bad one is dropped, never trusted). */
@@ -380,7 +384,7 @@ export function cleanSettings(raw: unknown): Settings {
     }
   }
   const folder = typeof o.projectsFolder === 'string' && o.projectsFolder.length < 4096 && /^(\/|[A-Za-z]:[\\/])/.test(o.projectsFolder) && !o.projectsFolder.includes('\0') ? o.projectsFolder : null;
-  return { theme, uiFont: cleanUiFont(o.uiFont, fontFiles), fontFiles, captionFont: null, textPresets: cleanTextPresets(o.textPresets), exportPresets: cleanExportPresets(o.exportPresets), animPresets: cleanAnimPresets(o.animPresets), chat: cleanChat(o.chat), projectsFolder: folder, captions: cleanCaptions(o.captions), layout: cleanLayout(o.layout), updates: cleanUpdates(o.updates) };
+  return { theme, uiFont: cleanUiFont(o.uiFont, fontFiles), fontFiles, captionFont: null, textPresets: cleanTextPresets(o.textPresets), exportPresets: cleanExportPresets(o.exportPresets), animPresets: cleanAnimPresets(o.animPresets), chat: cleanChat(o.chat), projectsFolder: folder, captions: cleanCaptions(o.captions), layout: cleanLayout(o.layout), updates: cleanUpdates(o.updates), skills: cleanSkillSettings(o.skills) };
 }
 
 /**
@@ -400,6 +404,7 @@ export function applySettingsChange(current: Settings, change: unknown): Setting
   if ('captions' in c) next.captions = cleanCaptions(c.captions, current.captions);
   if ('layout' in c) next.layout = cleanLayout(c.layout, current.layout);
   if ('updates' in c) next.updates = cleanUpdates(c.updates, current.updates);
+  if ('skills' in c) next.skills = cleanSkillSettings(c.skills, current.skills);
   return next;
 }
 

@@ -26,7 +26,7 @@ afterEach(() => {
 describe('settings model', () => {
   it('defaults to following the system theme with Inter and no caption font yet', () => {
     expect(cleanSettings(null)).toEqual(DEFAULT_SETTINGS);
-    expect(DEFAULT_SETTINGS).toEqual({ theme: 'system', uiFont: { kind: 'inter' }, fontFiles: [], captionFont: null, textPresets: [], exportPresets: [], animPresets: [], chat: { model: 'default', access: 'web', defaultMode: 'default' }, projectsFolder: null, captions: { model: 'small' }, layout: { sheetHeight: null, mediaWidth: null, panelWidth: null, chatWidth: null, timelineHeight: null }, updates: { check: true } });
+    expect(DEFAULT_SETTINGS).toEqual({ theme: 'system', uiFont: { kind: 'inter' }, fontFiles: [], captionFont: null, textPresets: [], exportPresets: [], animPresets: [], chat: { model: 'default', access: 'web', defaultMode: 'default' }, projectsFolder: null, captions: { model: 'small' }, layout: { sheetHeight: null, mediaWidth: null, panelWidth: null, chatWidth: null, timelineHeight: null }, updates: { check: true }, skills: { off: [] } });
   });
 
   it('the projects folder: an absolute path from the main process only; the page cannot set it', () => {

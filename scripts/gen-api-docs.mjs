@@ -244,7 +244,9 @@ export function buildApiPages(source) {
             'This page has everyday editing. These calls are on pages of their own: read the page with',
             'api_docs({ page: "..." }) before you use one. Do not guess a call or its arguments.',
             ...Object.entries(TOPICS).map(([p, t]) => `- "${p}" (${t.about}): ${t.calls.join(', ')}${t.types.length ? `. Types: ${t.types.join(', ')}` : ''}`),
-            '- "editing" (how to edit well): where text goes, pacing, audio, picture, checking your work',
+            '',
+            'How to edit well (where text goes, pacing, audio, picture, checking your work) is not in this reference:',
+            'it is know-how, in skills. open_skill lists them.',
           ]
         : [`# Cutroom API reference: ${page} (${TOPICS[page].about})`, '', 'More of cutroom.* for run_script. Shapes not listed here (ClipInfo, Time, ClipRef...) are on the main page: api_docs().'];
     pages[page] = tidy([...head, '', '## cutroom.*', ...calls, ...(shapes.length ? ['', '## Types', ...shapes] : []), ...(shown.length ? ['', '## Examples (each block is one run_script call)', '', shown.join('\n\n')] : [])]);

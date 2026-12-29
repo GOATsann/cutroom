@@ -16,6 +16,7 @@ import {
   FileSearch,
   FileText,
   Globe,
+  GraduationCap,
   ListChecks,
   Search,
   Settings2,
@@ -39,13 +40,13 @@ import { CHAT_MODES, nextMode, type AccessLevel, type ApprovalState, type ChatEv
 import type { AttachResult } from '../../../shared/api';
 import { CHAT_BUSY, CONFIRM_OPEN_COMMENTS, DO_OPEN_COMMENTS, PLAN_OPEN_COMMENTS } from '../../../shared/chat';
 import { Button, Menu, useMenu, type Icon, type MenuItem } from './ui';
-import { afterContent, afterJump, afterScroll, groupImages, groupState, groupToolCards, STICK_START, type StickState, type ToolLike } from '../chatView';
+import { afterContent, afterJump, afterScroll, groupImages, groupState, groupToolCards, skillLabel, STICK_START, type StickState, type ToolLike } from '../chatView';
 import { Markdown } from './Markdown';
 import { formatTimecode } from '../../../core';
 import { usePlayheadValue, type PlayheadSource } from '../playhead';
 import { DEFAULT_CHAT_MODEL, type ChatModel, type ChatModelOption } from '../../../shared/settings';
 import { modelName, modelOptions, splitModels, useChatModels } from '../chatModels';
-import { CHAT_ACCESS, CHAT_CONTINUED, CHAT_NAME, CHAT_QUEUE, CHAT_STOPPED, CLAUDE_KEY } from '../strings';
+import { CHAT_ACCESS, CHAT_CONTINUED, CHAT_NAME, CHAT_QUEUE, CHAT_SKILL, CHAT_STOPPED, CLAUDE_KEY } from '../strings';
 import { SetupLinks, useChatSetup } from './ApiKeyField';
 
 
@@ -267,6 +268,8 @@ function parseResult(text: string | undefined): EditResult | null {
 const TOOL_LABELS: Record<string, { running: string; done: string; icon: Icon }> = {
   read_project: { running: 'Reading the project', done: 'Read the project', icon: FileSearch },
   api_docs: { running: 'Looking up how to edit', done: 'Looked up how to edit', icon: BookOpen },
+  // (Its card names the skill: skillLabel.)
+  open_skill: { running: CHAT_SKILL.opening, done: CHAT_SKILL.list, icon: GraduationCap },
   render_preview: { running: 'Previewing its work', done: 'Previewed its work', icon: Clapperboard },
   look_at_footage: { running: 'Looking at the footage', done: 'Looked at the footage', icon: Eye },
   run_script: { running: 'Editing the timeline', done: 'Edited the timeline', icon: Wand2 },
@@ -409,6 +412,7 @@ function ToolCard({ item, onShowClips, onUndoEdit, editState, onNotice, aspect }
   if (item.name === 'look_at_footage' && failed) label = "Couldn't see the footage";
   // A contact sheet has its own shape, not the project's.
   const shapes = item.name === 'look_at_footage' ? res?.pictures?.map((p) => (p.width && p.height ? p.width / p.height : 0)) : undefined;
+  if (item.name === 'open_skill') label = skillLabel([item]);
   const ToolIcon = known?.icon ?? Sparkle;
   // The version token this script made ("<project id>:<version>"); the number is shown.
   const token = typeof res?.version === 'string' ? res.version : undefined;
@@ -483,7 +487,7 @@ function ToolGroup({ id, name, items, open, onToggle, card }: { id: string; name
   const state = groupState(items as ToolLike[]);
   const known = TOOL_LABELS[name];
   const ToolIcon = known?.icon ?? Sparkle;
-  const label = state === 'running' ? `${known?.running ?? fallbackLabel(name, true)} ×${items.length}` : `${doneLabel(name)} ×${items.length}`;
+  const label = name === 'open_skill' ? skillLabel(items) : state === 'running' ? `${known?.running ?? fallbackLabel(name, true)} ×${items.length}` : `${doneLabel(name)} ×${items.length}`;
   const images = groupImages(items as ToolLike[]);
   return (
     <div className={`tool-card tool-group ${state}${state === 'error' ? ' failed' : ''}`} data-testid="tool-group" data-tool={name} data-count={items.length} data-open={open ? 'true' : 'false'}>

@@ -7,6 +7,9 @@
  *   new ever moves it; new content shows "New messages" instead, which jumps down and sticks again.
  */
 
+import { isSkillName, skillTitle } from '../../shared/skills';
+import { CHAT_SKILL } from './strings';
+
 export interface ToolLike {
   kind: 'tool';
   id: string;
@@ -16,6 +19,15 @@ export interface ToolLike {
 }
 
 export type ChatRow<T> = { kind: 'item'; item: T } | { kind: 'group'; id: string; name: string; items: ToolLike[] };
+
+/** The label of open_skill's card: "Used skill: Covers". Several cards in a row name each skill once. */
+export function skillLabel(cards: readonly { state: ToolLike['state']; input?: Record<string, unknown> }[]): string {
+  if (cards.some((c) => c.state === 'running')) return CHAT_SKILL.opening;
+  const opened = cards.filter((c) => c.state === 'done').map((c) => c.input?.name);
+  const titles = [...new Set(opened.filter(isSkillName).map(skillTitle))];
+  if (!titles.length) return cards.some((c) => c.state === 'error') ? CHAT_SKILL.failed : CHAT_SKILL.list;
+  return titles.length === 1 ? CHAT_SKILL.used(titles[0]) : CHAT_SKILL.usedSeveral(titles.join(', '));
+}
 
 /** Rows for the conversation: a run of two or more cards of one tool is one group. */
 export function groupToolCards<T extends { kind: string; id: string }>(items: readonly T[]): ChatRow<T>[] {

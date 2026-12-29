@@ -14,6 +14,7 @@ import type { SubjectFacesReply } from './subject';
 import type { FaceAsk } from '../core/subjectCheck';
 import type { CutSoundAsk } from '../core/pacingCheck';
 import type { UpdateView } from './updates';
+import type { SkillRow } from './skills';
 
 /** The update check, as the page sees it: the view, and the notice's answers. Null: no checker (yet). */
 export interface UpdatesBridge {
@@ -334,7 +335,7 @@ export interface CutroomBridge {
   getSettings(): Promise<Settings>;
   /** Change the theme or UI font. Returns the settings as saved. */
   /** `layout` may name only the sizes that changed; the others keep theirs. */
-  changeSettings(change: Partial<Pick<Settings, 'theme' | 'uiFont' | 'textPresets' | 'exportPresets' | 'animPresets' | 'chat' | 'updates'>> & { layout?: Partial<LayoutSettings> }): Promise<Settings>;
+  changeSettings(change: Partial<Pick<Settings, 'theme' | 'uiFont' | 'textPresets' | 'exportPresets' | 'animPresets' | 'chat' | 'updates' | 'skills'>> & { layout?: Partial<LayoutSettings> }): Promise<Settings>;
   /** The settings changed outside the page (an agent saved a preset): read them again. */
   onSettingsChanged?(listener: () => void): () => void;
   /** Templates. */
@@ -364,6 +365,8 @@ export interface CutroomBridge {
   agentNewToken(): Promise<AgentConnection>;
   /** The Agents page: every agent key (never the key itself) with its live status. */
   agentsList(): Promise<AgentKeyList>;
+  /** Settings > Agents > Skills: the skills that ship with Cutroom, and which are on. */
+  skillsList(): Promise<SkillRow[]>;
   agentsCreate(name: string, client: string): Promise<AgentKeyRow>;
   agentsRename(id: string, name: string): Promise<AgentKeyList>;
   /** Revoke a key: it stops working and its connections end at once. */

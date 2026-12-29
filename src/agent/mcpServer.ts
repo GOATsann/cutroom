@@ -1,9 +1,9 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { PROJECT_TOOLS, TOOLS, type ToolEnv } from './tools';
+import { PROJECT_TOOLS, TOOLS, skillsOf, toolDescription, type ToolEnv } from './tools';
 
 export const MCP_SERVER_NAME = 'cutroom';
 export const MCP_INSTRUCTIONS =
-  'Cutroom is a video editor. Work like this: read_project (note its version and the open comments), api_docs once to learn the API (its main page lists the topic pages; read a topic before you use its calls), then run_script with JavaScript that edits through the cutroom API (one undo step under your name). Before you choose a take, a moment, B-roll or a cover frame, look at the footage with look_at_footage (contact sheets of a whole media file or timeline, then a short range, then one frame full size): first wide, then closer. Use render_preview to check a range after an edit. If run_script says the project changed, read it again and retry. Before editing footage, read api_docs({ page: "editing" }): never put text over a face, the hands or the product being shown; fix what run_script and render_preview list under "subjects" and "safeZones", and look at the preview pictures before you report.';
+  'Cutroom is a video editor. Work like this: read_project (note its version and the open comments), api_docs once to learn the API (its main page lists the topic pages; read a topic before you use its calls), then run_script with JavaScript that edits through the cutroom API (one undo step under your name). Before you choose a take, a moment, B-roll or a cover frame, look at the footage with look_at_footage (contact sheets of a whole media file or timeline, then a short range, then one frame full size): first wide, then closer. Use render_preview to check a range after an edit. If run_script says the project changed, read it again and retry. Skills are know-how for one kind of job: the description of open_skill lists them, one line each, and open_skill with no arguments returns the same list. Open the skill that fits BEFORE you start a job it covers (cutroom-editing before you edit footage) and work by it; where they differ, the words of the person come first, then the template notes of the project, then the skill. Always: never put text over a face, the hands or the product being shown; fix what run_script and render_preview list under "subjects" and "safeZones", and look at the preview pictures before you report.';
 
 export const MCP_PROJECT_INSTRUCTIONS =
   'When Cutroom shows Home (no project open), read_project says so: call list_projects, then open_project or create_project.';
@@ -15,11 +15,13 @@ export const MCP_PROJECT_INSTRUCTIONS =
  */
 export function createMcpServer(envFor: (server: McpServer) => ToolEnv, version = '0.1.0', options: { projectTools?: boolean } = {}): McpServer {
   const server = new McpServer({ name: MCP_SERVER_NAME, version }, { instructions: options.projectTools ? `${MCP_INSTRUCTIONS} ${MCP_PROJECT_INSTRUCTIONS}` : MCP_INSTRUCTIONS });
+  // The skills turned on when the connection starts are listed in open_skill's description.
+  const skills = skillsOf(envFor(server));
   // The projects (Home's list, open, create) for agents outside the app; the in-app chat lives inside one project and has none.
   for (const tool of options.projectTools ? [...TOOLS, ...PROJECT_TOOLS] : TOOLS) {
     server.registerTool(
       tool.name,
-      { title: tool.title, description: tool.description, inputSchema: tool.shape, annotations: { readOnlyHint: tool.readOnly, destructiveHint: false, openWorldHint: false } },
+      { title: tool.title, description: toolDescription(tool, skills), inputSchema: tool.shape, annotations: { readOnlyHint: tool.readOnly, destructiveHint: false, openWorldHint: false } },
       async (args: Record<string, unknown>, extra: { signal: AbortSignal }) => {
         try {
           const env = envFor(server);
