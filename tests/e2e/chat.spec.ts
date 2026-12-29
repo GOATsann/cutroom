@@ -301,6 +301,8 @@ test('by default (Project and Cutroom tools) a model asking for Bash is refused;
   await page.keyboard.press('Escape');
   await expect(report.getByTestId('feedback-text')).toContainText('Copy the look of one title to the others');
   await report.getByTestId('feedback-edit').click();
+  await report.getByTestId('feedback-cancel').click();
+  await report.getByTestId('feedback-edit').click();
   await report.getByTestId('feedback-title-input').fill('Copy the look of a title');
   await report.getByTestId('feedback-happened-input').fill('I set 14 titles by hand, from /Users/someone/Movies/a.mov.');
   await report.getByTestId('feedback-done').click();

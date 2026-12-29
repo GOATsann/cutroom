@@ -493,7 +493,7 @@ describe('skills in the chat', () => {
       // The list is in the tool's description only: no skill's description is in the prompt.
       for (const skill of shippedSkills()) expect(prompt, skill.name).not.toContain(skill.description);
     }
-    expect(chatSystemPrompt('plan')).toContain('you have read_project, look_at_footage (to see the footage), api_docs, open_skill and write_feedback, nothing else');
+    expect(chatSystemPrompt('plan')).toContain('you have read_project, look_at_footage (to see the footage), api_docs, open_skill and, when it is listed, write_feedback, nothing else');
   });
 
   it('plan mode has open_skill, pre-approved and marked as read only', () => {

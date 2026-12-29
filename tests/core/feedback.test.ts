@@ -29,17 +29,26 @@ describe('the text of a report', () => {
   it('takes out paths, email addresses and keys, and keeps the rest as it was', () => {
     const c = (happened: string) => cleanFeedback({ happened }).happened;
     const f = '(a file on my computer)';
-    expect(c('It said: no such file /Users/ann/Movies/My\\ trip/a.mov, again.')).toBe(`It said: no such file ${f} again.`);
-    expect(c('"/Users/ann/Movies/My trip/a.mov" fails')).toBe(`${f} fails`);
+    expect(c('It said: no such file /Users/ann/Movies/My\\ trip/a.mov, again.')).toBe(`It said: no such file ${f}, again.`);
+    expect(c('"/Users/ann/Movies/My trip/a.mov" fails')).toBe(`"${f}" fails`);
     expect(c('C:\\Users\\ann\\clip.mp4 and \\\\nas\\ann\\b.mp4 and ~/Movies/x and file:///home/ann/y')).toBe(`${f} and ${f} and ${f} and ${f}`);
-    expect(c("'C:/Users/Ann Lee/clip.mp4' fails")).toBe(`${f} fails`);
+    expect(c("'C:/Users/Ann Lee/clip.mp4' fails")).toBe(`'${f}' fails`);
+    // Spaces without quotes, other roots, other writings of the same places.
+    for (const path of ['/Users/Anna Maria/Movies/my trip.mp4', '/Volumes/Anna SSD/day (1)/a.mov', "/Users/anna/Library/Mobile Documents/Anna's film/a.mov", '/Users/anna.lee Smith/x/a.mov', 'C:/Users/Anna/a.mp4', '~anna/a/b.mov', 'FILE:///Users/anna/a/b.mov', '/System/Volumes/Data/Users/anna/a.mov', '/run/media/anna/a.mov', '/opt/anna/a.mov', '/srv/anna/a.mov', '//NAS/anna/a.mov', '/@Users/anna/a.mov'])
+      expect(c(`It stops at ${path} every time`), path).toBe(`It stops at ${f} every time`);
+    expect(c('at:/Users/anna/x')).toBe(`at:${f}`);
+    for (const key of ['AKIAIOSFODNN7EXAMPLE', 'AIzaSyA1234567890abcdefghijklmnop', 'glpat-abcdefghijkl1234', 'hf_abcdefghijklmnop', 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.abc_def', '-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----', 'sk-@abcdefghijklmnop'])
+      expect(c(`my ${key} here`), key).toBe('my (a key) here');
     expect(c('write ann.lee+x@mail.example.com or sk-ant-api03-abcdefghijklmnop')).toBe('write (an email address) or (a key)');
     // Not paths: a ratio, a fraction, words with a slash, an address on the web, a time.
-    for (const same of ['a 9:16 video at 30/1.001 fps, cut and/or trim, 1/2 speed', 'see https://example.com/home/page', 'at 00:01:02 the text/caption moves', 'A/B test: C is best']) expect(c(same)).toBe(same);
+    for (const same of ['a 9:16 video at 30/1.001 fps, cut and/or trim, 1/2 speed', 'see https://example.com/home/page', 'at 00:01:02 the text/caption moves', 'A/B test: C is best', 'it said "C:/ is full"', '"~/ is home"', "don't cut, it's fine"]) expect(c(same)).toBe(same);
   });
 
   it('never notifies a person on GitHub, hides nothing, and has limits', () => {
-    expect(cleanFeedback({ happened: '@octocat and (@team/x) see a@b' }).happened).toBe('octocat and (team/x) see a@b');
+    expect(cleanFeedback({ happened: '@octocat and (@team/x) see a@b, @@@anna' }).happened).toBe('octocat and (team/x) see a@b, anna');
+    expect(cleanFeedback({ happened: 'anna@@example.com' }).happened).toBe('(an email address)');
+    // Blank letters and selectors could carry text nobody sees; rows of blank lines could push text out of view.
+    expect(cleanFeedback({ happened: `a\u3164\u2800\ufe01\u{e0101}${'\u200d\u200c'.repeat(9)}b\n\u00a0\n\u00a0\n\u00a0\nc ❤️‍🔥` }).happened).toBe('ab\n\nc ❤️‍🔥');
     expect(cleanFeedback({ title: 'a\u202eb\u200b\u0007c\n  d' }).title).toBe('abc d');
     expect(cleanFeedback({ happened: 'one\r\n\r\n\r\n\r\ntwo  \nthree 👩‍👧' }).happened).toBe('one\n\ntwo\nthree 👩‍👧');
     const long = cleanFeedback({ title: 'x'.repeat(500), happened: '😀'.repeat(2000) });
@@ -47,6 +56,10 @@ describe('the text of a report', () => {
     expect(long.happened.length).toBeLessThanOrEqual(MAX_FEEDBACK.happened);
     expect(() => encodeURIComponent(long.happened)).not.toThrow();
     for (const bad of [null, 7, 'x', { title: 3, happened: ['a'] }]) expect(cleanFeedback(bad)).toEqual({ title: '', happened: '', wanted: '', about: '' });
+    // Hostile lengths and shapes take no time.
+    const t0 = performance.now();
+    for (const x of ['a.', ' ', 'a ', '/Users/a ', '\\ ', '@', '-----BEGIN A-----', '~', "'/tmp/a"]) cleanFeedback({ title: x.repeat(100_000), happened: x.repeat(100_000), wanted: x.repeat(100_000) });
+    expect(performance.now() - t0).toBeLessThan(3000);
     // Cleaning again changes nothing: the card and the link show the same words.
     const once = cleanFeedback({ ...report, happened: '/Users/ann/a.mov @bob' });
     expect(cleanFeedback(once)).toEqual(once);
@@ -134,7 +147,7 @@ describe('write_feedback', () => {
 
   it('its skill says the rules that keep it quiet, private and in the hands of the person', () => {
     const skill = shippedSkills().find((s) => s.name === 'feedback')!;
-    for (const w of ['Do not offer', 'only after a yes', 'Never post it yourself', 'Names of files, folders and projects', 'security/advisories/new']) expect(skill.body, w).toContain(w);
+    for (const w of ['Do not offer', 'only after a yes', 'Never post it on your own', 'Names of files, folders and projects', 'security/advisories/new']) expect(skill.body, w).toContain(w);
   });
 });
 

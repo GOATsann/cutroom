@@ -1298,6 +1298,7 @@ export const FEEDBACK = {
   openTip: 'Opens the form in your browser with this text in it',
   edit: 'Edit',
   done: 'Done',
+  cancel: 'Cancel',
   copy: 'Copy',
   drop: 'No thanks',
   opened: 'Opened on GitHub. Submit it there to post it.',

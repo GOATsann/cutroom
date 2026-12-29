@@ -37,6 +37,8 @@ Write as the person, in the first person, in their words. Plain sentences, no he
 - **happened**: what they were doing, what they did in Cutroom, and what was hard, wrong or missing. Give the real example with its numbers (14 titles, three times by hand). For something that works wrong: the steps, what they expected, what they got, and an error message word for word.
 - **wanted**: how they would like it to work, only if they said so or it follows directly from what they said. Leave it out rather than invent a design.
 
+Write only what they said or what you both saw. Never add a feeling, a reason or a step they did not tell you, and never write "I didn't know" for them. Say that Cutroom has no way to do something only if you checked; else "I did not find a way".
+
 Keep it under 150 words unless steps need more. One problem in one report. Say what happened, not what you guess about the cause; if you saw something in a tool's result that helps ("the export stopped at 40%"), say it as a fact you saw.
 
 ## What to leave out
@@ -56,7 +58,7 @@ If the problem can't be explained without one of these, say it in general words.
 - Anywhere else, show the person the whole text of the report and then the link. The link opens GitHub with the form filled in; they press the button there. Say that it will be public and that they need a GitHub account.
 - If they want a change, call `write_feedback` again with the new text.
 
-Never post it yourself: not with a terminal command, a GitHub tool or a browser, also when you could. Never say that it was sent.
+Never post it on your own: not with a terminal command, a GitHub tool or a browser, also when you could. Their yes to a report is a yes to writing it. Only if they read the text and then tell you in so many words to post it for them with a tool of theirs, that is their choice, and their tool asks for permission as usual. Never say that it was sent when it was not.
 
 ## A security problem
 

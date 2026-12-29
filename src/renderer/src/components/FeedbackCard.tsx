@@ -9,8 +9,11 @@ interface Kept {
   state: 'draft' | 'filled' | 'copied' | 'dropped';
 }
 
-/** What the person did with each report, by its card: closing the panel or scrolling away loses no text. */
+/** What the person did with each report, by the call that wrote it: closing the panel or opening the chat again loses no text. */
 const kept = new Map<string, Kept>();
+
+/** The call's own id: a card in a chat that was opened again has another id around it. */
+const callId = (card: string) => /toolu_\w+/.exec(card)?.[0] ?? card;
 
 /** The report in write_feedback's answer (its first line; Claude Code can add lines after it), or null. */
 export function reportOf(result: string | undefined): FeedbackReport | null {
@@ -24,7 +27,8 @@ export function reportOf(result: string | undefined): FeedbackReport | null {
 }
 
 /** A report about Cutroom that Claude wrote: the person reads it, changes it, and opens it on GitHub, where they post it. */
-export function FeedbackCard({ id, state, result, onNotice }: { id: string; state: 'running' | 'done' | 'error'; result?: string; onNotice(text: string): void }) {
+export function FeedbackCard({ id: card, state, result, onNotice }: { id: string; state: 'running' | 'done' | 'error'; result?: string; onNotice(text: string): void }) {
+  const id = callId(card);
   const written = state === 'done' ? reportOf(result) : null;
   const [now, setNow] = useState<Kept | null>(() => kept.get(id) ?? null);
   const [editing, setEditing] = useState<FeedbackReport | null>(null);
@@ -139,9 +143,14 @@ export function FeedbackCard({ id, state, result, onNotice }: { id: string; stat
       )}
       <div className="feedback-actions">
         {editing ? (
-          <Button size="sm" variant="primary" disabled={!feedbackReady(editing)} onClick={() => (document.getElementById(field) as HTMLFormElement | null)?.requestSubmit()} testId="feedback-done">
-            {FEEDBACK.done}
-          </Button>
+          <>
+            <Button size="sm" variant="primary" disabled={!feedbackReady(editing)} onClick={() => (document.getElementById(field) as HTMLFormElement | null)?.requestSubmit()} testId="feedback-done">
+              {FEEDBACK.done}
+            </Button>
+            <Button size="sm" onClick={() => setEditing(null)} testId="feedback-cancel">
+              {FEEDBACK.cancel}
+            </Button>
+          </>
         ) : (
           <>
             <Button size="sm" variant={cur.state === 'draft' ? 'primary' : 'secondary'} disabled={busy} label={FEEDBACK.openTip} onClick={() => void openForm()} testId="feedback-open">

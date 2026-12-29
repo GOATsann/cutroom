@@ -903,8 +903,8 @@ sends nothing. The person posts it, as a public issue on GitHub:
 
 The link opens the issue form of this repository (`.github/ISSUE_TEMPLATE/agent_feedback.yml`) with the fields
 filled in; `src/shared/feedback.ts` makes it, and the button in the card can open nothing else. Cutroom writes
-the line with the version, the system and the agent's name. It takes out paths, email addresses, keys and the
-`@` of names; the skill tells the agent to leave out names, files and what the footage shows. A report that is
+the line with the version, the system and the agent's name. It takes out the paths, email addresses and keys it
+recognizes, and the `@` of names; the skill tells the agent to leave out names, files and what the footage shows. A report that is
 too long for a link opens with its title, and the chat copies the text.
 
 The skill `feedback` says when to offer a report and how to write it. Turned off in Settings > Agents > Skills,
