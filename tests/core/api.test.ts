@@ -427,7 +427,7 @@ describe('api_docs', () => {
     expect(MAX_PAGE_CHARS).toBeLessThanOrEqual(40_000);
     const tool = TOOLS.find((t) => t.name === 'api_docs')!;
     const pages = (tool.shape.page as unknown as { unwrap(): { options: string[] } }).unwrap().options;
-    expect(pages.filter((p) => p !== 'editing').sort()).toEqual(Object.keys(API_PAGES).sort());
+    expect([...pages].sort()).toEqual(Object.keys(API_PAGES).sort());
     for (const page of [undefined, ...pages]) {
       const r = await tool.run(page ? { page } : {}, {} as ToolEnv);
       const text = (r.content[0] as { text: string }).text;

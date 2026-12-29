@@ -167,6 +167,7 @@ const bridge: CutroomBridge = {
   agentCopy: (what) => ipcRenderer.invoke('agent:copy', what === 'url' || what === 'command' ? what : 'token'),
   agentNewToken: () => ipcRenderer.invoke('agent:newToken'),
   agentsList: () => ipcRenderer.invoke('agents:list'),
+  skillsList: () => ipcRenderer.invoke('skills:list'),
   agentsCreate: (name, client) => ipcRenderer.invoke('agents:create', String(name).slice(0, 200), String(client).slice(0, 20)),
   agentsRename: (id, name) => ipcRenderer.invoke('agents:rename', String(id).slice(0, 40), String(name).slice(0, 200)),
   agentsRevoke: (id) => ipcRenderer.invoke('agents:revoke', String(id).slice(0, 40)),
