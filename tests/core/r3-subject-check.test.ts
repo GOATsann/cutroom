@@ -35,7 +35,7 @@ import { chatSystemPrompt } from '../../src/agent/chat';
 import { EDITING_GUIDE_DOC, EDITING_GUIDE_PROMPT } from '../../src/agent/editingGuide';
 import { MCP_INSTRUCTIONS } from '../../src/agent/mcpServer';
 import { TOOLS, type ToolEnv } from '../../src/agent/tools';
-import { API_DOCS } from '../../src/api/apiDocs.generated';
+import { API_DOCS, API_PAGES } from '../../src/api/apiDocs.generated';
 import { AgentService } from '../../src/agent/service';
 import { EditorHost } from '../../src/agent/editorHost';
 import type { SubjectSource } from '../../src/agent/subjects';
@@ -395,7 +395,7 @@ describe('the editing guide', () => {
     const tool = TOOLS.find((t) => t.name === 'api_docs')!;
     const read = async (args: Record<string, unknown>) => ((await tool.run(args, {} as ToolEnv)).content[0] as { text: string }).text;
     expect(await read({ page: 'editing' })).toBe(EDITING_GUIDE_DOC);
-    expect(await read({})).toBe(API_DOCS);
+    expect(await read({})).toBe(API_PAGES.api);
     expect(tool.description).toContain('page: "editing"');
     // The API reference does not carry the guide (its own size budget is untouched).
     expect(API_DOCS).not.toContain('# Editing guide');

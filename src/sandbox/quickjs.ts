@@ -141,7 +141,9 @@ function prelude(methods: string[], maxPending: number): string {
         if (typeof key !== 'string' || key in target || key === 'then' || key === 'toJSON') return Reflect.get(target, key, receiver);
         let best = names[0];
         for (const n of names) if (distance(key, n) < distance(key, best)) best = n;
-        throw new TypeError("Unknown method '" + prefix + key + "'. Did you mean '" + prefix + best + "'? Every method is listed in api_docs.");
+        // Only a near miss is a misspelling: a far guess ('read' for 'clip') would send the script the wrong way.
+        const near = distance(key, best) <= Math.max(1, Math.floor(key.length / 3)) || key.toLowerCase().includes(best.toLowerCase());
+        throw new TypeError("Unknown method '" + prefix + key + "'. " + (near ? "Did you mean '" + prefix + best + "'? " : '') + (!prefix ? "cutroom.project() reads the project (its clips, tracks and media). " : '') + "Every method is listed in api_docs.");
       },
       set() { return false; },
       defineProperty() { return false; },
