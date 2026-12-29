@@ -15,6 +15,7 @@ import { LocalFfmpegTarget } from '../main/export/target';
 import { FORMAT_WHITELIST, findTool, probeSlot } from '../main/ffprobe';
 import { spawnTool } from '../main/guardedSpawn';
 import { HeifError, probeMediaFile, readablePath } from '../main/heif';
+import { ffmpegErrorText } from '../main/ffmpegError';
 import { ToneMapUnavailable, toneMapFor, type ToneMap } from '../main/tonemap';
 import { TIME_SLACK, composeSheet, flatten, frameOnScreen, fullSize, planSheets, sampleTimes, timeLabel, type Sample } from './footageSheet';
 import { runFfmpeg } from './mediaOps';
@@ -224,7 +225,7 @@ function grab(args: string[], bytes: number, signal?: AbortSignal): Promise<Buff
       if (signal?.aborted) return resolve(CANCELED);
       const whole = Math.floor(total / bytes);
       if (whole > 0) return resolve(Buffer.concat(chunks).subarray((whole - 1) * bytes, whole * bytes));
-      resolve(code === 0 ? EMPTY : `ffmpeg failed: ${err.trim().split('\n').slice(-2).join(' ').slice(0, 300) || 'it stopped'}`);
+      resolve(code === 0 ? EMPTY : `ffmpeg failed: ${ffmpegErrorText(err, 300) || 'it stopped'}`);
     };
     child.on('error', () => finish(1));
     child.on('close', finish);

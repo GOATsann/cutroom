@@ -4,6 +4,7 @@ import { basename, extname, isAbsolute, join, sep } from 'node:path';
 import { CommandError, type MediaItem, type MediaKind } from '../core';
 import type { MediaOperation } from '../api/types';
 import { FORMAT_WHITELIST, findTool } from '../main/ffprobe';
+import { FfmpegStderr, ffmpegErrorText } from '../main/ffmpegError';
 import { spawnTool } from '../main/guardedSpawn';
 
 /**
@@ -156,10 +157,8 @@ export function runFfmpeg(args: string[], timeoutMs: number, signal?: AbortSigna
   if (signal?.aborted) return Promise.resolve('Canceled.');
   return new Promise((resolve) => {
     const child = spawnTool(ffmpeg, args, { stdio: ['ignore', 'ignore', 'pipe'] });
-    let err = '';
-    child.stderr.on('data', (d: Buffer) => {
-      if (err.length < 4000) err += d.toString();
-    });
+    const err = new FfmpegStderr();
+    child.stderr.on('data', (d: Buffer) => err.add(d));
     const timer = setTimeout(() => child.kill('SIGKILL'), Math.min(2_147_483_647, timeoutMs));
     const onAbort = () => child.kill('SIGKILL');
     signal?.addEventListener('abort', onAbort);
@@ -169,7 +168,7 @@ export function runFfmpeg(args: string[], timeoutMs: number, signal?: AbortSigna
       resolve(signal?.aborted ? 'Canceled.' : msg);
     };
     child.on('error', (e) => finish(e.message));
-    child.on('close', (code, sig) => finish(code === 0 ? null : sig === 'SIGKILL' ? 'The media operation took too long and was stopped.' : `ffmpeg failed: ${err.trim().split('\n').slice(-2).join(' ').slice(0, 300)}`));
+    child.on('close', (code, sig) => finish(code === 0 ? null : sig === 'SIGKILL' ? 'The media operation took too long and was stopped.' : `ffmpeg failed: ${ffmpegErrorText(err.text(), 300) || `exit code ${code}`}`));
   });
 }
 
