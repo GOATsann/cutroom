@@ -12,6 +12,7 @@ The first public version.
 
 ### Added
 
+- A phone clip recorded with spatial audio (its first sound stream is one ffmpeg cannot read) is read by its stereo stream everywhere, not only in the export: the waveform, speech-to-text, beats, line up by sound, the sound at a cut, Enhance voice, media operations, speed copies and chat attachments. The codec shown for the clip is that stream's. Files with one sound stream are read as before.
 - Export: a zoom or push-in on a clip that also fades to black, has a drop shadow or a mask renders (it stopped with "Invalid argument").
 - Export: a phone clip recorded with spatial audio exports. Its first sound stream is one ffmpeg cannot read, and that stopped the whole export; the stereo stream beside it is used.
 - Claude's preview of a range that starts right at a transition renders (it was refused as a damaged project).

@@ -1,6 +1,7 @@
 import { isAbsolute } from 'node:path';
 import { FORMAT_WHITELIST, findTool } from './ffprobe';
 import { spawnTool } from './guardedSpawn';
+import { soundMap } from './soundStream';
 
 /** Peaks per second of sound: enough for a clear waveform at any zoom we draw. */
 export const PEAKS_PER_SECOND = 50;
@@ -17,7 +18,7 @@ export interface Waveform {
 }
 
 /** ffmpeg arguments: decode a local file's sound to low-rate mono 16-bit samples on stdout. */
-export function waveformArgs(absPath: string): string[] {
+export function waveformArgs(absPath: string, sound: readonly string[] = []): string[] {
   if (!isAbsolute(absPath)) throw new Error('ffmpeg needs an absolute path.');
   return [
     '-v', 'error',
@@ -27,6 +28,8 @@ export function waveformArgs(absPath: string): string[] {
     '-i', `file:${absPath}`,
     '-t', String(MAX_SECONDS),
     '-vn', '-sn', '-dn',
+    // Which sound stream, when it is not the file's first (soundStream.ts soundMap).
+    ...sound,
     '-ac', '1',
     '-ar', String(SAMPLE_RATE),
     '-f', 's16le',
@@ -67,15 +70,17 @@ export class PeakCollector {
 }
 
 /** Decode a file's sound with ffmpeg (from PATH, like ffprobe) and return its peaks; null when it cannot. */
-export function readWaveform(path: string, signal?: AbortSignal): Promise<Waveform | null> {
+export async function readWaveform(path: string, signal?: AbortSignal): Promise<Waveform | null> {
+  const ffmpeg = findTool('ffmpeg');
+  if (!ffmpeg || !isAbsolute(path) || signal?.aborted) return null;
+  const sound = await soundMap(path);
   return new Promise((resolve) => {
-    const ffmpeg = findTool('ffmpeg');
-    if (!ffmpeg || !isAbsolute(path) || signal?.aborted) {
+    if (signal?.aborted) {
       resolve(null);
       return;
     }
     const collector = new PeakCollector();
-    const child = spawnTool(ffmpeg, waveformArgs(path), { stdio: ['ignore', 'pipe', 'ignore'] });
+    const child = spawnTool(ffmpeg, waveformArgs(path, sound), { stdio: ['ignore', 'pipe', 'ignore'] });
     const timer = setTimeout(() => child.kill('SIGKILL'), TIMEOUT_MS);
     const onAbort = () => child.kill('SIGKILL');
     signal?.addEventListener('abort', onAbort);

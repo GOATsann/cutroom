@@ -117,6 +117,46 @@ export function pickFps(avg: string | undefined, base: string | undefined): numb
   return undefined;
 }
 
+/** The audio codecs in `ffmpeg -codecs` that have a decoder (a line reads " DEA.L. aac   AAC (...)"). */
+export function parseAudioDecoders(codecs: string): Set<string> {
+  const out = new Set<string>();
+  for (const line of codecs.split('\n')) {
+    const m = /^\s*D[E.]A[I.][L.][S.]\s+(\S+)/.exec(line);
+    if (m) out.add(m[1]);
+  }
+  return out;
+}
+
+const decodersAsked = new Map<string, Promise<ReadonlySet<string> | null>>();
+onToolsChanged(() => decodersAsked.clear());
+
+/** The audio codecs this ffmpeg can decode, asked once per ffmpeg; null when it does not say. */
+export function audioDecoders(ffmpeg: string | null = findTool('ffmpeg')): Promise<ReadonlySet<string> | null> {
+  if (!ffmpeg) return Promise.resolve(null);
+  let known = decodersAsked.get(ffmpeg);
+  if (!known) {
+    known = new Promise((resolve) => {
+      execFile(ffmpeg, ['-hide_banner', '-v', 'error', '-codecs'], { timeout: 15_000, maxBuffer: 4 * 1024 * 1024, windowsHide: true }, (err, stdout) => {
+        const found = err ? null : parseAudioDecoders(stdout);
+        resolve(found?.size ? found : null);
+      });
+    });
+    decodersAsked.set(ffmpeg, known);
+  }
+  return known;
+}
+
+/**
+ * The sound stream to read, counted among a file's audio streams: the first one with a decoder
+ * (soundStream.ts says why). 0 (the first) when every stream can be decoded, when none can (ffmpeg
+ * then names the codec in its error), and when the decoders are not known.
+ */
+export function pickSoundStream(streams: readonly { codec_name?: string }[], decoders: ReadonlySet<string> | null): number {
+  if (!decoders) return 0;
+  const first = streams.findIndex((s) => s.codec_name !== undefined && decoders.has(s.codec_name));
+  return Math.max(0, first);
+}
+
 interface FfprobeStream extends HdrStream {
   codec_type?: string;
   codec_name?: string;
@@ -144,10 +184,15 @@ export function streamRotation(s: FfprobeStream | undefined): number {
   return (((Math.round(raw / 90) * 90) % 360) + 360) % 360;
 }
 
-export function parseProbe(json: FfprobeOutput): { kind: MediaKind; probe: ProbeInfo } | null {
+/**
+ * `decoders`: the audio codecs ffmpeg can decode (audioDecoders), so the audio codec reported is the
+ * one of the stream Cutroom reads (pickSoundStream), not always the file's first.
+ */
+export function parseProbe(json: FfprobeOutput, decoders: ReadonlySet<string> | null = null): { kind: MediaKind; probe: ProbeInfo } | null {
   const streams = json.streams ?? [];
   const video = streams.find((s) => s.codec_type === 'video' && !s.disposition?.attached_pic);
-  const audio = streams.find((s) => s.codec_type === 'audio');
+  const sounds = streams.filter((s) => s.codec_type === 'audio');
+  const audio = sounds[pickSoundStream(sounds, decoders)];
   if (!video && !audio) return null;
   const durationSec = Number(json.format?.duration ?? video?.duration ?? audio?.duration ?? 0);
   const rotation = streamRotation(video);
@@ -214,10 +259,16 @@ export function probeFile(path: string): Promise<ProbeResult> {
         return;
       }
       try {
-        const parsed = parseProbe(JSON.parse(stdout));
-        if (!parsed) resolve({ path, ok: false, name, error: 'No video or audio in this file.' });
-        else if (!(parsed.probe.durationSec > 0)) resolve({ path, ok: false, name, error: 'This file has no duration.' });
-        else resolve({ path, ok: true, name, ...parsed });
+        const json = JSON.parse(stdout) as FfprobeOutput;
+        const answer = (decoders: ReadonlySet<string> | null) => {
+          const parsed = parseProbe(json, decoders);
+          if (!parsed) resolve({ path, ok: false, name, error: 'No video or audio in this file.' });
+          else if (!(parsed.probe.durationSec > 0)) resolve({ path, ok: false, name, error: 'This file has no duration.' });
+          else resolve({ path, ok: true, name, ...parsed });
+        };
+        // More than one sound stream: which of them is read depends on what ffmpeg can decode.
+        if ((json.streams ?? []).filter((s) => s.codec_type === 'audio').length > 1) void audioDecoders().then(answer, () => answer(null));
+        else answer(null);
       } catch {
         resolve({ path, ok: false, name, error: 'ffprobe returned output that could not be read.' });
       }

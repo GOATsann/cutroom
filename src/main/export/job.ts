@@ -263,11 +263,12 @@ export async function runExport(input: ExportJobInput, target: RenderTarget, eve
       }
     }
     // The sound of each file is its first stream ffmpeg can decode (soundStream.ts): not always the first.
+    // (Asked once per file: a look_at_footage sheet runs this for every frame.)
     const soundStreams = new Map<string, number>();
     for (const m of doc.media) {
       if (m.kind === 'image' || !m.probe.hasAudio || !doc.clips.some((c) => c.mediaId === m.id)) continue;
       if (signal.aborted) throw new Error('Export canceled.');
-      const stream = await soundStreamOf(m.path);
+      const stream = await soundStreamOf(m.path, input.stamps.get(m.path));
       if (stream > 0) soundStreams.set(m.id, stream);
     }
     // Audio kit: ducking envelopes and Enhance voice copies (only when the project uses them).

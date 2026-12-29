@@ -3,6 +3,7 @@ import { cpus } from 'node:os';
 import { join } from 'node:path';
 import { killLeftover, spawnGuarded } from '../guardedSpawn';
 import { FORMAT_WHITELIST } from '../ffprobe';
+import { soundMap } from '../soundStream';
 import { STT_MODELS, type SttModelId } from './assets';
 import type { TranscriptWord } from '../../core/captions';
 
@@ -184,6 +185,17 @@ function runGuarded(tool: string, args: string[], cwd: string, pidName: string, 
   });
 }
 
+/**
+ * ffmpeg arguments: the sound of a file (or of [from, to) seconds of it) as the 16 kHz mono WAV whisper
+ * reads. `sound`: which sound stream, when it is not the file's first (soundStream.ts soundMap).
+ */
+export function speechWavArgs(file: string, wav: string, from: number | undefined, to: number | undefined, sound: readonly string[] = []): string[] {
+  const span: string[] = [];
+  if (from !== undefined && from > 0) span.push('-ss', from.toFixed(3));
+  if (to !== undefined) span.push('-t', Math.max(0.05, to - (from ?? 0)).toFixed(3));
+  return ['-v', 'error', '-nostdin', ...span, '-protocol_whitelist', 'file', '-format_whitelist', FORMAT_WHITELIST, '-i', `file:${file}`, '-vn', ...sound, '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', '-y', wav];
+}
+
 /** Seconds from whisper's printed segment times ("[00:00:03.060 --> 00:00:03.340]"). */
 function lastPrintedTime(text: string): number | null {
   let best: number | null = null;
@@ -202,10 +214,7 @@ export async function transcribe(r: TranscribeRequest): Promise<TranscribeResult
   }
   try {
     const wav = join(work, 'in.wav');
-    const span: string[] = [];
-    if (r.from !== undefined && r.from > 0) span.push('-ss', r.from.toFixed(3));
-    if (r.to !== undefined) span.push('-t', Math.max(0.05, r.to - (r.from ?? 0)).toFixed(3));
-    const ff = await runGuarded(r.ffmpeg, ['-v', 'error', '-nostdin', ...span, '-protocol_whitelist', 'file', '-format_whitelist', FORMAT_WHITELIST, '-i', `file:${r.file}`, '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', '-y', wav], work, 'ffmpeg.pid', { signal: r.signal, stallMs: 120_000 });
+    const ff = await runGuarded(r.ffmpeg, speechWavArgs(r.file, wav, r.from, r.to, await soundMap(r.file)), work, 'ffmpeg.pid', { signal: r.signal, stallMs: 120_000 });
     if (r.signal?.aborted) throw new TranscribeError('Stopped.', 'stopped');
     if (ff.code !== 0) throw new TranscribeError("Couldn't read the audio of this clip.", 'audio');
     const size = await stat(wav).then((s) => s.size).catch(() => 0);

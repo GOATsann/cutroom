@@ -4,6 +4,7 @@ import { basename, extname, isAbsolute, join } from 'node:path';
 import { FORMAT_WHITELIST, findTool } from './ffprobe';
 import { spawnTool } from './guardedSpawn';
 import { isHeifPath, stillCopyFor } from './heif';
+import { soundMap } from './soundStream';
 
 /**
  * Chat attachments: reference files for the chat. Claude cannot
@@ -175,7 +176,7 @@ async function thumbOf(file: string): Promise<string | undefined> {
 
 /** Loudness each second (RMS dB) of the first 10 minutes. */
 async function loudness(ffmpeg: string, path: string, seconds: number, signal?: AbortSignal): Promise<number[]> {
-  const r = await run(ffmpeg, [...inputArgs(path), '-t', String(seconds), '-i', `file:${path}`, '-vn', '-af', 'astats=metadata=1:reset=1:length=1,ametadata=print:key=lavfi.astats.Overall.RMS_level', '-f', 'null', '-'], signal);
+  const r = await run(ffmpeg, [...inputArgs(path), '-t', String(seconds), '-i', `file:${path}`, '-vn', ...(await soundMap(path)), '-af', 'astats=metadata=1:reset=1:length=1,ametadata=print:key=lavfi.astats.Overall.RMS_level', '-f', 'null', '-'], signal);
   if (!r.ok) return [];
   return [...r.err.matchAll(/lavfi\.astats\.Overall\.RMS_level=(-?[\d.]+|-inf)/g)].map((m) => (m[1] === '-inf' ? -90 : Math.round(Number(m[1]))));
 }

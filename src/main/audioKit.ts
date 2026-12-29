@@ -14,6 +14,7 @@ import { soundEffect, soundEffectFile } from '../shared/sfx';
 import { FORMAT_WHITELIST, findTool } from './ffprobe';
 import { spawnTool } from './guardedSpawn';
 import { pruneProxies } from './reverseProxy';
+import { soundMap, soundStreamOf } from './soundStream';
 
 /** Longest stretch decoded for voice detection (4 hours) and for beats (10 minutes). */
 const SPEECH_MAX_SEC = 4 * 3600;
@@ -102,14 +103,20 @@ export class SharedJobs<T> {
  * DECODE_MAX_MS, or on the signal. Resolves true when it finished. `keepTime` fills in a late start
  * and gaps with silence, so sample n is always the sound at n / sampleRate in the file.
  */
-function decodeStream(path: string, sampleRate: number, maxSec: number, onData: (samples: Float32Array) => void, signal?: AbortSignal, keepTime = false): Promise<boolean> {
+/** ffmpeg arguments of decodeStream. `sound`: which sound stream, when it is not the file's first (soundStream.ts soundMap). */
+export function decodeArgs(path: string, sampleRate: number, maxSec: number, keepTime: boolean, sound: readonly string[] = []): string[] {
+  return ['-v', 'error', '-nostdin', '-protocol_whitelist', 'file', '-format_whitelist', FORMAT_WHITELIST, '-i', `file:${path}`, '-t', String(maxSec), '-vn', '-sn', '-dn', ...sound, ...(keepTime ? ['-af', 'aresample=async=1:first_pts=0'] : []), '-ac', '1', '-ar', String(sampleRate), '-f', 'f32le', 'pipe:1'];
+}
+
+async function decodeStream(path: string, sampleRate: number, maxSec: number, onData: (samples: Float32Array) => void, signal?: AbortSignal, keepTime = false): Promise<boolean> {
+  const ffmpeg = findTool('ffmpeg');
+  if (!ffmpeg || !isAbsolute(path) || signal?.aborted) return false;
+  const args = decodeArgs(path, sampleRate, maxSec, keepTime, await soundMap(path));
   return new Promise((done) => {
-    const ffmpeg = findTool('ffmpeg');
-    if (!ffmpeg || !isAbsolute(path) || signal?.aborted) {
+    if (signal?.aborted) {
       done(false);
       return;
     }
-    const args = ['-v', 'error', '-nostdin', '-protocol_whitelist', 'file', '-format_whitelist', FORMAT_WHITELIST, '-i', `file:${path}`, '-t', String(maxSec), '-vn', '-sn', '-dn', ...(keepTime ? ['-af', 'aresample=async=1:first_pts=0'] : []), '-ac', '1', '-ar', String(sampleRate), '-f', 'f32le', 'pipe:1'];
     const child = spawnTool(ffmpeg, args, { stdio: ['ignore', 'pipe', 'ignore'] });
     let carry: Buffer | null = null;
     let stall = setTimeout(() => child.kill('SIGKILL'), STALL_MS);
@@ -292,11 +299,11 @@ export function enhanceDelay(): Promise<number> {
  * The ffmpeg arguments of an Enhance voice copy: the file's sound at 48 kHz through ENHANCE_FILTERS,
  * then `delay` samples taken off its start (and added at its end), so every sound stays at its time.
  */
-export function enhanceArgs(input: string, output: string, delay: number): string[] {
+export function enhanceArgs(input: string, output: string, delay: number, stream = 0): string[] {
   if (!isAbsolute(input) || !isAbsolute(output)) throw new Error('ffmpeg needs absolute paths.');
   const d = Math.max(0, Math.round(delay));
   const realign = d > 0 ? [`apad=pad_len=${d}`, `atrim=start_sample=${d}`, 'asetpts=PTS-STARTPTS'] : [];
-  return ['-v', 'error', '-nostdin', '-y', '-protocol_whitelist', 'file', '-format_whitelist', FORMAT_WHITELIST, '-i', `file:${input}`, '-map', '0:a:0', '-vn', '-af', [`aresample=${ENHANCE_RATE}`, ...ENHANCE_FILTERS, ...realign].join(','), ...ENHANCE_OUTPUT, `file:${output}`];
+  return ['-v', 'error', '-nostdin', '-y', '-protocol_whitelist', 'file', '-format_whitelist', FORMAT_WHITELIST, '-i', `file:${input}`, '-map', `0:a:${stream}`, '-vn', '-af', [`aresample=${ENHANCE_RATE}`, ...ENHANCE_FILTERS, ...realign].join(','), ...ENHANCE_OUTPUT, `file:${output}`];
 }
 
 /** The copy's file name: the file's identity, the filters, the output settings and the version (any change makes a new copy). */
@@ -323,10 +330,12 @@ export function enhancedCopy(path: string, stamp: string, dir: string, signal?: 
       const ffmpeg = findTool('ffmpeg');
       if (!ffmpeg || s.aborted) return null;
       const delay = await enhanceDelay();
+      // The file's sound: its first stream that can be decoded (soundStream.ts).
+      const stream = await soundStreamOf(path, stamp);
       await mkdir(dir, { recursive: true });
       const part = `${out}.${randomBytes(4).toString('hex')}.part.flac`;
       const ok = await new Promise<boolean>((done) => {
-        const child = spawnTool(ffmpeg, enhanceArgs(path, part, delay), { stdio: ['ignore', 'ignore', 'ignore'] });
+        const child = spawnTool(ffmpeg, enhanceArgs(path, part, delay, stream), { stdio: ['ignore', 'ignore', 'ignore'] });
         const timer = setTimeout(() => child.kill('SIGKILL'), ENHANCE_TIMEOUT_MS);
         const onAbort = () => child.kill('SIGKILL');
         s.addEventListener('abort', onAbort);

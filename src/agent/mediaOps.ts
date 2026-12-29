@@ -6,6 +6,7 @@ import type { MediaOperation } from '../api/types';
 import { FORMAT_WHITELIST, findTool } from '../main/ffprobe';
 import { FfmpegStderr, ffmpegErrorText } from '../main/ffmpegError';
 import { spawnTool } from '../main/guardedSpawn';
+import { soundStreamOf } from '../main/soundStream';
 
 /**
  * Media functions for agents: a FIXED list of ffmpeg operations. An agent
@@ -79,7 +80,7 @@ const AUDIO_OUT = ['-c:a', 'aac', '-b:a', '192k', '-ar', '48000'];
  * paths). Throws CommandError for an unknown operation, bad parameters, or
  * media the operation does not fit.
  */
-export function deriveArgs(media: Pick<MediaItem, 'kind' | 'probe'>, operation: unknown, rawParams: unknown, input: string, output: string): DerivePlan {
+export function deriveArgs(media: Pick<MediaItem, 'kind' | 'probe'>, operation: unknown, rawParams: unknown, input: string, output: string, soundStream = 0): DerivePlan {
   if (!isAbsolute(input) || !isAbsolute(output)) throw new Error('ffmpeg needs absolute paths.');
   if (typeof operation !== 'string' || !(MEDIA_OPERATIONS as readonly string[]).includes(operation)) {
     fail(`Unknown media operation "${String(operation).slice(0, 30)}". Use one of: ${MEDIA_OPERATIONS.join(', ')}.`);
@@ -95,39 +96,41 @@ export function deriveArgs(media: Pick<MediaItem, 'kind' | 'probe'>, operation: 
   const still = media.kind === 'image' ? ['-pattern_type', 'none'] : [];
   const head = ['-v', 'error', '-nostdin', '-n', '-protocol_whitelist', 'file', '-format_whitelist', FORMAT_WHITELIST, ...still, '-i', `file:${input}`, '-sn', '-dn', '-map_metadata', '-1', '-fs', String(MAX_DERIVE_FILE_BYTES)];
   const out = `file:${output}`;
+  // The file's sound: its first stream that can be decoded (main/soundStream.ts), the first for most files.
+  const sound = `0:a:${soundStream}`;
   switch (operation as MediaOperation) {
     case 'color': {
       onlyKeys(params, ['brightness', 'contrast', 'saturation', 'gamma'], 'color');
       if (!isVideo) fail('color works on video files (for images and quick looks use cutroom.setColor).');
       const eq = `eq=brightness=${f(num(params, 'brightness', -1, 1, 0))}:contrast=${f(num(params, 'contrast', 0, 3, 1))}:saturation=${f(num(params, 'saturation', 0, 3, 1))}:gamma=${f(num(params, 'gamma', 0.1, 10, 1))}`;
-      return { ext: 'mp4', kind: 'video', args: [...head, '-map', '0:v:0', ...(hasAudio ? ['-map', '0:a:0?', '-c:a', 'copy'] : ['-an']), '-vf', eq, ...VIDEO_OUT, out] };
+      return { ext: 'mp4', kind: 'video', args: [...head, '-map', '0:v:0', ...(hasAudio ? ['-map', `${sound}?`, '-c:a', 'copy'] : ['-an']), '-vf', eq, ...VIDEO_OUT, out] };
     }
     case 'denoise': {
       onlyKeys(params, ['strength'], 'denoise');
       const s = strength(params);
       const v = { light: 'hqdn3d=2:1.5:3:2.25', medium: 'hqdn3d=4:3:6:4.5', strong: 'hqdn3d=8:6:12:9' }[s];
       const a = { light: 'afftdn=nr=6', medium: 'afftdn=nr=12', strong: 'afftdn=nr=20' }[s];
-      if (isVideo) return { ext: 'mp4', kind: 'video', args: [...head, '-map', '0:v:0', ...(hasAudio ? ['-map', '0:a:0?', '-af', a, ...AUDIO_OUT] : ['-an']), '-vf', v, ...VIDEO_OUT, out] };
-      if (hasAudio) return { ext: 'm4a', kind: 'audio', args: [...head, '-vn', '-map', '0:a:0', '-af', a, ...AUDIO_OUT, out] };
+      if (isVideo) return { ext: 'mp4', kind: 'video', args: [...head, '-map', '0:v:0', ...(hasAudio ? ['-map', `${sound}?`, '-af', a, ...AUDIO_OUT] : ['-an']), '-vf', v, ...VIDEO_OUT, out] };
+      if (hasAudio) return { ext: 'm4a', kind: 'audio', args: [...head, '-vn', '-map', sound, '-af', a, ...AUDIO_OUT, out] };
       return fail('denoise works on video and audio files.');
     }
     case 'stabilize': {
       onlyKeys(params, ['strength'], 'stabilize');
       if (!isVideo) fail('stabilize works on video files.');
       const r = { light: 16, medium: 32, strong: 64 }[strength(params)];
-      return { ext: 'mp4', kind: 'video', args: [...head, '-map', '0:v:0', ...(hasAudio ? ['-map', '0:a:0?', '-c:a', 'copy'] : ['-an']), '-vf', `deshake=rx=${r}:ry=${r}`, ...VIDEO_OUT, out] };
+      return { ext: 'mp4', kind: 'video', args: [...head, '-map', '0:v:0', ...(hasAudio ? ['-map', `${sound}?`, '-c:a', 'copy'] : ['-an']), '-vf', `deshake=rx=${r}:ry=${r}`, ...VIDEO_OUT, out] };
     }
     case 'loudness': {
       onlyKeys(params, ['target'], 'loudness');
       if (!hasAudio) fail('loudness needs a file with audio.');
       const af = `loudnorm=I=${f(num(params, 'target', -30, -5, -14))}:TP=-1.5:LRA=11`;
-      if (isVideo) return { ext: 'mp4', kind: 'video', args: [...head, '-map', '0:v:0', '-map', '0:a:0', '-c:v', 'copy', '-af', af, ...AUDIO_OUT, '-movflags', '+faststart', out] };
-      return { ext: 'm4a', kind: 'audio', args: [...head, '-vn', '-map', '0:a:0', '-af', af, ...AUDIO_OUT, out] };
+      if (isVideo) return { ext: 'mp4', kind: 'video', args: [...head, '-map', '0:v:0', '-map', sound, '-c:v', 'copy', '-af', af, ...AUDIO_OUT, '-movflags', '+faststart', out] };
+      return { ext: 'm4a', kind: 'audio', args: [...head, '-vn', '-map', sound, '-af', af, ...AUDIO_OUT, out] };
     }
     case 'extractAudio': {
       onlyKeys(params, [], 'extractAudio');
       if (!hasAudio) fail('This file has no audio to extract.');
-      return { ext: 'm4a', kind: 'audio', args: [...head, '-vn', '-map', '0:a:0', ...AUDIO_OUT, out] };
+      return { ext: 'm4a', kind: 'audio', args: [...head, '-vn', '-map', sound, ...AUDIO_OUT, out] };
     }
     case 'resize': {
       onlyKeys(params, ['width', 'height'], 'resize');
@@ -138,7 +141,7 @@ export function deriveArgs(media: Pick<MediaItem, 'kind' | 'probe'>, operation: 
       if (media.kind === 'image') return { ext: 'png', kind: 'image', args: [...head, '-frames:v', '1', '-vf', `scale=${w}:${h}`, '-f', 'image2', '-update', '1', '-c:v', 'png', out] };
       if (!isVideo) fail('resize works on video and image files.');
       if (w % 2 || h % 2) fail('Video sizes must be even numbers.');
-      return { ext: 'mp4', kind: 'video', args: [...head, '-map', '0:v:0', ...(hasAudio ? ['-map', '0:a:0?', '-c:a', 'copy'] : ['-an']), '-vf', `scale=${w}:${h}`, ...VIDEO_OUT, out] };
+      return { ext: 'mp4', kind: 'video', args: [...head, '-map', '0:v:0', ...(hasAudio ? ['-map', `${sound}?`, '-c:a', 'copy'] : ['-an']), '-vf', `scale=${w}:${h}`, ...VIDEO_OUT, out] };
     }
   }
   return fail('Unknown media operation.');
@@ -211,7 +214,7 @@ export async function deriveFile(media: MediaItem, operation: unknown, params: u
   const dir = await derivedFolder(projectDir);
   if ((await folderBytes(dir)) > MAX_DERIVED_FOLDER_BYTES) fail(`This project's media/derived folder is over ${MAX_DERIVED_FOLDER_BYTES / 1024 ** 3} GB. Remove files you no longer use before making more.`);
   const output = join(dir, derivedName(media.name, operation as string, probePlan.ext));
-  const plan = deriveArgs(media, operation, params, realInput, output);
+  const plan = deriveArgs(media, operation, params, realInput, output, media.kind !== 'image' && media.probe.hasAudio ? await soundStreamOf(realInput) : 0);
   const seconds = media.kind === 'image' ? 1 : media.probe.durationSec;
   const error = await runFfmpeg(plan.args, deriveTimeoutMs(operation as string, seconds), signal);
   if (error) {
