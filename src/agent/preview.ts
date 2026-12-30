@@ -244,6 +244,8 @@ export async function renderPreview(project: ProjectFile, req: PreviewRequest, e
   );
   const onAbort = () => job.cancel();
   env.signal?.addEventListener('abort', onAbort);
+  // Canceled while the parts before this were awaited: the event has passed and never comes again.
+  if (env.signal?.aborted) onAbort();
   let exportNotes: string[] | null;
   try {
     exportNotes = await job.promise;

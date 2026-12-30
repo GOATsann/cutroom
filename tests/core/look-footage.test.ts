@@ -10,7 +10,7 @@ import { LOOK_CACHE_RESULTS, LOOK_DEFAULT_FRAMES, LOOK_MAX_CUTS, LOOK_MAX_FRAMES
 import { CUT_LOUD_DB, cutFrames, cutLevelAsks, cutReport, timelineCuts } from '../../src/agent/footageCuts';
 import { CUT_SIDE_TILES, SHEET_MAX_PIXELS, SHEET_MAX_SIDE, composeCutSheet, composeSheet, cutSheetLayout, cutTilePlace, drawLabel, flatten, frameOnScreen, fullSize, imageTokens, labelWidth, planSheets, sampleTimes, sheetLayout, tilePlace, timeLabel } from '../../src/agent/footageSheet';
 import { LOOK_TOOL, MAX_LOOK_CHARS, cutsText, lookText } from '../../src/agent/lookTool';
-import type { PreviewEnv } from '../../src/agent/preview';
+import { renderPreview, type PreviewEnv } from '../../src/agent/preview';
 import { MAX_PROJECT_CHARS } from '../../src/agent/projectText';
 import { AgentService, MAX_WAITING_LOOKS } from '../../src/agent/service';
 import { TOOLS, type ToolEnv } from '../../src/agent/tools';
@@ -539,6 +539,24 @@ describe.skipIf(!hasFfmpeg)('looking at a timeline', () => {
     // Frames 0 to 59 of the file, a gap of one second, then frames 30 to 59 again.
     exec({ type: 'addClip', clip: { id: 'c1', trackId: 'v1', mediaId: 'm1', start: 0, in: 0, out: 60 } });
     exec({ type: 'addClip', clip: { id: 'c2', trackId: 'v1', mediaId: 'm1', start: 90, in: 30, out: 60, transitionIn: { kind: 'fadeBlack', length: 10 } } });
+  }, 60_000);
+
+  it('a cancel that lands just before the work is queued stops a look and a preview too', async () => {
+    // The moment between the last check and the queue: the cancel comes as the work is handed over.
+    const atQueue = (cache: string) => {
+      const stop = new AbortController();
+      const queue = new JobQueue(2);
+      const add = queue.add.bind(queue);
+      queue.add = ((...args: Parameters<typeof add>) => {
+        stop.abort();
+        return add(...args);
+      }) as typeof queue.add;
+      return env({ dir: cache, queue, signal: stop.signal });
+    };
+    const looks = join(dir, 'canceled-look');
+    expect(await message(look(ed, { media: 'm1' }, atQueue(looks)))).toMatch(/canceled/);
+    expect(readdirSync(looks)).toEqual([]);
+    expect(await message(renderPreview(ed.toFile(), { from: 0, to: 10, frames: 1 }, atQueue(join(dir, 'canceled-preview'))))).toMatch(/canceled/);
   }, 60_000);
 
   it('shows what the viewer sees at each time, in timeline time, with the clip there, and says what it leaves out', async () => {
