@@ -100,7 +100,7 @@ import { cleanMadeFor, safeZoneHandlers, safeZonesBrief } from './safeZonesApi';
 import { safeTextTransform } from '../core/safeZones';
 import { houseText, templateBrief } from '../core/templates';
 import { exportUpscaleNote } from '../shared/export';
-import { activeTimelineId, allTimelines, describeTimelineCommand, isTimelineCommand, timelineData, viewOf } from '../core/timelines';
+import { activeTimelineId, allTimelines, describeTimelineCommand, isTimelineCommand, sameTimeline, timelineData, timelineList, viewOf } from '../core/timelines';
 import type { AgentJobs } from '../agent/jobs';
 import type { AdjustmentInfo as RangeEditInfo, ClipInfo, CommentInfo, MediaInfo, MediaOperation, ProjectInfo, RemoveBackgroundInfo, TrackInfo, ViewInfo } from './types';
 
@@ -623,6 +623,12 @@ export class ScriptSession {
     if (!Array.isArray(args) || args.length > 8) fail('Arguments must be a list.');
     const result = await handler(...args);
     return result === undefined ? null : result;
+  }
+
+  /** The timelines this script changed, made or deleted (not the project's shared parts). */
+  get touchedTimelines(): string[] {
+    const ids = new Set([...timelineList(this.startDoc), ...timelineList(this.ed.doc)].map((t) => t.id));
+    return [...ids].filter((id) => !sameTimeline(this.startDoc, this.ed.doc, id));
   }
 
   /** The batch to commit, or null when the script changed nothing (view changes still apply). */

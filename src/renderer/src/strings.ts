@@ -1073,10 +1073,15 @@ export const CHAT_NAME = {
 /** A turn the person stopped with Stop: a quiet line, not an error. */
 export const CHAT_STOPPED = 'You stopped Claude.';
 
+/** The status chip while Claude's helper agents work. */
+export const CHAT_HELPERS = (n: number) => (n === 1 ? '1 helper works' : `${n} helpers work`);
+
 /** A message written while Claude works: it waits under the chat and goes when Claude is done. */
 export const CHAT_QUEUE = {
   queued: 'Queued',
   tip: 'Claude gets this message when it is done with its work',
+  helpers: 'Queued until the helpers are done',
+  helpersTip: 'Claude gets this message when its helpers are done. Stop ends them now.',
   send: 'Queue this message (Enter)',
   remove: 'Remove this queued message',
   /** A file alone does not go: the box asks for a few words. */

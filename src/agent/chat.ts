@@ -60,7 +60,7 @@ import { EDITING_GUIDE_PROMPT } from './editingGuide';
 
 /** The parts of @anthropic-ai/claude-agent-sdk this uses (tests and the e2e build swap in a fake). */
 export interface AgentSdk {
-  query(params: { prompt: string | AsyncIterable<unknown>; options: Record<string, unknown> }): AsyncIterable<SdkMessage> & { interrupt?(): Promise<void>; close?(): void };
+  query(params: { prompt: string | AsyncIterable<unknown>; options: Record<string, unknown> }): AsyncIterable<SdkMessage> & { interrupt?(): Promise<void>; close?(): void; stopTask?(id: string): Promise<void> };
   createSdkMcpServer(options: { name: string; version?: string; tools: unknown[] }): unknown;
   tool(name: string, description: string, shape: unknown, handler: (args: Record<string, unknown>, extra: unknown) => Promise<ToolResult>, extras?: { annotations?: { readOnlyHint?: boolean } }): unknown;
   /** A saved session's messages, oldest first (from Claude Code's transcript file). */
@@ -86,9 +86,13 @@ export interface SdkMessage {
   message?: { id?: string; content?: unknown };
   error?: string;
   event?: { type: string; index?: number; message?: { id?: string }; content_block?: { type: string }; delta?: { type: string; text?: string } };
+  /** Set on a helper agent's own messages. */
+  parent_tool_use_id?: string | null;
   is_error?: boolean;
   result?: string;
   total_cost_usd?: number;
+  /** background_tasks_changed: every helper agent and background command that runs now. */
+  tasks?: { task_id?: string; task_type?: string; ambient?: boolean }[];
 }
 
 /** What the SDK's permission callback answers. */
@@ -115,6 +119,8 @@ export interface ChatDeps {
   dataDir: string;
   emit(event: ChatEvent): void;
   loadSdk(): Promise<AgentSdk>;
+  /** Instead of COMMAND_WAIT_MS (tests). */
+  commandWaitMs?: number;
   /** Extra environment for the Claude Code process (tests). */
   env?: Record<string, string | undefined>;
   /** Is an Anthropic API key saved in Cutroom (Settings > Agents)? Error messages name what to change. Left out: no. */
@@ -168,6 +174,14 @@ const DOWNLOAD_SHAPE = {
   credit: z.string().max(200).optional().describe('Who made it, as the license asks to credit them.'),
 };
 
+/** How long background commands may still run when Claude is done and no helper works (Claude Code's own limit). */
+export const COMMAND_WAIT_MS = 10 * 60_000;
+
+/** How many helper agents run now (background commands and Claude Code's own watchers are not helpers). */
+export function helperCount(tasks: SdkMessage['tasks']): number {
+  return Array.isArray(tasks) ? tasks.filter((t) => t?.task_type === 'local_agent' && t.ambient !== true).length : 0;
+}
+
 /** Claude Code's result codes in plain words; other text passes through, shortened. */
 export function resultErrorText(r: string): string {
   const known: Record<string, string> = {
@@ -188,6 +202,7 @@ export const CHAT_SYSTEM_PROMPT = `You are Claude inside Cutroom, a desktop vide
 - wait_for_animation(clip) after make_animation, before you preview it: it waits until the render lands (or fails, with the error) and says where it is. Never retry render_preview to wait for a render.
 - open_skill for know-how: a skill says how to do one kind of job well. Its description lists the skills, one line each (open_skill with no arguments returns the same list). Open the skill that fits BEFORE you start a job it covers, and work by it. Where they differ, the person's words come first, then the project's template notes, then the skill.
 If run_script says the project changed, read it again and retry.
+Helper agents (when you have the Agent tool) can edit at the same time when each one has its own timelines: a change on one timeline does not make a script for another one out of date. Give each helper the ids of its timelines, and tell it to pass \`timeline\` to read_project, run_script, make_animation, render_preview and look_at_footage every time, and never to change which timeline the person sees (cutroom.timelines.show). Make the timelines yourself before you start the helpers. You may end your message while they work: their results wake you.
 You work inside the project open now. Opening another project or starting a new one is the person's (Home, or File > New); outside agents have list_projects, open_project and create_project for that, you do not, so say so when asked. In run_script you can make a template from this project (cutroom.makeTemplate, with clips kept by setKeepInTemplate and the notes for Claude in setTemplateNotes), start a new project from one (newFromTemplate: the person opens it), and list, save and apply presets (listPresets, savePreset, applyPreset).
 A project can hold several timelines (versions of the video, like trial reels with different hooks): cutroom.timelines.* lists, duplicates, renames and shows them, and cutroom.useTimeline(t) makes the next calls edit that one; for "make 3 versions with different hooks", duplicate the timeline and edit each copy in one script. When they ask to export, cutroom.export({ timelines: [names] or "all" }) opens the Export dialog with those timelines checked; they start it. For a BIG change (one that touches many clips) or when the person says "try a version", open a proposal (cutroom.openProposal) and make the change on that copy: the person compares their version with yours, keeps editing meanwhile, and accepts or rejects it. Small edits go straight onto the timeline, as always. Only the person accepts a proposal.
 Edits go ON the clip: its color (setFilter, setColor), speed, reverse, audio (setAudio), transform, crop and canvas (setFrame) and transitions. The person sees each edit as a badge on the clip with your name, and can reset each one on its own (cutroom.resetEdit), so you do not need a new track to keep an edit easy to take back. To change a range of a clip, use an adjustment. Never split a clip just to apply an edit. An adjustment is setFilter, setColor, setAudio (volume) or setFrame (opacity) with { range: { start, end } } in timeline times, on a clip, or on a track code such as "V1" to cover every clip under that time (across cuts); the person sees it as a band on that range with your name, and it sticks to that footage. Change or take one off with cutroom.adjustments.update or .remove. To animate (a value that changes over time: the picture shrinking into a corner, a zoom or push-in, a pan, a fade of opacity, color draining to gray, the audio dipping under a voice), use keyframes: cutroom.animate(clip, prop, [[time, value, ease?], ...]) on x, y, scale, rotation, the crop sides, opacity, exposure, contrast, saturation, temperature or volume, or one call for a ready-made move (cutroom.shrinkToCorner, punchIn, pushIn, kenBurns). Never split a clip or stack copies to fake an animation. A property with keyframes is changed through its keyframes. Speed is 0.1x to 100x (cutroom.setSpeed; a time-lapse of a long build is 10x to 30x; audio above 4x is muted by default). For a speed ramp (speed that changes as the clip plays) use cutroom.setSpeedCurve(clip, preset) with CapCut's presets montage, hero, bullet, jumpCut, flashIn, flashOut, or { points: [{ at, speed, ease }] } for a custom curve; never split a clip into pieces at different speeds to fake a ramp. For a shape cut out of a picture (a circle face cam, a split screen, a soft spotlight) use a mask: cutroom.setMask(clip, { shape: "circle" | "rectangle" | "line" | "mirror" | "heart" | "star", ... }) (it moves with the clip; animate maskX, maskY, maskWidth, maskHeight, maskRotation, maskFeather with keyframes); for a border, round corners or a drop shadow use cutroom.setClipFrame(clip, { border, radius, shadow }) (the border follows the mask); for a green screen use cutroom.setChromaKey(clip, { color }) with the screen's real color; to cut a person out of footage with no green screen (CapCut's Remove background) use cutroom.removeBackground(clip): the cut-out is made in the background on this computer (the clip's removeBackground.status in read_project says when it is "done"), it comes before the key, the look, the mask and the border, and a new background goes on a track below. Never fake these with stacked copies or extra clips. For an animated title, caption or hook text use cutroom.setTextAnimation (In, Out and Loop presets: fade, pop, slam for a stamped hook title, slides, typewriter, wipe, bounce, zoom, shake, blurIn); for arrows, circles, boxes, underlines and highlights use cutroom.addShape, and for a number that counts up ("0 to 10,000 views") cutroom.addCounter: they draw the same in the preview and the export, so prefer them to make_animation for these. Transitions also come as whip, flash, zoomIn, zoomOut, slide, push, dip (to a color), blur and glitch (setTransition(clip, 'in', 'whip', '0.3s')). For a reel that should loop without a jump, cutroom.makeSeamlessLoop(). Music clips carry beat and drop markers (cutroom.detectBeats marks both and guesses the drops: where the music hits after a build-up; addBeat, addDrop, setBeatKind and removeBeat change them; they belong to the music clip and are not the ruler's markers below; read_project lists each clip's beats and drops in frames): to "put the title slam on the drop", start that title (with setTextAnimation's slam) or a punchIn at a drop's frame; cutToBeats(clips, { every: 'drop' }) cuts on the drops only. For captions of what is said in the footage, use cutroom.generateCaptions (speech-to-text on this computer, word-timed caption clips that follow the footage); never type them out with addText. Use the editing words the person knows from CapCut, Premiere or Resolve (range, adjustment, ripple delete, freeze frame, speed ramp, canvas, transform, separate audio). Use NEW tracks only for NEW on-screen assets (titles and captions with addText track: "new", logos, overlays, extra footage) or when the person asks for a separate layer (cutroom.layer, or replaceMedia with { overlay: true }). Say in your reply which clip or track you changed.
@@ -855,7 +870,10 @@ export class ChatManager {
           maxTurns: 40,
           abortController: abort,
           ...(this.sessionId ? { resume: this.sessionId } : {}),
-          env: { ...process.env, CLAUDE_AGENT_SDK_CLIENT_APP: 'cutroom/0.1.0', ...this.deps.env },
+          // Claude can end its message while helper agents still work; their results wake it again. Claude
+          // Code gives them 10 minutes, then cuts the connection to Cutroom's tools, and every call after
+          // that fails with "The user doesn't want to take this action". 0: no limit (Stop still ends it all).
+          env: { ...process.env, CLAUDE_AGENT_SDK_CLIENT_APP: 'cutroom/0.1.0', CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: '0', ...this.deps.env },
         },
       });
       this.running.q = q;
@@ -882,7 +900,36 @@ export class ChatManager {
   }
 
   /** Turn SDK messages into panel events. True when it told the panel that the person stopped the turn. */
-  private async consume(q: AsyncIterable<SdkMessage>, title: string): Promise<boolean> {
+  private async consume(q: AsyncIterable<SdkMessage> & { stopTask?(id: string): Promise<void> }, title: string): Promise<boolean> {
+    // Helpers have no time limit, but a background command that never ends (a web server) must not keep
+    // the chat busy: when Claude is done and only commands run, they get COMMAND_WAIT_MS more.
+    let commands: string[] = [];
+    let commandTimer: NodeJS.Timeout | undefined;
+    const waitForCommands = (answered: boolean) => {
+      clearTimeout(commandTimer);
+      if (!answered || helpers || !commands.length) return;
+      commandTimer = setTimeout(() => commands.forEach((id) => void q.stopTask?.(id).catch(() => undefined)), this.deps.commandWaitMs ?? COMMAND_WAIT_MS);
+    };
+    let answered = false;
+    let helpers = 0;
+    try {
+      return await this.read(q, title, {
+        helpers: () => helpers,
+        tasks: (m) => {
+          helpers = helperCount(m.tasks);
+          commands = (m.tasks ?? []).flatMap((t) => (t?.task_type === 'local_bash' && t.ambient !== true && t.task_id ? [t.task_id] : []));
+          waitForCommands(answered);
+        },
+        answered: (yes) => {
+          if (yes !== answered) waitForCommands((answered = yes));
+        },
+      });
+    } finally {
+      clearTimeout(commandTimer);
+    }
+  }
+
+  private async read(q: AsyncIterable<SdkMessage>, title: string, background: { helpers(): number; tasks(m: SdkMessage): void; answered(yes: boolean): void }): Promise<boolean> {
     let stopShown = false;
     const emit = this.deps.emit;
     // Ids are scoped to this turn, so a card or text from an earlier turn is never overwritten.
@@ -892,10 +939,21 @@ export class ChatManager {
     let currentMsg = 'm';
     let errorShown = false;
     for await (const m of q) {
+      if (m.type === 'result') background.answered(true);
+      else if (m.type === 'assistant' && !m.parent_tool_use_id) background.answered(false);
       if (m.session_id && m.session_id !== this.sessionId) {
         this.sessionId = m.session_id;
         await this.remember(title).catch(() => undefined);
-        emit({ type: 'status', state: 'working', sessionId: this.sessionId });
+        emit({ type: 'status', state: 'working', sessionId: this.sessionId, ...(background.helpers() ? { helpers: background.helpers() } : {}) });
+      }
+      if (m.type === 'system' && m.subtype === 'background_tasks_changed') {
+        const before = background.helpers();
+        background.tasks(m);
+        const n = background.helpers();
+        if (n !== before) {
+          emit({ type: 'status', state: 'working', sessionId: this.sessionId, ...(n ? { helpers: n } : {}) });
+        }
+        continue;
       }
       if (m.type === 'stream_event' && m.event) {
         const ev = m.event;

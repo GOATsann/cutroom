@@ -21,6 +21,8 @@ import {
   formatTimecode,
   newId,
   nextTrackName,
+  entryTimeline,
+  hasTimeline,
   timelineDuration,
   clipLength,
   describeCommand,
@@ -2871,7 +2873,11 @@ export function App() {
   /** "Show on timeline" on a chat card: select what the script changed and go to the first of it. */
   const showClips = useCallback(
     (ids: string[], token: string): string | null => {
-      if (!chatEntry(token).sameProject) return 'That edit was made in another project.';
+      const { sameProject, entry } = chatEntry(token);
+      if (!sameProject) return 'That edit was made in another project.';
+      // The edit may be on another timeline (copies have clips with the same ids): show that one first.
+      const on = entry && entryTimeline(entry);
+      if (on && on !== editorRef.current.activeTimeline && hasTimeline(editorRef.current.doc, on)) showTimeline(on);
       const d = editorRef.current.doc;
       const clips = d.clips.filter((c) => ids.includes(c.id));
       if (!clips.length) return 'Those clips are no longer on the timeline.';
@@ -2879,7 +2885,7 @@ export function App() {
       engine.seek(Math.min(...clips.map((c) => c.start)));
       return null;
     },
-    [chatEntry, engine, selectClips],
+    [chatEntry, engine, selectClips, showTimeline],
   );
   /** "Undo all" on a chat card: the script is one undo step, so it can be undone while it is the latest change. */
   const undoEdit = useCallback(

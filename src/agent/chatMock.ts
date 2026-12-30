@@ -32,6 +32,7 @@ function mockCaptionAnswer(prompt: string): string {
  * short scripted turn that calls Cutroom's real tools in process, so the chat
  * panel, tool cards, live edits and Undo all are exercised end to end.
  *   "[slow]" in the message: waits until stopped.
+ *   "[helpers]" in the message: two helpers work for three seconds; one adds a caption on a copy of the timeline, which is not shown.
  *   "[wait]" in the message: works for two seconds, then answers.
  *   "[login]" / "[billing]" in the message: answers with that SDK error code.
  *   "[bash]" / "[read]" in the message: the model asks for a built-in tool (it must be refused).
@@ -240,6 +241,22 @@ export function createMockSdk(record: MockCall[] = []): AgentSdk {
             yield { type: 'user', session_id: session, message: { content: [{ type: 'tool_result', tool_use_id: `toolu_rep_${turnNo}_${i}`, is_error: Boolean(r.isError), content }] } };
           }
           yield { type: 'assistant', session_id: session, message: { id: id(), content: [{ type: 'text', text: 'I checked four moments; they all look right.' }] } };
+          yield { type: 'result', subtype: 'success', is_error: false, result: 'ok', session_id: session };
+          return;
+        }
+        if (prompt.includes('[helpers]')) {
+          const tasks = (n: number) => ({ type: 'system', subtype: 'background_tasks_changed', session_id: session, tasks: Array.from({ length: n }, (_, i) => ({ task_id: `h${i}`, task_type: 'local_agent' })) });
+          const version = async () => (JSON.parse(text(await call('read_project', {}))) as { version: string }).version;
+          await call('run_script', { version: await version(), code: `await cutroom.timelines.duplicate(undefined, { name: 'Helper' });` });
+          yield tasks(2);
+          yield { type: 'result', subtype: 'success', is_error: false, result: 'ok', session_id: session };
+          await new Promise((r) => setTimeout(r, 3000));
+          const input = { version: await version(), timeline: 'Helper', description: 'Helper caption', code: `await cutroom.addText({ text: 'From a helper', start: '3s', length: '1s' });` };
+          yield { type: 'assistant', session_id: session, message: { id: id(), content: [{ type: 'tool_use', id: `toolu_helper_${turnNo}`, name: 'mcp__cutroom_chat__run_script', input }] } };
+          const r = await call('run_script', input);
+          yield { type: 'user', session_id: session, message: { content: [{ type: 'tool_result', tool_use_id: `toolu_helper_${turnNo}`, is_error: Boolean(r.isError), content: r.content }] } };
+          yield tasks(0);
+          yield { type: 'assistant', session_id: session, message: { id: id(), content: [{ type: 'text', text: 'Both helpers are done.' }] } };
           yield { type: 'result', subtype: 'success', is_error: false, result: 'ok', session_id: session };
           return;
         }

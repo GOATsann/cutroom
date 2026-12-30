@@ -365,4 +365,22 @@ test('chat text can be highlighted and copied, also with a clip selected', async
   expect(await highlighted()).toBe('');
   await page.keyboard.press(copy);
   await expect(page.getByTestId('toast').filter({ hasText: 'Copied 1 clip.' })).toHaveCount(1);
+
+  // Helpers go on after Claude ends its message: the chip counts them, and a message waits for them.
+  await page.getByTestId('chat-input').fill('[helpers] make another version');
+  await page.getByTestId('chat-input').press('Enter');
+  await expect(page.getByTestId('chat-status')).toHaveText('2 helpers work');
+  await page.getByTestId('chat-input').fill('And then a caption here');
+  await page.getByTestId('chat-input').press('Enter');
+  await expect(page.getByTestId('chat-queued')).toContainText('Queued until the helpers are done');
+  await shot(page, 'chat-helpers-dark');
+  await expect(page.getByTestId('chat-agent').filter({ hasText: 'Both helpers are done.' })).toHaveCount(1);
+  await expect(page.getByTestId('chat-queued')).toHaveCount(0);
+  await expect(page.getByTestId('chat-status')).toHaveText('Idle');
+  // The helper edited its own timeline: what you see stayed, and "Show on timeline" goes there.
+  const shown = page.getByTestId('timeline-tab').and(page.locator('[aria-selected="true"]'));
+  await expect(shown).not.toContainText('Helper');
+  await page.getByTestId('tool-card').filter({ hasText: 'Helper caption' }).getByTestId('tool-show').click();
+  await expect(shown).toContainText('Helper');
+  await expect(page.locator('[data-testid=clip][aria-selected="true"]')).toHaveCount(1);
 });

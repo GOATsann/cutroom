@@ -147,10 +147,11 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'render_preview',
     title: 'Render a preview',
-    description: `Render a short range of the timeline (at most ${MAX_PREVIEW_SECONDS} s) through the export path to a quick MP4 and return a few frames as pictures, so you can check your work. In a 9:16 project made for a platform, "safeZones" lists what in the range sits where the platform's app covers the video (the pictures do not show the app's buttons and captions); "subjects" lists captions, titles, stickers and pictures-in-picture in the range that cover a face, each with a clearSpot call; "pacing" lists flash frames, black flashes, short text and other cut problems in the range, each with a fix.call. Look at the pictures too: the check finds faces, not hands or products. Times are frames or strings like "2.5s" or "00:01:02:15". Renders run one at a time (at most two wait); more are refused until one is done.`,
+    description: `Render a short range of a timeline (at most ${MAX_PREVIEW_SECONDS} s) through the export path to a quick MP4 and return a few frames as pictures, so you can check your work. In a 9:16 project made for a platform, "safeZones" lists what in the range sits where the platform's app covers the video (the pictures do not show the app's buttons and captions); "subjects" lists captions, titles, stickers and pictures-in-picture in the range that cover a face, each with a clearSpot call; "pacing" lists flash frames, black flashes, short text and other cut problems in the range, each with a fix.call. Look at the pictures too: the check finds faces, not hands or products. Times are frames or strings like "2.5s" or "00:01:02:15". Renders run one at a time (at most two wait); more are refused until one is done.`,
     shape: {
       from: timeArg.describe('Start of the range (timeline time).'),
       to: timeArg.describe('End of the range (exclusive).'),
+      timeline: z.string().max(128).optional().describe('With several timelines: render this one (an id or a name) instead of the one the person sees.'),
       frames: z.number().int().min(0).max(MAX_PREVIEW_FRAMES).optional().describe(`How many still frames to return as pictures (0 to ${MAX_PREVIEW_FRAMES}, default 3).`),
       dynamicRange: z.enum(['sdr', 'hdr']).optional().describe('The dynamic range to render in, as the Export dialog offers it: "sdr" (the default: H.264, HDR clips converted to SDR) or "hdr" (HEVC Main 10, HLG with BT.2020; SDR clips, captions and text at HDR reference white). The pictures returned are always SDR.'),
     },
@@ -160,16 +161,17 @@ export const TOOLS: ToolDef[] = [
         const fps = await env.fps();
         const from = toFrames(args.from, fps, 'from');
         const to = toFrames(args.to, fps, 'to');
-        const req = { from, to, frames: (args.frames as number | undefined) ?? 3, dynamicRange: args.dynamicRange === 'hdr' ? ('hdr' as const) : ('sdr' as const) };
+        const timeline = typeof args.timeline === 'string' && args.timeline ? args.timeline : undefined;
+        const req = { from, to, ...(timeline ? { timeline } : {}), frames: (args.frames as number | undefined) ?? 3, dynamicRange: args.dynamicRange === 'hdr' ? ('hdr' as const) : ('sdr' as const) };
         // The subject check reads its frames while the preview renders (it never waits for the render).
-        void env.service.subjectReport(from, to, 0).catch(() => null);
+        void env.service.subjectReport(from, to, 0, timeline).catch(() => null);
         const r = await env.service.preview(() => env.preview(req, signal), req);
         // Safe zones: what in this range sits where the platform's app covers it (Claude fixes it itself).
         const safe = await Promise.resolve()
-          .then(() => env.service.safeZoneReport(r.from, r.to))
+          .then(() => env.service.safeZoneReport(r.from, r.to, timeline))
           .catch(() => null);
-        const subjects = await env.service.subjectReport(r.from, r.to, SUBJECT_WAIT_PREVIEW_MS).catch(() => null);
-        const pacing = await env.service.pacingReport(r.from, r.to).catch(() => null);
+        const subjects = await env.service.subjectReport(r.from, r.to, SUBJECT_WAIT_PREVIEW_MS, timeline).catch(() => null);
+        const pacing = await env.service.pacingReport(r.from, r.to, timeline).catch(() => null);
         const content: ToolContent[] = [
           { type: 'text', text: JSON.stringify({ ok: true, file: r.path, from: r.from, to: r.to, seconds: r.seconds, frames: r.frames.map((f) => f.at), ...(r.notes.length ? { notes: r.notes } : {}), ...(safe ? { safeZones: safe } : {}), ...(subjects ? { subjects } : {}), ...(pacing ? { pacing } : {}) }) },
           ...r.frames.map((f) => ({ type: 'image' as const, data: f.jpeg.toString('base64'), mimeType: 'image/jpeg' })),
@@ -200,17 +202,18 @@ export const TOOLS: ToolDef[] = [
       props: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.array(z.string())])).optional().describe('Editable values the component gets as props: every on-screen text, and numbers people may change.'),
       assets: z.array(z.string().max(512)).max(24).optional().describe('Project files it loads, relative to the project folder (like "media/arduino-uno.glb").'),
       clip: z.string().max(128).optional().describe('To CHANGE an animation clip instead: its clip id. Send only what changes (props are merged); it renders again in place.'),
-      version: z.string().max(80).optional().describe('The "version" token from read_project (optional; when given, the call is refused if the project changed since).'),
+      timeline: z.string().max(128).optional().describe('The timeline to put it on, or that has the clip (an id or a name); default: the one the person sees.'),
+      version: z.string().max(80).optional().describe('The "version" token from read_project (optional; when given, the call is refused if that timeline changed since).'),
       description: z.string().max(120).optional().describe('A short summary for the history entry.'),
     },
     readOnly: false,
     async run(args, env, signal) {
       const author = env.author();
-      const { clip, version, description, ...rest } = args as Record<string, unknown>;
+      const { clip, version, description, timeline, ...rest } = args as Record<string, unknown>;
       const options = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
       const call = typeof clip === 'string' ? { method: 'editAnimation', args: [clip, options] } : { method: 'makeAnimation', args: [options] };
       const label = typeof description === 'string' && description.trim() ? description : typeof clip === 'string' ? 'Changed an animation' : `Added the animation "${String(options.title ?? 'Animation').slice(0, 60)}"`;
-      const r = await env.service.runCall({ ...call, version: typeof version === 'string' && version ? version : undefined, description: label }, author, signal, env.owner?.() ?? `${author.name}/${author.session ?? ''}`);
+      const r = await env.service.runCall({ ...call, timeline: typeof timeline === 'string' && timeline ? timeline : undefined, version: typeof version === 'string' && version ? version : undefined, description: label }, author, signal, env.owner?.() ?? `${author.name}/${author.session ?? ''}`);
       if (!r.ok) return text(JSON.stringify({ ok: false, error: r.error, ...(r.stale ? { stale: true } : {}), ...(r.version !== undefined ? { version: r.version } : {}) }), true);
       env.onScriptResult?.({ changes: r.changes, changedClipIds: r.changedClipIds, version: r.version, description: label });
       return text(JSON.stringify({ ok: true, version: r.version, changes: r.changes, changedClipIds: r.changedClipIds, clip: r.value, note: 'The placeholder is on the timeline; the render runs in the background and replaces it when done.' }));
