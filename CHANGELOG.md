@@ -12,6 +12,7 @@ The first public version.
 
 ### Added
 
+- With many files in Media, the divider between Media and a tool's settings follows the pointer. The long list pushed the settings smaller, so the divider jumped down and could not be dragged up.
 - Claude's helper agents may work as long as they need. They were cut off after 10 minutes, and Claude then said that you had stopped it.
 - Several agents can edit at the same time, each on its own timeline: a change on one timeline no longer refuses a script for another one. render_preview and make_animation take a `timeline`, so an agent can check its work without changing what you see. The chat shows how many helpers work, and that a queued message waits for them. "Show on timeline" goes to the timeline the edit is on.
 - Claude looks at every cut it made before it says it is done: the frames before and after each cut, and where a sentence or loud sound is cut off.

@@ -111,6 +111,50 @@ test('the Beats empty line spans the sheet; the Media / sheet divider drags, key
   expect(l.errors).toEqual([]);
 });
 
+test('with many files in Media, the divider follows the pointer both ways and stops where Media has its minimum', async () => {
+  const saved = await makeTalkProject('r3-split-many', (run, ed) => {
+    const m = ed.doc.media[0];
+    for (let i = 1; i <= 23; i += 1) run({ type: 'addMedia', media: { ...m, id: `more${i}`, name: `take ${i}.mp4` } });
+  });
+  // A short window, as on a laptop: the list is much taller than the column.
+  const { page, errors } = await openSaved('r3-split-many', saved.path, saved.clips, { size: [1200, 760] });
+  await clipEl(page, 'a1').click();
+  await openTool(page, 'beats');
+  const sheet = page.getByTestId('tool-sheet');
+  const bin = page.locator('.left-col > .bin');
+  const split = page.getByTestId('sheet-split');
+  const middle = async () => {
+    const b = (await split.boundingBox())!;
+    return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  };
+  // The long list takes no room from the sheet: Media is at its minimum, for the default sheet is taller than fits.
+  expect(await height(bin)).toBeCloseTo(96, 0);
+  // Down, then up, in one drag: the divider stays under the pointer at every step.
+  const from = await middle();
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  for (const dy of [2, 10, 30, 50, 40, 20, 5]) {
+    await page.mouse.move(from.x, from.y + dy);
+    await expect.poll(async () => Math.abs((await middle()).y - (from.y + dy)), { message: `the divider at ${dy}` }).toBeLessThanOrEqual(1);
+  }
+  // Far up: Media keeps its minimum, and the divider waits there.
+  await page.mouse.move(from.x, from.y - 200, { steps: 4 });
+  await expect.poll(() => height(bin)).toBeCloseTo(96, 0);
+  await page.mouse.move(from.x, from.y + 40, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(async () => Math.abs((await middle()).y - (from.y + 40))).toBeLessThanOrEqual(1);
+  // A second drag starts from there, with no jump.
+  const again = await middle();
+  const before = await height(sheet);
+  await page.mouse.move(again.x, again.y);
+  await page.mouse.down();
+  await page.mouse.move(again.x, again.y - 20, { steps: 2 });
+  await page.mouse.up();
+  await expect.poll(() => height(sheet)).toBeCloseTo(before + 20, 0);
+  await shot(page, 'r3-split-many');
+  expect(errors).toEqual([]);
+});
+
 test('empty states in sheets and panels use their width, at two window sizes', async () => {
   test.setTimeout(300_000);
   const saved = await makeTalkProject('r3-empties');
