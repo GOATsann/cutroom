@@ -1,12 +1,15 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { helperCount } from '../../src/agent/chat';
+import { ChatManager, helperCount, type AgentSdk, type SdkMessage } from '../../src/agent/chat';
 import { EditorHost } from '../../src/agent/editorHost';
 import { renderPreview, type PreviewEnv, type PreviewRequest } from '../../src/agent/preview';
 import { AgentService } from '../../src/agent/service';
 import { TOOLS, type ToolEnv } from '../../src/agent/tools';
-import { MAIN_TIMELINE_ID, timelineData } from '../../src/core';
+import { Editor, MAIN_TIMELINE_ID, timelineData } from '../../src/core';
 import { reduceChat } from '../../src/renderer/src/components/ChatPanel';
-import { AGENT, media, newProjectEditor, run } from './helpers';
+import { AGENT, USER, media, newProjectEditor, run } from './helpers';
 import { buildSandboxWorker } from './workerBuild';
 
 let workerPath = '';
@@ -78,6 +81,34 @@ describe('helper agents that edit different timelines', () => {
     expect(await trim(version, 200, 'A')).toMatchObject({ ok: false, stale: true });
   });
 
+  it('refuse a script without a timeline when two reads of its version saw different timelines', async () => {
+    const { ed, svc, trim } = setup();
+    ed.switchTimeline('tl_b');
+    await svc.readProject('helper');
+    ed.switchTimeline(MAIN_TIMELINE_ID);
+    // This agent read Main; the version is the same, for switching is no change.
+    const { version } = await svc.readProject('a');
+    expect((await trim(version, 250, 'A')).ok).toBe(true);
+    ed.switchTimeline('tl_b');
+    expect(await trim(version, 100)).toMatchObject({ ok: false, stale: true });
+    expect(ed.doc.clips[0].out).toBe(300);
+    // Named, it is clear which one is meant.
+    expect((await trim(version, 200, 'B')).ok).toBe(true);
+  });
+
+  it('forget what was read when a version number comes back with other content (a project file put back)', async () => {
+    const { ed, svc, trim } = setup();
+    const before = ed.toFile();
+    const { version } = await svc.readProject('a');
+    expect((await trim(version, 250, 'B')).ok).toBe(true);
+    // The file is put back, then A is changed: the version number is the one after B's edit again.
+    const back = new Editor(before);
+    back.apply({ type: 'trimClip', clipId: 'c1', edge: 'end', delta: -120 }, { author: USER, baseVersion: back.version, timeline: 'tl_a' } as never);
+    expect(back.version).toBe(ed.version);
+    (svc as unknown as { host: EditorHost }).host = new EditorHost(back);
+    expect(await trim(version, 200, 'A')).toMatchObject({ ok: false, stale: true });
+  });
+
   it('a version nobody read counts as changed', async () => {
     const { ed, trim } = setup();
     expect(await trim(`p_test:${ed.version - 1}`, 200, 'A')).toMatchObject({ ok: false, stale: true });
@@ -122,5 +153,44 @@ describe('the count of helpers', () => {
     expect(s.helpers).toBe(3);
     s = reduceChat(s, { type: 'event', event: { type: 'status', state: 'idle', sessionId: 's' } } as never);
     expect(s.helpers).toBeUndefined();
+  });
+});
+
+describe('background commands when Claude is done', () => {
+  /** A turn that ends its message while `tasks` still run; it ends when they are stopped or `ms` is over. */
+  async function turn(tasks: SdkMessage['tasks'], ms: number) {
+    const dir = mkdtempSync(join(tmpdir(), 'cutroom-helpers-'));
+    const stopped: string[] = [];
+    let end: () => void = () => undefined;
+    async function* messages(): AsyncGenerator<SdkMessage> {
+      yield { type: 'system', subtype: 'background_tasks_changed', session_id: 's1', tasks };
+      yield { type: 'result', subtype: 'success', result: 'ok', session_id: 's1' };
+      await new Promise<void>((resolve) => {
+        end = resolve;
+        setTimeout(resolve, ms);
+      });
+    }
+    const query = () => Object.assign(messages(), { stopTask: async (id: string) => (stopped.push(id), end()) });
+    const host = new EditorHost(setup().ed);
+    const chat = new ChatManager({
+      dataDir: dir,
+      commandWaitMs: 40,
+      settings: () => ({ model: 'default', access: 'web', defaultMode: 'default' }),
+      snapshot: () => host.snapshot(),
+      emit: () => undefined,
+      loadSdk: async () => ({ query, createSdkMcpServer: () => ({}), tool: () => ({}) }) as unknown as AgentSdk,
+      toolEnv: (author: () => typeof AGENT) => ({ service: new AgentService(host, { workerPath }), author, fps: async () => 30, preview: async () => Promise.reject(new Error('no')) }),
+    } as never);
+    await chat.send('go');
+    rmSync(dir, { recursive: true, force: true });
+    return stopped;
+  }
+
+  it('a command that never ends is stopped after a while, so the chat does not stay busy', async () => {
+    expect(await turn([{ task_id: 'web', task_type: 'local_bash' }], 5000)).toEqual(['web']);
+  });
+
+  it('nothing is stopped while a helper works', async () => {
+    expect(await turn([{ task_id: 'web', task_type: 'local_bash' }, { task_id: 'h', task_type: 'local_agent' }], 250)).toEqual([]);
   });
 });

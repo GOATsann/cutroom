@@ -60,7 +60,7 @@ import { EDITING_GUIDE_PROMPT } from './editingGuide';
 
 /** The parts of @anthropic-ai/claude-agent-sdk this uses (tests and the e2e build swap in a fake). */
 export interface AgentSdk {
-  query(params: { prompt: string | AsyncIterable<unknown>; options: Record<string, unknown> }): AsyncIterable<SdkMessage> & { interrupt?(): Promise<void>; close?(): void };
+  query(params: { prompt: string | AsyncIterable<unknown>; options: Record<string, unknown> }): AsyncIterable<SdkMessage> & { interrupt?(): Promise<void>; close?(): void; stopTask?(id: string): Promise<void> };
   createSdkMcpServer(options: { name: string; version?: string; tools: unknown[] }): unknown;
   tool(name: string, description: string, shape: unknown, handler: (args: Record<string, unknown>, extra: unknown) => Promise<ToolResult>, extras?: { annotations?: { readOnlyHint?: boolean } }): unknown;
   /** A saved session's messages, oldest first (from Claude Code's transcript file). */
@@ -86,11 +86,13 @@ export interface SdkMessage {
   message?: { id?: string; content?: unknown };
   error?: string;
   event?: { type: string; index?: number; message?: { id?: string }; content_block?: { type: string }; delta?: { type: string; text?: string } };
+  /** Set on a helper agent's own messages. */
+  parent_tool_use_id?: string | null;
   is_error?: boolean;
   result?: string;
   total_cost_usd?: number;
   /** background_tasks_changed: every helper agent and background command that runs now. */
-  tasks?: { task_type?: string; ambient?: boolean }[];
+  tasks?: { task_id?: string; task_type?: string; ambient?: boolean }[];
 }
 
 /** What the SDK's permission callback answers. */
@@ -117,6 +119,8 @@ export interface ChatDeps {
   dataDir: string;
   emit(event: ChatEvent): void;
   loadSdk(): Promise<AgentSdk>;
+  /** Instead of COMMAND_WAIT_MS (tests). */
+  commandWaitMs?: number;
   /** Extra environment for the Claude Code process (tests). */
   env?: Record<string, string | undefined>;
   /** Is an Anthropic API key saved in Cutroom (Settings > Agents)? Error messages name what to change. Left out: no. */
@@ -169,6 +173,9 @@ const DOWNLOAD_SHAPE = {
   license: z.string().max(200).optional().describe('Its license as the source states it: "CC BY 4.0", "CC0", "Pexels license".'),
   credit: z.string().max(200).optional().describe('Who made it, as the license asks to credit them.'),
 };
+
+/** How long background commands may still run when Claude is done and no helper works (Claude Code's own limit). */
+export const COMMAND_WAIT_MS = 10 * 60_000;
 
 /** How many helper agents run now (background commands and Claude Code's own watchers are not helpers). */
 export function helperCount(tasks: SdkMessage['tasks']): number {
@@ -893,7 +900,36 @@ export class ChatManager {
   }
 
   /** Turn SDK messages into panel events. True when it told the panel that the person stopped the turn. */
-  private async consume(q: AsyncIterable<SdkMessage>, title: string): Promise<boolean> {
+  private async consume(q: AsyncIterable<SdkMessage> & { stopTask?(id: string): Promise<void> }, title: string): Promise<boolean> {
+    // Helpers have no time limit, but a background command that never ends (a web server) must not keep
+    // the chat busy: when Claude is done and only commands run, they get COMMAND_WAIT_MS more.
+    let commands: string[] = [];
+    let commandTimer: NodeJS.Timeout | undefined;
+    const waitForCommands = (answered: boolean) => {
+      clearTimeout(commandTimer);
+      if (!answered || helpers || !commands.length) return;
+      commandTimer = setTimeout(() => commands.forEach((id) => void q.stopTask?.(id).catch(() => undefined)), this.deps.commandWaitMs ?? COMMAND_WAIT_MS);
+    };
+    let answered = false;
+    let helpers = 0;
+    try {
+      return await this.read(q, title, {
+        helpers: () => helpers,
+        tasks: (m) => {
+          helpers = helperCount(m.tasks);
+          commands = (m.tasks ?? []).flatMap((t) => (t?.task_type === 'local_bash' && t.ambient !== true && t.task_id ? [t.task_id] : []));
+          waitForCommands(answered);
+        },
+        answered: (yes) => {
+          if (yes !== answered) waitForCommands((answered = yes));
+        },
+      });
+    } finally {
+      clearTimeout(commandTimer);
+    }
+  }
+
+  private async read(q: AsyncIterable<SdkMessage>, title: string, background: { helpers(): number; tasks(m: SdkMessage): void; answered(yes: boolean): void }): Promise<boolean> {
     let stopShown = false;
     const emit = this.deps.emit;
     // Ids are scoped to this turn, so a card or text from an earlier turn is never overwritten.
@@ -902,17 +938,19 @@ export class ChatManager {
     const streamed = new Set<string>();
     let currentMsg = 'm';
     let errorShown = false;
-    let helpers = 0;
     for await (const m of q) {
+      if (m.type === 'result') background.answered(true);
+      else if (m.type === 'assistant' && !m.parent_tool_use_id) background.answered(false);
       if (m.session_id && m.session_id !== this.sessionId) {
         this.sessionId = m.session_id;
         await this.remember(title).catch(() => undefined);
-        emit({ type: 'status', state: 'working', sessionId: this.sessionId, ...(helpers ? { helpers } : {}) });
+        emit({ type: 'status', state: 'working', sessionId: this.sessionId, ...(background.helpers() ? { helpers: background.helpers() } : {}) });
       }
       if (m.type === 'system' && m.subtype === 'background_tasks_changed') {
-        const n = helperCount(m.tasks);
-        if (n !== helpers) {
-          helpers = n;
+        const before = background.helpers();
+        background.tasks(m);
+        const n = background.helpers();
+        if (n !== before) {
           emit({ type: 'status', state: 'working', sessionId: this.sessionId, ...(n ? { helpers: n } : {}) });
         }
         continue;

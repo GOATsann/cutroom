@@ -1099,7 +1099,7 @@ export function ChatPanel(p: PanelProps) {
             return <ToolCard key={item.id} item={item} {...card} />;
           })}
           {queued.map((m) => (
-            <div key={m.id} className="msg-user queued" data-testid="chat-queued" title={CHAT_QUEUE.tip}>
+            <div key={m.id} className="msg-user queued" data-testid="chat-queued" title={p.chat.helpers ? CHAT_QUEUE.helpersTip : CHAT_QUEUE.tip}>
               <Markdown className="bubble" text={m.text} onLink={openLink} />
               <div className="ctx-chips">
                 {m.attachments.map((a) => (
@@ -1108,7 +1108,7 @@ export function ChatPanel(p: PanelProps) {
                   </span>
                 ))}
                 <span className="ctx-chip queued-chip">
-                  {CHAT_QUEUE.queued}
+                  {p.chat.helpers ? CHAT_QUEUE.helpers : CHAT_QUEUE.queued}
                   <button
                     type="button"
                     className="chip-x"

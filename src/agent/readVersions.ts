@@ -6,8 +6,8 @@ import type { ProjectSnapshot } from './service';
 const KEEP = 400;
 
 interface Seen {
-  /** The timeline the person saw when this version was first read. */
-  shown: string;
+  /** The timeline the person saw; null when it was not the same one at every read of this version (switching makes no new version). */
+  shown: string | null;
   settings: string;
   kit: string;
   media: ReadonlyMap<string, string>;
@@ -26,6 +26,9 @@ function look(doc: Doc): Seen {
   };
 }
 
+const same = (a: ReadonlyMap<string, string>, b: ReadonlyMap<string, string>) => a.size === b.size && [...a].every(([id, h]) => b.get(id) === h);
+const sameContent = (a: Seen, b: Seen) => a.settings === b.settings && a.kit === b.kit && same(a.timelines, b.timelines) && same(a.media, b.media);
+
 /**
  * What each timeline was at the versions agents read, so a script based on an older version still runs
  * when the change was somewhere else: helper agents that each edit their own timeline do not refuse
@@ -42,10 +45,19 @@ export class ReadVersions {
       this.seen.clear();
       this.project = snap.projectId;
     }
-    const v = snap.file.version;
     // One timeline: every change is a change of it, so there is nothing to tell apart.
-    if (this.seen.has(v) || timelineList(snap.file.doc).length < 2) return;
-    this.seen.set(v, look(snap.file.doc));
+    if (timelineList(snap.file.doc).length < 2) return;
+    const v = snap.file.version;
+    const now = look(snap.file.doc);
+    const had = this.seen.get(v);
+    if (had && sameContent(had, now)) {
+      if (had.shown !== now.shown) had.shown = null;
+      return;
+    }
+    // The same number with other content: the file was put back to an older one (a headless server keeps
+    // its project id then), so what was read before says nothing any more.
+    if (had) this.seen.clear();
+    this.seen.set(v, now);
     for (const old of this.seen.keys()) {
       if (this.seen.size <= KEEP) break;
       this.seen.delete(old);
