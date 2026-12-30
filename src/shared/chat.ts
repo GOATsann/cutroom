@@ -17,7 +17,8 @@ export type ApprovalState = 'waiting' | 'allowed' | 'always' | 'denied' | 'cance
 
 /** What the chat panel shows, streamed from the main process's Claude session. */
 export type ChatEvent =
-  | { type: 'status'; state: 'working' | 'idle'; sessionId: string | null }
+  /** helpers: how many helper agents work now (absent: none). */
+  | { type: 'status'; state: 'working' | 'idle'; sessionId: string | null; helpers?: number }
   /** Start the conversation view over (a resumed chat replays its earlier messages after this). */
   | { type: 'clear' }
   /** Your message, with the context chips that went with it, and the mode it was sent in. */

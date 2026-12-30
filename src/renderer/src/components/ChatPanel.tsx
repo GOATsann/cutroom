@@ -47,7 +47,7 @@ import { formatTimecode } from '../../../core';
 import { usePlayheadValue, type PlayheadSource } from '../playhead';
 import { DEFAULT_CHAT_MODEL, type ChatModel, type ChatModelOption } from '../../../shared/settings';
 import { modelName, modelOptions, splitModels, useChatModels } from '../chatModels';
-import { CHAT_ACCESS, CHAT_CONTINUED, CHAT_NAME, CHAT_QUEUE, CHAT_SKILL, CHAT_STOPPED, CLAUDE_KEY } from '../strings';
+import { CHAT_ACCESS, CHAT_CONTINUED, CHAT_HELPERS, CHAT_NAME, CHAT_QUEUE, CHAT_SKILL, CHAT_STOPPED, CLAUDE_KEY } from '../strings';
 import { SetupLinks, useChatSetup } from './ApiKeyField';
 
 
@@ -86,6 +86,8 @@ export type ChatItem =
 export interface ChatState {
   items: ChatItem[];
   working: boolean;
+  /** How many helper agents work now. */
+  helpers?: number;
   sessionId: string | null;
   /** The mode and access level the next message goes with. */
   mode: ChatMode;
@@ -156,7 +158,7 @@ export function reduceChat(state: ChatState, action: Action): ChatState {
       // (Another chat or project opened: what waited was meant for the one before, so it does not go by itself.)
       return { ...INITIAL, sessionId: state.sessionId, mode: state.mode, access: state.access, turns: state.turns, ...giveBack(state) };
     case 'status':
-      return { ...state, working: e.state === 'working', sessionId: e.sessionId };
+      return { ...state, working: e.state === 'working', helpers: e.state === 'working' ? e.helpers : undefined, sessionId: e.sessionId };
     case 'mode':
       return { ...state, mode: e.mode, access: e.access };
     case 'opened':
@@ -958,7 +960,7 @@ export function ChatPanel(p: PanelProps) {
         </h2>
         <span className={`status-chip ${working ? 'working' : 'idle'}`} data-testid="chat-status">
           <span className="status-dot" aria-hidden />
-          {working ? 'Working' : 'Idle'}
+          {working ? (p.chat.helpers ? CHAT_HELPERS(p.chat.helpers) : 'Working') : 'Idle'}
         </span>
         <Button icon={HistoryIcon} label="Chats" onClick={(e) => void openSessions(e.currentTarget)} testId="chat-sessions" />
         <Button icon={X} label="Close chat" shortcut="Mod+J" onClick={p.onClose} testId="chat-close" />

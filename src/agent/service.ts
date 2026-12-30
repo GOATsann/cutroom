@@ -6,6 +6,7 @@ import type { Platform, ProjectInfo, SafeZoneIssue, ViewInfo } from '../api/type
 import { runScript } from '../sandbox/sandbox';
 import type { SandboxLimits } from '../sandbox/quickjs';
 import { JobQueue } from '../main/jobQueue';
+import { ReadVersions } from './readVersions';
 import { AgentJobs, JOBS_PER_AGENT, JOBS_TOTAL, type JobView } from './jobs';
 import type { PreviewRequest, PreviewResult } from './preview';
 import { subjectReportFor, type SubjectReport, type SubjectSource } from './subjects';
@@ -138,6 +139,8 @@ export class AgentService {
   private waitingPreviews = 0;
   private looks: Promise<unknown> = Promise.resolve();
   private waitingLooks = 0;
+  /** What each timeline was at the versions agents read (a change on another timeline does not refuse a script). */
+  private readonly versions = new ReadVersions();
 
   constructor(
     private readonly host: ProjectHost,
@@ -149,6 +152,7 @@ export class AgentService {
   /** The project for an agent; `owner` picks which media jobs it sees (only its own). */
   async readProject(owner?: string, timeline?: string): Promise<ReadProjectResult> {
     const snap = await this.host.snapshot();
+    this.versions.note(snap);
     // Another timeline than the one shown: read as that timeline, the version token is the project's.
     const doc = timeline ? viewOf(snap.file.doc, timelineByRef(snap.file.doc, timeline).id) : snap.file.doc;
     const info = projectInfo(doc, versionToken(snap.projectId, snap.file.version), snap.view, this.options.renderFailures?.(), activeTimelineId(snap.file.doc));
@@ -209,29 +213,35 @@ export class AgentService {
     return this.jobs.endOwner(null);
   }
 
+  /** The project as one timeline shows it (an id or a name); left out: the one the person sees. */
+  private async timelineDoc(timeline?: string): Promise<ProjectFile['doc']> {
+    const doc = (await this.host.snapshot()).file.doc;
+    return timeline ? viewOf(doc, timelineByRef(doc, timeline).id) : doc;
+  }
+
   /**
-   * The safe-zone check (render_preview): the clips of the timeline the person sees in an unsafe area
+   * The safe-zone check (render_preview): the clips of a timeline in an unsafe area
    * between `from` and `to` (timeline frames). Null when the project has no safe zones or none is hit.
    */
-  async safeZoneReport(from: number, to: number): Promise<SafeZoneReport | null> {
-    const doc = (await this.host.snapshot()).file.doc;
+  async safeZoneReport(from: number, to: number, timeline?: string): Promise<SafeZoneReport | null> {
+    const doc = await this.timelineDoc(timeline);
     return safeZoneReportFor(doc, { from, to });
   }
 
   /**
    * The "covers the subject" check (render_preview): the captions, titles, stickers and pictures-in-
-   * picture of the timeline the person sees that cover a face between `from` and `to`, waiting at most
+   * picture of a timeline that cover a face between `from` and `to`, waiting at most
    * `waitMs` for frames not read yet (0: start reading them and answer from what is known).
    */
-  async subjectReport(from: number, to: number, waitMs: number): Promise<SubjectReport | null> {
+  async subjectReport(from: number, to: number, waitMs: number, timeline?: string): Promise<SubjectReport | null> {
     if (!this.options.subjects) return null;
-    const doc = (await this.host.snapshot()).file.doc;
+    const doc = await this.timelineDoc(timeline);
     return subjectReportFor(doc, this.options.subjects, trackCodes(doc), { from, to }, waitMs);
   }
 
-  /** The pacing and cut checks (render_preview): what in this range of the timeline the person sees needs a look. */
-  async pacingReport(from: number, to: number): Promise<PacingReport | null> {
-    const doc = (await this.host.snapshot()).file.doc;
+  /** The pacing and cut checks (render_preview): what in this range of a timeline needs a look. */
+  async pacingReport(from: number, to: number, timeline?: string): Promise<PacingReport | null> {
+    const doc = await this.timelineDoc(timeline);
     return pacingReportFor(doc, { from, to }, this.options.cutSound);
   }
 
@@ -272,8 +282,8 @@ export class AgentService {
    * code is a plain argument there, never JavaScript inside JavaScript). The same session, checks and
    * commit as run_script; the version token is optional (without it, the project as it is now).
    */
-  runCall(call: { method: string; args: unknown[]; version?: string; description?: string }, author: Author, signal?: AbortSignal, owner?: string): Promise<RunScriptResult> {
-    const job = this.queue.then(() => this.runNow({ code: '', version: call.version ?? '', description: call.description }, author, signal, owner, call));
+  runCall(call: { method: string; args: unknown[]; version?: string; description?: string; timeline?: string }, author: Author, signal?: AbortSignal, owner?: string): Promise<RunScriptResult> {
+    const job = this.queue.then(() => this.runNow({ code: '', version: call.version ?? '', description: call.description, timeline: call.timeline }, author, signal, owner, call));
     this.queue = job.catch(() => undefined);
     return job;
   }
@@ -287,15 +297,7 @@ export class AgentService {
     if (token.projectId !== snap.projectId) {
       return { ok: false, stale: true, version: now, error: 'A different project is open now than the one you read (it was closed or another was opened). Nothing was run. Call read_project again.', logs: [] };
     }
-    if (token.version !== snap.file.version) {
-      return {
-        ok: false,
-        stale: true,
-        version: now,
-        error: `The project changed since you read it (your version ${token.version}, now ${snap.file.version}). Nothing was run. Call read_project again and rewrite the script for what is there now.`,
-        logs: [],
-      };
-    }
+    this.versions.note(snap);
     let timeline: string | undefined;
     if (input.timeline) {
       try {
@@ -304,6 +306,17 @@ export class AgentService {
         if (e instanceof CommandError) return { ok: false, error: `${e.message} Nothing was run.`, logs: [] };
         throw e;
       }
+    }
+    // Read at an older version: it still runs when only OTHER timelines changed since (helper agents each edit their own).
+    const older = token.version !== snap.file.version;
+    if (older && !this.versions.unchanged(token.version, snap, timeline)) {
+      return {
+        ok: false,
+        stale: true,
+        version: now,
+        error: `The project changed since you read it (your version ${token.version}, now ${snap.file.version}). Nothing was run. Call read_project again and rewrite the script for what is there now.`,
+        logs: [],
+      };
     }
     const session = new ScriptSession(snap.file, snap.view, author, this.host.mediaHost(snap.projectPath), { projectId: snap.projectId, jobs: this.jobs, owner, failures: this.options.renderFailures?.(), ...(timeline ? { timeline } : {}) });
     const outcome = direct
@@ -325,6 +338,11 @@ export class AgentService {
       return { ok: false, error: `${outcome.error} Nothing was changed.`, logs: outcome.logs };
     }
     const started = session.startedJobs.map((id) => this.jobs.peek(id)).filter((j): j is JobView => Boolean(j));
+    // It went on to a timeline that changed since it was read (cutroom.useTimeline): that part is out of date.
+    if (older && !session.touchedTimelines.every((id) => this.versions.sameTimeline(token.version, snap, id))) {
+      await dropJobs();
+      return { ok: false, stale: true, version: now, error: 'The script edits a timeline that changed since you read it. Nothing was changed. Call read_project again and rewrite the script for what is there now.', logs: outcome.logs };
+    }
     const commit = session.finish(input.description);
     if (!commit) return { ok: true, version: now, changes: [], changedClipIds: [], value: outcome.value, logs: [...outcome.logs, ...(await runDeferred(session.deferred))], ...(started.length ? { jobs: started } : {}) };
     let entry: HistoryEntry | null;
@@ -338,6 +356,8 @@ export class AgentService {
       if (e instanceof CommandError) return { ok: false, stale: /different project/.test(e.message) || undefined, error: `${e.message} Nothing was changed.`, logs: outcome.logs };
       throw e;
     }
+    // The version this answer names: known even when someone edits before the agent's next call.
+    if (timelineList(session.doc).length > 1) this.versions.note(await this.host.snapshot());
     this.jobs.markUsed(commit.usedJobs);
     // Animation clips: their placeholders are in the project now, so their renders can start.
     if (commit.animations?.length) this.host.renderAnimations?.(commit.animations);

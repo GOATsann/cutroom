@@ -1,6 +1,7 @@
 import { chmod, mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { CommandError, Editor, clipEnd, crossfadeLead, looseNote, exportAnimations, framesToSeconds, renderStatusText, tidyTransitions, timelineDuration, type Clip, type CommandBody, type Doc, type ProjectFile, type RenderStatus } from '../core';
+import { CommandError, Editor, clipEnd, crossfadeLead, looseNote, exportAnimations, framesToSeconds, renderStatusText, tidyTransitions, timelineDuration, viewOf, type Clip, type CommandBody, type Doc, type ProjectFile, type RenderStatus } from '../core';
+import { timelineByRef } from '../api/timelineApi';
 import type { DynamicRange, TextDrawingMessage } from '../shared/export';
 import { runExport } from '../main/export/job';
 import { LocalFfmpegTarget } from '../main/export/target';
@@ -18,6 +19,8 @@ export const MAX_PREVIEW_FRAMES = 6;
 export interface PreviewRequest {
   from: number;
   to: number;
+  /** The timeline to render (an id or a name); left out: the one the person sees. */
+  timeline?: string;
   /** Still frames to return as JPEG pictures (0 to 6). */
   frames: number;
   /** Render as the SDR export does (the default) or as the HDR export does. */
@@ -208,7 +211,8 @@ export async function readyForExport(doc: Doc, notes: string[], env: PreviewEnv)
  * Render a short range through the export path (queued with the other ffmpeg
  * work, with a timeout) and pull a few frames as JPEG pictures.
  */
-export async function renderPreview(file: ProjectFile, req: PreviewRequest, env: PreviewEnv): Promise<PreviewResult> {
+export async function renderPreview(project: ProjectFile, req: PreviewRequest, env: PreviewEnv): Promise<PreviewResult> {
+  const file = req.timeline ? { ...project, doc: viewOf(project.doc, timelineByRef(project.doc, req.timeline).id) } : project;
   const fps = file.doc.settings.fps;
   const total = timelineDuration(file.doc);
   if (total <= 0) throw new CommandError('The timeline is empty: there is nothing to render.');

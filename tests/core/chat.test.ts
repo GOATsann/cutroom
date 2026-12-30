@@ -269,6 +269,8 @@ describe('chat panel session', () => {
       expect(none.CLAUDE_CODE_USE_BEDROCK).toBe('1');
       expect(none.PATH).toBe(process.env.PATH);
       expect(none.CLAUDE_AGENT_SDK_CLIENT_APP).toBe('cutroom/0.1.0');
+      // Helper agents may work as long as they need (Claude Code's own limit is 10 minutes).
+      expect(none.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS).toBe('0');
       // A key saved: the next message's session has it; the cloud provider variable is still there.
       key.current = FAKE_KEY;
       await chat.send('two');

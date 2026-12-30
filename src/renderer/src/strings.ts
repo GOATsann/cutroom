@@ -1073,6 +1073,9 @@ export const CHAT_NAME = {
 /** A turn the person stopped with Stop: a quiet line, not an error. */
 export const CHAT_STOPPED = 'You stopped Claude.';
 
+/** The status chip while Claude's helper agents work. */
+export const CHAT_HELPERS = (n: number) => (n === 1 ? '1 helper works' : `${n} helpers work`);
+
 /** A message written while Claude works: it waits under the chat and goes when Claude is done. */
 export const CHAT_QUEUE = {
   queued: 'Queued',
