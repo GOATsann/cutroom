@@ -251,7 +251,7 @@ export function createMockSdk(record: MockCall[] = []): AgentSdk {
           yield tasks(2);
           yield { type: 'result', subtype: 'success', is_error: false, result: 'ok', session_id: session };
           await new Promise((r) => setTimeout(r, 3000));
-          const input = { version: await version(), timeline: 'Helper', description: 'Helper caption', code: `await cutroom.addCaption({ text: 'From a helper', start: '2s', duration: '1s' });` };
+          const input = { version: await version(), timeline: 'Helper', description: 'Helper caption', code: `await cutroom.addText({ text: 'From a helper', start: '3s', length: '1s' });` };
           yield { type: 'assistant', session_id: session, message: { id: id(), content: [{ type: 'tool_use', id: `toolu_helper_${turnNo}`, name: 'mcp__cutroom_chat__run_script', input }] } };
           const r = await call('run_script', input);
           yield { type: 'user', session_id: session, message: { content: [{ type: 'tool_result', tool_use_id: `toolu_helper_${turnNo}`, is_error: Boolean(r.isError), content: r.content }] } };
