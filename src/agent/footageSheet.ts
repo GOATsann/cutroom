@@ -151,7 +151,7 @@ export function sampleTimes(from: number, to: number, count: number, fps: number
 
 // ------------------------------------------------------------------ the digit font
 
-/** 5x7 digits, a colon and a point: rows from the top, one bit per pixel. */
+/** 5x7 digits, a colon, a point and a number sign: rows from the top, one bit per pixel. */
 const GLYPHS: Record<string, readonly string[]> = {
   '0': ['01110', '10001', '10011', '10101', '11001', '10001', '01110'],
   '1': ['00100', '01100', '00100', '00100', '00100', '00100', '01110'],
@@ -165,6 +165,7 @@ const GLYPHS: Record<string, readonly string[]> = {
   '9': ['01110', '10001', '10001', '01111', '00001', '00010', '01100'],
   ':': ['000', '010', '010', '000', '010', '010', '000'],
   '.': ['000', '000', '000', '000', '000', '010', '010'],
+  '#': ['01010', '01010', '11111', '01010', '11111', '01010', '01010'],
 };
 
 /** How wide a label is when drawn at `scale`. */
@@ -237,6 +238,69 @@ export function composeSheet(layout: SheetLayout, tiles: readonly { rgb: Buffer 
       for (let r = 0; r < layout.tileH; r += 1) tile.rgb.copy(rgb, ((y + r) * width + x) * 3, r * line, (r + 1) * line);
     }
     drawLabel(rgb, width, x + 2, y + layout.tileH + 2, tile.label);
+  });
+  return { rgb, width, height };
+}
+
+// ------------------------------------------------------------------ a sheet of cuts
+
+/** The frames of one cut: this many before it and as many after. */
+export const CUT_SIDE_TILES = 3;
+/** The line at the cut, between the last frame before it and the first after. */
+const CUT_LINE = 6;
+const CUT_LINE_COLOR = [255, 214, 0] as const;
+
+export interface CutSheetLayout {
+  /** Cuts (rows) a sheet holds. */
+  rows: number;
+  tileW: number;
+  tileH: number;
+  width: number;
+  rowHeight: number;
+}
+
+/**
+ * A sheet of cuts: one row per cut, its frames before, a bright line, its frames after; above the row the
+ * cut's number and time, under each tile its time. The tiles are as large as six fit across (a long side of
+ * MIN_TILE_SIDE at most), and a sheet holds the rows that fit SHEET_MAX_SIDE and SHEET_MAX_PIXELS.
+ */
+export function cutSheetLayout(aspect: number): CutSheetLayout {
+  const a = tileAspect(aspect);
+  const n = CUT_SIDE_TILES * 2;
+  const across = SHEET_MAX_SIDE - GAP * (n + 2) - CUT_LINE;
+  const tileW = Math.min(even(a >= 1 ? MIN_TILE_SIDE : MIN_TILE_SIDE * a), Math.floor(across / n / 2) * 2);
+  const tileH = even(tileW / a);
+  const width = n * tileW + GAP * (n + 2) + CUT_LINE;
+  const rowHeight = tileH + 2 * LABEL_HEIGHT + GAP;
+  const rows = Math.max(1, Math.floor((Math.min(SHEET_MAX_SIDE, Math.floor(SHEET_MAX_PIXELS / width)) - GAP) / rowHeight));
+  return { rows, tileW, tileH, width, rowHeight };
+}
+
+/** Where tile `i` (0 to 5) of row `row` starts on a sheet of cuts. */
+export function cutTilePlace(layout: CutSheetLayout, row: number, i: number): { x: number; y: number } {
+  return { x: GAP + i * (layout.tileW + GAP) + (i >= CUT_SIDE_TILES ? CUT_LINE + GAP : 0), y: GAP + row * layout.rowHeight + LABEL_HEIGHT };
+}
+
+/** One sheet of cuts as RGB pixels. `label` is drawn above its row ("#3 0:12.40"). A missing tile stays dark. */
+export function composeCutSheet(layout: CutSheetLayout, rows: readonly { label: string; tiles: readonly { rgb: Buffer | null; label: string }[] }[]): { rgb: Buffer; width: number; height: number } {
+  const width = layout.width;
+  const height = Math.max(1, rows.length) * layout.rowHeight + GAP;
+  const rgb = Buffer.alloc(width * height * 3, BACKGROUND);
+  const line = layout.tileW * 3;
+  rows.forEach((row, r) => {
+    const top = GAP + r * layout.rowHeight;
+    drawLabel(rgb, width, GAP + 2, top + 2, row.label);
+    row.tiles.forEach((tile, i) => {
+      const { x, y } = cutTilePlace(layout, r, i);
+      if (tile.rgb && tile.rgb.length === line * layout.tileH) {
+        for (let k = 0; k < layout.tileH; k += 1) tile.rgb.copy(rgb, ((y + k) * width + x) * 3, k * line, (k + 1) * line);
+      }
+      drawLabel(rgb, width, x + 2, y + layout.tileH + 2, tile.label);
+    });
+    const lineX = cutTilePlace(layout, r, CUT_SIDE_TILES).x - GAP - CUT_LINE;
+    for (let y = top; y < top + layout.rowHeight - GAP; y += 1) {
+      for (let x = lineX; x < lineX + CUT_LINE; x += 1) for (let c = 0; c < 3; c += 1) rgb[(y * width + x) * 3 + c] = CUT_LINE_COLOR[c];
+    }
   });
   return { rgb, width, height };
 }

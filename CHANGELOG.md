@@ -12,6 +12,7 @@ The first public version.
 
 ### Added
 
+- Claude looks at every cut it made before it says it is done: the frames before and after each cut, and where a sentence or loud sound is cut off.
 - Auto captions: every caption of a set has the same text size. In a vertical project a caption with long lines was drawn smaller than the others, each by its own amount; now the lines are as long as fit at the style's size (fewer words in a caption, another line break). Captions you sized yourself and saved projects stay as they are.
 - Claude is told where a voice is left without words: when something is said that speech-to-text did not write down, the captions answer and a look at the footage name those stretches in one short line ("voice without words: 5.4–7.9 s; listen or look there"), so Claude looks there before it cuts. A project saved with such a note opens in this version and later ones, not in an earlier test build.
 - Auto captions: a line you say twice (a slip and a new start) is in the transcript twice, each telling with its own times. Speech-to-text used to write it once, so the slip could not be seen in the words, and a caption word stood still over the other telling. Only the stretches where the voice goes on with no words are heard a second time: about a second more for a talk with slips, nothing for one without. A word now ends with its voice, never seconds later.

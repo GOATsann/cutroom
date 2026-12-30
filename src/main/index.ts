@@ -2566,7 +2566,7 @@ function toolEnvBase(): Omit<ToolEnv, 'author'> {
   return {
     service: agentService!,
     preview: async (req, signal) => renderPreview((await host.snapshot()).file, req, host.previewEnv(signal)),
-    look: async (req, signal) => lookAtFootage((await host.snapshot()).file, req, host.previewEnv(signal)),
+    look: async (req, signal) => lookAtFootage((await host.snapshot()).file, req, { ...host.previewEnv(signal), cutSound }),
     fps: async () => (await host.snapshot()).file.doc.settings.fps,
     projects: agentProjects,
     ...(machines ? { machines: machinesForAgents() } : {}),

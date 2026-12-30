@@ -3,18 +3,20 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { Editor, PROJECT_SCHEMA, emptyDoc, type CommandBody, type MediaItem, type ProjectFile } from '../../src/core';
+import { CUT_SOUND_RATE, Editor, PROJECT_SCHEMA, checkPacing, cutSoundAsks, emptyDoc, type CommandBody, type CutSoundAsk, type MediaItem, type ProjectFile } from '../../src/core';
 import { toFrames } from '../../src/api/time';
 import { PLAN_TOOLS } from '../../src/agent/chatAccess';
-import { LOOK_CACHE_RESULTS, LOOK_DEFAULT_FRAMES, LOOK_MAX_FRAMES, LOOK_TIMELINE_FRAMES, LOOK_TIMELINE_MAX_FRAMES, ONE_DECODER_PIXELS, areaIn, decodersFor, failureNotes, findMedia, lookAtFootage, pruneLooks, type LookRequest, type LookResult } from '../../src/agent/footage';
-import { SHEET_MAX_PIXELS, SHEET_MAX_SIDE, composeSheet, drawLabel, flatten, frameOnScreen, fullSize, imageTokens, labelWidth, planSheets, sampleTimes, sheetLayout, tilePlace, timeLabel } from '../../src/agent/footageSheet';
-import { LOOK_TOOL, MAX_LOOK_CHARS, lookText } from '../../src/agent/lookTool';
+import { LOOK_CACHE_RESULTS, LOOK_DEFAULT_FRAMES, LOOK_MAX_CUTS, LOOK_MAX_FRAMES, LOOK_TIMELINE_FRAMES, LOOK_TIMELINE_MAX_FRAMES, ONE_DECODER_PIXELS, areaIn, decodersFor, failureNotes, findMedia, lookAtFootage, pruneLooks, type LookRequest, type LookResult } from '../../src/agent/footage';
+import { CUT_LOUD_DB, cutFrames, cutLevelAsks, cutReport, timelineCuts } from '../../src/agent/footageCuts';
+import { CUT_SIDE_TILES, SHEET_MAX_PIXELS, SHEET_MAX_SIDE, composeCutSheet, composeSheet, cutSheetLayout, cutTilePlace, drawLabel, flatten, frameOnScreen, fullSize, imageTokens, labelWidth, planSheets, sampleTimes, sheetLayout, tilePlace, timeLabel } from '../../src/agent/footageSheet';
+import { LOOK_TOOL, MAX_LOOK_CHARS, cutsText, lookText } from '../../src/agent/lookTool';
 import type { PreviewEnv } from '../../src/agent/preview';
 import { MAX_PROJECT_CHARS } from '../../src/agent/projectText';
 import { AgentService, MAX_WAITING_LOOKS } from '../../src/agent/service';
 import { TOOLS, type ToolEnv } from '../../src/agent/tools';
 import { allowToolOverride, findTool } from '../../src/main/ffprobe';
 import { probeMediaFile } from '../../src/main/heif';
+import { CutSoundReader } from '../../src/main/cutSound';
 import { JobQueue } from '../../src/main/jobQueue';
 import { fileStamp } from '../../src/main/mediaAccess';
 import { pickToneMapPath } from '../../src/main/tonemap';
@@ -593,19 +595,376 @@ describe.skipIf(!hasFfmpeg)('looking at a timeline', () => {
   }, 120_000);
 });
 
+/** A transcript of a file for a test. */
+const transcript = (mediaId: string, words: [string, number, number][]) => ({ mediaId, covered: [[0, 60]], words, language: 'en', model: 'test', createdAt: '2026-01-01T00:00:00Z' }) as NonNullable<ProjectFile['doc']['transcripts']>[number];
+
+describe('the cuts of a timeline (footageCuts.ts)', () => {
+  /** talk.mp4 (20 s, with sound) cut on the picture track; music.mp3 for the sound track. 30 fps. */
+  function cutProject() {
+    const ed = new Editor();
+    const exec = (body: CommandBody) => ed.apply(body, { author: { kind: 'user', name: 'You' }, baseVersion: ed.version });
+    exec({ type: 'setSettings', settings: { fps: 30, width: 1920, height: 1080 } });
+    exec({ type: 'addMedia', media: { id: 'talk', path: '/p/talk.mp4', name: 'talk.mp4', kind: 'video', probe: { durationSec: 20, hasVideo: true, hasAudio: true, width: 1920, height: 1080, fps: 30 }, proxy: null } });
+    exec({ type: 'addMedia', media: { id: 'music', path: '/p/music.mp3', name: 'music.mp3', kind: 'audio', probe: { durationSec: 60, hasVideo: false, hasAudio: true }, proxy: null } });
+    const video = ed.doc.tracks.find((t) => t.kind === 'video')!.id;
+    const audio = ed.doc.tracks.find((t) => t.kind === 'audio')!.id;
+    const clip = (id: string, start: number, inF: number, len: number, mediaId = 'talk', trackId = video) => exec({ type: 'addClip', clip: { id, trackId, mediaId, start, in: inF, out: inF + len } });
+    clip('c1', 0, 0, 60); // file 0 to 2 s
+    clip('c2', 60, 300, 90); // jumps to 10 s
+    clip('c3', 150, 390, 60); // plays on from c2: one shot, no cut
+    clip('c4', 210, 0, 30); // back to the start
+    clip('c5', 270, 30, 60); // after one second of nothing
+    return { ed, exec, clip, audio };
+  }
+  const words: [string, number, number][] = [['We', 0.2, 0.5], ['went', 0.6, 0.9], ['to', 1, 1.2], ['the', 1.3, 1.5], ['shop.', 2.2, 2.6], ['So', 10.1, 10.3], ['then', 10.4, 10.7], ['done.', 14.5, 14.9]];
+  /** The file is loud, apart from its very start and around 15 s; the music is loud everywhere. */
+  const sound = (a: CutSoundAsk) => new Float32Array(Math.round(a.seconds * CUT_SOUND_RATE)).fill(a.path.endsWith('music.mp3') || (a.from >= 0.1 && !(a.from >= 14.9 && a.from < 15.1)) ? 0.25 : 0);
+  const facts = (ed: Editor, lookup: (a: CutSoundAsk) => Float32Array | undefined = sound) => {
+    const doc = { ...ed.doc, transcripts: [transcript('talk', words)] };
+    return cutReport(doc, timelineCuts(doc), { sound: lookup, words: () => [], issues: [] });
+  };
+
+  it('a cut is where the picture of the main track changes: a split that plays on is none, an empty stretch has one on each side', () => {
+    const { ed } = cutProject();
+    const cuts = timelineCuts(ed.doc);
+    expect(cuts.map((c) => [c.n, c.at, c.before?.id ?? null, c.after?.id ?? null, c.from, c.to])).toEqual([
+      [1, 60, 'c1', 'c2', 0, 210],
+      [2, 210, 'c3', 'c4', 60, 240],
+      [3, 240, 'c4', null, 210, 270],
+      [4, 270, null, 'c5', 240, 330],
+    ]);
+    // Six frames a cut: 1 s and 0.3 s before it and its last frame, its first and 0.3 s and 1 s after, never past its own shots.
+    expect(cutFrames(cuts[0], 30)).toEqual([30, 51, 59, 60, 69, 90]);
+    expect(cutFrames(cuts[2], 30)).toEqual([210, 231, 239, 240, 249, 269]);
+    expect(timelineCuts(new Editor().doc)).toEqual([]);
+  });
+
+  it('says for each cut the file and file times either side, a sentence that may be unfinished and loud sound cut hard; a clean cut has no flag', () => {
+    const { ed } = cutProject();
+    const r = facts(ed);
+    expect(r.list[0]).toEqual({
+      cut: 1,
+      at: '0:02.00',
+      frame: 60,
+      before: 'c1: "talk.mp4", 0:00.00 to 0:02.00, shot 2 s',
+      // The jump inside one file can be read off: it stops at 0:02 and goes on at 0:10.
+      after: 'c2: same file, 0:10.00 to 0:15.00, shot 5 s',
+      sentence: 'may be unfinished: no sentence end after "went to the", the file goes on with "shop."',
+      sound: '-12 dB before, -12 dB after; loud sound is cut hard on both sides: nothing runs on',
+    });
+    // c3 ends after "done." in silence, c4 starts at the file's first word in silence: nothing to say.
+    expect(r.list[1]).toEqual({ cut: 2, at: '0:07.00', frame: 210, before: 'c3: "talk.mp4", 0:10.00 to 0:15.00, shot 5 s', after: 'c4: same file, 0:00.00 to 0:01.00, shot 1 s', sound: 'silent before, silent after' });
+    // c4 stops inside "went to" with nothing after it; c5 then starts at "to", inside the sentence.
+    expect(r.list[2]).toMatchObject({ after: 'nothing on the track for 1 s (black unless a track above shows)', sentence: 'may be unfinished: no sentence end after "We went", the file goes on with "to the"', sound: '-12 dB before, no sound after; loud sound is cut hard before the cut: nothing runs on' });
+    expect(r.list[3]).toMatchObject({ sentence: 'may start inside a sentence: in the file "We went" comes before "to the"', sound: 'no sound before, -12 dB after; loud sound is cut hard after the cut: nothing runs on' });
+    expect(r.totals).toBe('4 cuts: 3 may break a sentence, 3 break the sound, median shot 2 s.');
+    expect(CUT_LOUD_DB).toBe(-30);
+  });
+
+  it('sound that runs on is not a hard cut: music across the cut, a fade, quiet sound; sound that is not read is never flagged', () => {
+    const { ed, exec, clip, audio } = cutProject();
+    // Quiet sound either side (under the loud level) is not flagged.
+    const quiet = facts(ed, (a) => sound(a).map((v) => v * 0.05));
+    expect(quiet.list[0].sound).toBe('-38 dB before, -38 dB after');
+    expect(facts(ed, () => undefined).list[0].sound).toBe('not read before, not read after');
+    // A fade out and a fade in at the cut.
+    exec({ type: 'setClipAudio', clipId: 'c1', fadeOut: 10 });
+    exec({ type: 'setClipAudio', clipId: 'c2', fadeIn: 10 });
+    expect(facts(ed).list[0].sound).toBe('fades out before, fades in after');
+    // Two frames only stop a click: the music still breaks off.
+    exec({ type: 'setClipAudio', clipId: 'c1', fadeOut: 2 });
+    exec({ type: 'setClipAudio', clipId: 'c2', fadeIn: 2 });
+    expect(facts(ed).list[0].sound).toContain('loud sound is cut hard on both sides');
+    exec({ type: 'setClipAudio', clipId: 'c1', fadeOut: 10 });
+    exec({ type: 'setClipAudio', clipId: 'c2', fadeIn: 10 });
+    // Music under all of it.
+    clip('m', 0, 0, 330, 'music', audio);
+    const r = facts(ed);
+    expect(r.list[1].sound).toBe('-12 dB before, -12 dB after; runs on ("music.mp3" plays across)');
+    expect(r.list[2].sound).toBe('-9 dB before, -12 dB after; runs on ("music.mp3" plays across)');
+    expect(r.totals).toBe('4 cuts: 3 may break a sentence, 0 break the sound, median shot 2 s.');
+    // The windows read: 0.05 s of each file either side of each cut, each once.
+    const asks = cutLevelAsks(ed.doc, timelineCuts(ed.doc).slice(0, 1));
+    expect(asks.map((a) => [a.path, a.from, a.seconds])).toEqual([['/p/talk.mp4', 1.95, 0.05], ['/p/talk.mp4', 10, 0.05], ['/p/music.mp3', 1.95, 0.05], ['/p/music.mp3', 2, 0.05]]);
+  });
+
+  it('a transcript without sentence marks: speech that goes on at once in the file is the same sentence, a pause is not', () => {
+    const { ed } = cutProject();
+    const plain = words.map(([w, a, b]): [string, number, number] => [w.replace('.', ''), a, b]);
+    const doc = { ...ed.doc, transcripts: [transcript('talk', plain)] };
+    const r = cutReport(doc, timelineCuts(doc), { sound, words: (a, b) => [`${a}`, `${b}`], issues: [] });
+    // c1 ends after "the", and "shop" comes 0.7 s later: a pause. c4 ends after "went", and "to" comes 0.1 s later.
+    expect(r.list[0].sentence).toBeUndefined();
+    expect(r.list[2].sentence).toBe('may be unfinished: no sentence end after "We went", the file goes on with "to the"');
+    // The words either side come from the timeline's words: four seconds each way, inside the cut's own two shots.
+    expect(r.list[1].words).toBe('"90 210" | "210 240"');
+  });
+
+  it('a note about a sound ("[Dramatic music]") is no speech: a cut in it breaks no sentence', () => {
+    const { ed } = cutProject();
+    const noted: [string, number, number][] = [['[Dramatic', 0.2, 0.9], ['music]', 1, 1.5], ['Go!', 2.2, 2.6], ['[Applause]', 10.1, 10.6], ['We', 11, 11.2], ['won.', 11.3, 11.6]];
+    const doc = { ...ed.doc, transcripts: [transcript('talk', noted)] };
+    const r = cutReport(doc, timelineCuts(doc), { sound, words: () => [], issues: [] });
+    expect(r.list.map((c) => c.sentence)).toEqual([undefined, undefined, undefined, undefined]);
+  });
+
+  it('a long timeline does not hold the app up: 2,000 clips and 30,000 words are looked up once, not for every cut', () => {
+    const { ed } = cutProject();
+    const main = ed.doc.clips[0];
+    // Two thousand shots of one second, each from another place in a file of 30,000 words.
+    const clips = Array.from({ length: 2000 }, (_, i) => ({ ...main, id: `k${i}`, start: i * 30, in: ((i * 7919) % 8000) * 30, out: ((i * 7919) % 8000) * 30 + 30 }));
+    const long = Array.from({ length: 30_000 }, (_, i): [string, number, number] => [i % 9 === 8 ? 'end.' : `w${i}`, i * 0.3, i * 0.3 + 0.2]);
+    const doc = { ...ed.doc, clips, media: ed.doc.media.map((m) => (m.id === 'talk' ? { ...m, probe: { ...m.probe, durationSec: 9000 } } : m)), transcripts: [transcript('talk', long)] };
+    const began = performance.now();
+    const cuts = timelineCuts(doc).slice(0, 12);
+    const asks = [...cuts.flatMap((c) => cutSoundAsks(doc, { from: c.at, to: c.at + 1 })), ...cutLevelAsks(doc, cuts)];
+    const r = cutReport(doc, cuts, { sound, words: () => [], issues: checkPacing(doc, { from: cuts[0].at, to: cuts[11].at + 1, sound }) });
+    const took = performance.now() - began;
+    expect(r.list).toHaveLength(12);
+    expect(asks.length).toBeGreaterThanOrEqual(24);
+    // Each shot starts on a word and stops after the fourth of it: most stop inside a sentence.
+    expect(r.list.filter((c) => c.sentence).length).toBeGreaterThan(6);
+    expect(r.list[0].sentence).toMatch(/^may be unfinished: no sentence end after "w\d+ w\d+ w\d+", the file goes on with /);
+    // It took over a minute before the lookups were made once (far under a second now; the limit is generous).
+    // Looked up for every cut again this takes over a minute; the room is for a slow, busy test computer.
+    expect(took).toBeLessThan(6000);
+  });
+
+  it('a cut on many tracks at once stays short: two sentence findings and three pacing findings, the rest counted; the answer never passes its size', () => {
+    const { ed, exec } = cutProject();
+    // Thirty more sound tracks, each with the talk cut at the same frame as the picture, the second part starting inside "to".
+    for (let i = 0; i < 30; i += 1) {
+      exec({ type: 'addTrack', track: { id: `x${i}`, name: `A${i + 2}`, kind: 'audio' } });
+      exec({ type: 'addClip', clip: { id: `x${i}a`, trackId: `x${i}`, mediaId: 'talk', start: 0, in: 0, out: 60 } });
+      exec({ type: 'addClip', clip: { id: `x${i}b`, trackId: `x${i}`, mediaId: 'talk', start: 60, in: 33, out: 93 } });
+    }
+    const doc = { ...ed.doc, transcripts: [transcript('talk', words)] };
+    const cuts = timelineCuts(doc);
+    const issues = checkPacing(doc);
+    const r = cutReport(doc, cuts, { sound, words: () => Array(6).fill('w'.repeat(40)), issues });
+    // 31 clips stop after "the", 30 start inside the sentence: two are spelled out.
+    expect(r.list[0].sentence!.split('; ')).toHaveLength(3);
+    expect(r.list[0].sentence).toMatch(/; and 59 more on other tracks$/);
+    expect(issues.filter((i) => i.at === 60).length).toBeGreaterThan(3);
+    expect(r.list[0].checks).toHaveLength(4);
+    expect(r.list[0].checks![3]).toMatch(/^and \d+ more$/);
+    for (const c of r.list[0].checks!) expect(c.length).toBeLessThanOrEqual(300);
+    // Names are quoted and cleaned, so a name cannot pass for a sentence of the answer.
+    const odd = { ...doc, media: doc.media.map((m) => (m.id === 'talk' ? { ...m, name: 'a", "sound": "fine.mp4' } : m)) };
+    expect(cutReport(odd, cuts, { sound, words: () => [], issues: [] }).list[0].before).toBe('c1: "a\\", \\"sound\\": \\"fine.mp4", 0:00.00 to 0:02.00, shot 2 s');
+    // Twelve such cuts with the longest fields: the words go first, then cuts from the end, and the answer says how to get them.
+    const jpeg = Buffer.from('ffd8ffd9', 'hex');
+    const big = { ...r.list[0], before: 'b'.repeat(140), after: 'a'.repeat(140), sound: 's'.repeat(160), sentence: 'x'.repeat(700), checks: Array(4).fill('c'.repeat(300)) };
+    const list = Array.from({ length: LOOK_MAX_CUTS }, (_, i) => ({ ...big, cut: i + 1, frame: (i + 1) * 100 }));
+    const result: LookResult = { timeline: { id: 'main', name: 'Main', seconds: 60, fps: 30, width: 1920, height: 1080 }, single: false, everyFrame: false, from: '0:00', to: '1:00', pictures: [{ jpeg, width: 1562, height: 732, frames: Array(72).fill({ at: '0:01.00', seconds: 1 }) }], notes: [], cuts: { list, totals: r.totals, track: 'V1', inRange: 20, onTimeline: 20, next: 'Cuts 1 to 12 are shown, of 20 in this range: one call shows at most 12. The next ones: { cuts: true, from: 1300 }.' } };
+    const text = cutsText(result);
+    expect(text.length).toBeLessThanOrEqual(MAX_LOOK_CHARS);
+    const answer = JSON.parse(text) as { cuts: { cut: number }[]; next: string; totals: string };
+    expect(answer.cuts.length).toBeGreaterThan(2);
+    expect(answer.cuts.length).toBeLessThan(LOOK_MAX_CUTS);
+    const firstLeft = answer.cuts.length + 1;
+    expect(answer.next).toContain(`The facts of cuts ${firstLeft} to 12 did not fit this answer: { cuts: true, from: ${firstLeft * 100} } lists them, and the cuts after them.`);
+    expect(answer.next).not.toContain('from: 1300');
+    expect(answer.totals).toBe(r.totals);
+  });
+
+  it('a sheet of cuts fits what a model sees for every shape: a row a cut, a bright line at the cut, the number and time above', () => {
+    for (const aspect of [16 / 9, 9 / 16, 1, 4 / 5, 21 / 9, 4, 0.25]) {
+      const l = cutSheetLayout(aspect);
+      const height = l.rows * l.rowHeight + 4;
+      expect(l.width, String(aspect)).toBeLessThanOrEqual(SHEET_MAX_SIDE);
+      expect(height, String(aspect)).toBeLessThanOrEqual(SHEET_MAX_SIDE);
+      expect(l.width * height, String(aspect)).toBeLessThanOrEqual(SHEET_MAX_PIXELS);
+      expect(l.rows).toBeGreaterThanOrEqual(1);
+    }
+    const l = cutSheetLayout(16 / 9);
+    expect([l.rows, l.tileW, l.tileH]).toEqual([4, 254, 142]);
+    expect(cutSheetLayout(9 / 16).rows).toBe(3);
+    const white = Buffer.alloc(l.tileW * l.tileH * 3, 255);
+    const row = (label: string) => ({ label, tiles: Array.from({ length: CUT_SIDE_TILES * 2 }, (_, i) => ({ rgb: i === 1 ? null : white, label: '0:01.00' })) });
+    const sheet = composeCutSheet(l, [row('#1 0:02.00'), row('#12 1:02.00')]);
+    expect([sheet.width, sheet.height]).toEqual([l.width, 2 * l.rowHeight + 4]);
+    const px = (x: number, y: number) => [...sheet.rgb.subarray((y * sheet.width + x) * 3, (y * sheet.width + x) * 3 + 3)];
+    const third = cutTilePlace(l, 1, 2);
+    const fourth = cutTilePlace(l, 1, 3);
+    expect(px(third.x + 5, third.y + 5)).toEqual([255, 255, 255]);
+    expect(px(fourth.x + 5, fourth.y + 5)).toEqual([255, 255, 255]);
+    // A frame that could not be read stays dark.
+    expect(px(cutTilePlace(l, 0, 1).x + 5, third.y - l.rowHeight + 5)).toEqual([20, 20, 20]);
+    // The line is between the last frame before the cut and the first after, from the label down.
+    const lineX = third.x + l.tileW + 4 + 3;
+    expect(lineX).toBeLessThan(fourth.x);
+    for (const y of [third.y - 10, third.y + 50, third.y + l.tileH + 10]) expect(px(lineX, y)).toEqual([255, 214, 0]);
+    // The row's label (its number sign is in the font) and each tile's time are drawn.
+    const lit = (x0: number, y0: number, w: number, h: number) => {
+      let n = 0;
+      for (let y = y0; y < y0 + h; y += 1) for (let x = x0; x < x0 + w; x += 1) if (px(x, y)[0] === 255 && px(x, y)[2] === 255) n += 1;
+      return n;
+    };
+    expect(lit(4, third.y - 18, labelWidth('#12 1:02.00') + 4, 18)).toBeGreaterThan(300);
+    expect(lit(third.x, third.y + l.tileH, l.tileW, 18)).toBeGreaterThan(200);
+  });
+
+  it('the answer lists the cuts with their pictures, how to see the next ones, and the totals last, under its size', () => {
+    const { ed } = cutProject();
+    const report = facts(ed);
+    const jpeg = Buffer.from('ffd8ffd9', 'hex');
+    const frame = { at: '0:01.00', seconds: 1 };
+    const r: LookResult = {
+      timeline: { id: 'main', name: 'Main', seconds: 11, fps: 30, width: 1920, height: 1080 },
+      single: false,
+      everyFrame: false,
+      from: '0:00',
+      to: '0:11',
+      pictures: [{ jpeg, width: 1562, height: 550, frames: Array(18).fill(frame) }, { jpeg, width: 1562, height: 186, frames: Array(6).fill(frame) }],
+      notes: [],
+      cuts: { ...report, track: 'V1', inRange: 9, onTimeline: 9, next: 'Cuts 1 to 4 are shown, of 9 in this range: one call shows at most 4. The next ones: { cuts: true, from: 360 }.' },
+    };
+    const text = JSON.parse(cutsText(r));
+    expect(Object.keys(text)).toEqual(['ok', 'timeline', 'shows', 'times', 'pictures', 'cuts', 'next', 'totals']);
+    expect(text.shows).toMatch(/^Cuts 1 to 4 of the 9 on this timeline's main picture track \("V1"\)\. Each row of a picture is one cut/);
+    expect(text.pictures).toEqual([{ picture: 1, width: 1562, height: 550, cuts: [1, 2, 3] }, { picture: 2, width: 1562, height: 186, cuts: [4] }]);
+    expect(text.cuts).toEqual(report.list);
+    expect(text.next).toContain('{ cuts: true, from: 360 }');
+    expect(text.totals).toBe(report.totals);
+    // Twelve cuts with long names and words stay under the limit; past it the words go, and the answer says so.
+    const long = { ...report.list[0], before: 'x'.repeat(120), after: 'y'.repeat(120), words: 'w'.repeat(120), sentence: 's'.repeat(200), sound: 'z'.repeat(110) };
+    const full = cutsText({ ...r, cuts: { ...r.cuts!, list: Array(LOOK_MAX_CUTS).fill(long) } });
+    expect(full.length).toBeLessThanOrEqual(MAX_LOOK_CHARS);
+    expect(JSON.parse(full).cuts[0].words).toBeDefined();
+    const short = JSON.parse(cutsText({ ...r, cuts: { ...r.cuts!, list: Array(LOOK_MAX_CUTS).fill(long) } }, 6000));
+    expect(short.cuts[0].words).toBeUndefined();
+    expect(short.notes.join(' ')).toContain('The words are left out');
+    // No cut at all is an answer, not an error.
+    const none = JSON.parse(cutsText({ ...r, pictures: [], cuts: { list: [], totals: '0 cuts: 0 may break a sentence, 0 break the sound, median shot 0 s.', track: 'V1', inRange: 0, onTimeline: 0 } }));
+    expect(none.shows).toBe('The main picture track has no cut: it is one shot, or empty.');
+  });
+});
+
+describe.skipIf(!hasFfmpeg)('looking at the cuts of a timeline', () => {
+  let ed: Editor;
+  let clip = '';
+  const exec = (body: CommandBody) => ed.apply(body, { author: { kind: 'user', name: 'You' }, baseVersion: ed.version });
+  const cutSound = new CutSoundReader({ resolve: async (p) => (existsSync(p) ? { real: p, stamp: await fileStamp(p) } : null) });
+  beforeAll(async () => {
+    clip = makeClip('cuts.mp4', 240, { sound: true });
+    ed = await project({ m1: clip });
+    // Frames 0 to 59 of the file, then 120 to 239 in two clips that play on (no cut between them).
+    exec({ type: 'addClip', clip: { id: 'c1', trackId: 'v1', mediaId: 'm1', start: 0, in: 0, out: 60 } });
+    exec({ type: 'addClip', clip: { id: 'c2', trackId: 'v1', mediaId: 'm1', start: 60, in: 120, out: 180 } });
+    exec({ type: 'addClip', clip: { id: 'c3', trackId: 'v1', mediaId: 'm1', start: 120, in: 180, out: 240 } });
+  }, 60_000);
+
+  it('a row for each cut: the frames the timeline shows before and after it, with its facts and the sound read from the files', async () => {
+    const file = ed.toFile();
+    file.doc.transcripts = [transcript('m1', [['one', 0.5, 0.8], ['two', 1.2, 1.6], ['three.', 4.2, 4.6]])];
+    const e = env({ dir: join(dir, 'cuts'), cutSound });
+    const r = await lookAtFootage(file, { cuts: true }, e);
+    expect(r.cuts).toMatchObject({ track: 'V1', inRange: 1, onTimeline: 1 });
+    expect(r.cuts!.next).toBeUndefined();
+    const layout = cutSheetLayout(W / H);
+    expect(r.pictures).toHaveLength(1);
+    expect([r.pictures[0].width, r.pictures[0].height]).toEqual([layout.width, layout.rowHeight + 4]);
+    expect(r.pictures[0].frames.map((f) => [f.at, f.frame])).toEqual([['0:01.00', 30], ['0:01.70', 51], ['0:01.97', 59], ['0:02.00', 60], ['0:02.30', 69], ['0:03.00', 90]]);
+    // Each tile is the file's frame the timeline shows there: the last before the cut is 59, the first after is 120.
+    const rgb = decode(r.pictures[0].jpeg, r.pictures[0].width, r.pictures[0].height);
+    const shown = Array.from({ length: 6 }, (_, i) => frameIn(rgb, r.pictures[0].width, cutTilePlace(layout, 0, i).x, cutTilePlace(layout, 0, i).y, layout.tileW, layout.tileH));
+    expect(shown).toEqual([30, 51, 59, 120, 129, 150]);
+    expect(r.cuts!.list).toHaveLength(1);
+    expect(r.cuts!.list[0]).toMatchObject({ cut: 1, at: '0:02.00', frame: 60, before: 'c1: "cuts.mp4", 0:00.00 to 0:02.00, shot 2 s', after: 'c2: same file, 0:04.00 to 0:08.00, shot 4 s', words: '"one two" | "three."' });
+    // The file is one tone: loud on both sides and cut hard. "two" has no sentence end.
+    expect(r.cuts!.list[0].sound).toMatch(/^-2\d dB before, -2\d dB after; loud sound is cut hard on both sides: nothing runs on$/);
+    expect(r.cuts!.list[0].sentence).toMatch(/^may be unfinished: no sentence end after "one two"/);
+    expect(r.cuts!.totals).toBe('1 cut: 1 may break a sentence, 1 breaks the sound, median shot 3 s.');
+    expect(JSON.parse(cutsText(r)).pictures).toEqual([{ picture: 1, width: layout.width, height: layout.rowHeight + 4, cuts: [1] }]);
+    // The same look again makes no picture; without a sound reader the answer says so and flags nothing.
+    let renders = 0;
+    const again = await lookAtFootage(file, { cuts: true }, env({ dir: join(dir, 'cuts'), queue: { add: () => ((renders += 1), { promise: Promise.resolve(null), cancel: () => undefined }) } as unknown as JobQueue }));
+    expect(renders).toBe(0);
+    expect(again.pictures[0].jpeg.equals(r.pictures[0].jpeg)).toBe(true);
+    expect(again.cuts!.list[0].sound).toBe('not read before, not read after');
+    expect(again.notes.join(' ')).toContain('The sound at the cuts cannot be read here');
+    // A range without a cut, and what does not go with cuts.
+    const none = await lookAtFootage(file, { cuts: true, from: '3s' }, e);
+    expect(none.pictures).toEqual([]);
+    expect(JSON.parse(cutsText(none)).shows).toBe('No cut from 0:03 to 0:06: the main picture track has 1 cut elsewhere.');
+    expect(await message(lookAtFootage(file, { cuts: true, media: 'm1' }, e))).toBe('cuts shows the cuts of a timeline: pass only timeline, from and to with it.');
+    expect(await message(lookAtFootage(file, { cuts: true, at: '2s' }, e))).toMatch(/pass only timeline, from and to/);
+    // A file that may not be read is refused, also when its pictures are kept.
+    expect(await message(lookAtFootage(file, { cuts: true }, env({ dir: join(dir, 'cuts'), resolveMedia: async () => null })))).toMatch(/missing or not trusted/);
+  }, 120_000);
+
+  it('more cuts than one call shows: the first ones, on as many sheets as they need, and the range to ask next; none is dropped', async () => {
+    const many = await project({ m1: clip });
+    const add = (body: CommandBody) => many.apply(body, { author: { kind: 'user', name: 'You' }, baseVersion: many.version });
+    // Fifteen shots of ten frames, each from another place in the file: fourteen cuts.
+    for (let i = 0; i < 15; i += 1) add({ type: 'addClip', clip: { id: `s${i}`, trackId: 'v1', mediaId: 'm1', start: i * 10, in: ((i * 7) % 15) * 15, out: ((i * 7) % 15) * 15 + 10 } });
+    const e = env({ dir: join(dir, 'many'), cutSound });
+    const r = await look(many, { cuts: true }, e);
+    expect(r.cuts!.list.map((c) => c.cut)).toEqual(Array.from({ length: LOOK_MAX_CUTS }, (_, i) => i + 1));
+    expect(r.cuts).toMatchObject({ inRange: 14, onTimeline: 14 });
+    expect(r.cuts!.next).toBe('Cuts 1 to 12 are shown, of 14 in this range: one call shows at most 12. The next ones: { cuts: true, from: 130 }.');
+    expect(r.pictures.map((p) => p.frames.length / 6)).toEqual([4, 4, 4]);
+    for (const p of r.pictures) expect(p.width * p.height).toBeLessThanOrEqual(SHEET_MAX_PIXELS);
+    // The last row of the last sheet is cut 12: its last frame before is of shot 11, its first after of shot 12.
+    const layout = cutSheetLayout(W / H);
+    const last = r.pictures[2];
+    const rgb = decode(last.jpeg, last.width, last.height);
+    const at = (i: number) => frameIn(rgb, last.width, cutTilePlace(layout, 3, i).x, cutTilePlace(layout, 3, i).y, layout.tileW, layout.tileH);
+    expect([at(2), at(3)]).toEqual([((11 * 7) % 15) * 15 + 9, ((12 * 7) % 15) * 15]);
+    const rest = await look(many, { cuts: true, from: 130 }, e);
+    expect(rest.cuts!.list.map((c) => c.cut)).toEqual([13, 14]);
+    expect(rest.cuts!.next).toBeUndefined();
+    expect(rest.cuts!.totals).toMatch(/^2 cuts: /);
+    // Only the sound at the cuts shown is asked for, and the levels come last (the reader lets the oldest asks go first).
+    const asked: CutSoundAsk[][] = [];
+    await look(many, { cuts: true, from: 130 }, env({ dir: join(dir, 'many'), cutSound: { samples: async (asks) => (asked.push([...asks]), new Map()) } }));
+    const levels = cutLevelAsks(many.doc, timelineCuts(many.doc).slice(12)).map((a) => a.key);
+    expect(asked[0].slice(-levels.length).map((a) => a.key)).toEqual(levels);
+    expect(asked[0].length).toBe(levels.length + cutSoundAsks(many.doc, { from: 130, to: 131 }).length + cutSoundAsks(many.doc, { from: 140, to: 141 }).length);
+  }, 170_000);
+
+  it('when the time for one look runs low, no new cut is started: the finished ones come back with where to go on; a cancel stops the wait for the sound', async () => {
+    const some = await project({ m1: clip });
+    const add = (body: CommandBody) => some.apply(body, { author: { kind: 'user', name: 'You' }, baseVersion: some.version });
+    for (let i = 0; i < 4; i += 1) add({ type: 'addClip', clip: { id: `t${i}`, trackId: 'v1', mediaId: 'm1', start: i * 20, in: i * 50, out: i * 50 + 20 } });
+    // A limit only a little over the time kept back for the sheets: after the first cut no other one is started.
+    const short = await lookAtFootage(some.toFile(), { cuts: true }, env({ dir: join(dir, 'budget'), cutSound }), 10_300);
+    expect(short.cuts!.list.map((c) => c.cut)).toEqual([1]);
+    expect(short.cuts!.next).toBe('Cuts 1 to 1 are shown, of 3 in this range: the time for one call ran out after them. The next ones: { cuts: true, from: 40 }.');
+    expect(short.pictures.map((p) => p.frames.length)).toEqual([6]);
+    const layout = cutSheetLayout(W / H);
+    expect([short.pictures[0].width, short.pictures[0].height]).toEqual([layout.width, layout.rowHeight + 4]);
+    expect(short.notes.join(' ')).not.toMatch(/could not be read/);
+    expect(short.cuts!.totals).toMatch(/^1 cut: /);
+    // With the usual limit all three are there, and the pictures are kept.
+    const e = env({ dir: join(dir, 'budget'), cutSound });
+    const all = await lookAtFootage(some.toFile(), { cuts: true }, e);
+    expect(all.cuts!.list.map((c) => c.cut)).toEqual([1, 2, 3]);
+    // A sound reader that never answers: canceling ends the look at once.
+    const stop = new AbortController();
+    const began = Date.now();
+    const waiting = lookAtFootage(some.toFile(), { cuts: true }, env({ dir: join(dir, 'budget'), signal: stop.signal, cutSound: { samples: () => new Promise(() => undefined) } }));
+    setTimeout(() => stop.abort(), 200);
+    expect(await message(waiting)).toBe('Looking at the footage was canceled.');
+    expect(Date.now() - began).toBeLessThan(5000);
+  }, 120_000);
+});
+
 describe('the tool', () => {
   it('is one read-only tool every agent gets, also in a plan turn, and says when to use it', () => {
     const tool = TOOLS.find((t) => t.name === 'look_at_footage')!;
     expect(tool).toBe(LOOK_TOOL);
     expect(tool.readOnly).toBe(true);
     expect(PLAN_TOOLS).toContain('look_at_footage');
-    expect(Object.keys(tool.shape)).toEqual(['media', 'timeline', 'from', 'to', 'at', 'area', 'frames']);
+    expect(Object.keys(tool.shape)).toEqual(['media', 'timeline', 'from', 'to', 'at', 'area', 'frames', 'cuts']);
+    expect(tool.description).toContain('{ cuts: true } shows EVERY cut of the timeline');
     expect(tool.description).toMatch(/Look BEFORE you choose a take, a moment, B-roll for what is said, or a cover frame/);
     expect(tool.description).toMatch(/Look wide first, then closer/);
     expect(tool.description).toContain('{ media: "IMG_1.MOV" }');
     expect(tool.description).toContain("FILE's own time");
     expect(tool.description).toContain('TIMELINE time');
-    expect(tool.description.length).toBeLessThan(1700);
+    expect(tool.description.length).toBeLessThan(1950);
   });
 
   it('answers with text and the pictures; a mistake is an error with what to do; a timeline look waits its turn with previews', async () => {
@@ -633,6 +992,10 @@ describe('the tool', () => {
     expect([gated, looked]).toEqual([0, 1]);
     await LOOK_TOOL.run({ at: '2s' }, toolEnv);
     expect(gated).toBe(1);
+    // The cuts of a timeline are renders too, and go on as asked.
+    await LOOK_TOOL.run({ cuts: true, from: '10s' }, toolEnv);
+    expect(seen.at(-1)).toMatchObject({ cuts: true, from: '10s', media: undefined });
+    expect(gated).toBe(2);
     const bad = await LOOK_TOOL.run({ media: 'bad' }, toolEnv);
     expect(bad.isError).toBe(true);
     expect(JSON.parse((bad.content[0] as { text: string }).text)).toEqual({ ok: false, error: 'No file in Media has the id or name "bad".' });
