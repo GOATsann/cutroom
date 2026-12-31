@@ -4280,7 +4280,9 @@ button.h-row {
   min-width: 0;
 }
 .left-col > .bin {
-  flex: 1 1 auto;
+  /* What the sheet leaves, never the list's own height (basis 0): a long list would push the sheet
+     smaller than the height you dragged, and the divider would jump away from the pointer. */
+  flex: 1 1 0;
   min-height: 96px;
 }
 /* Every tool sheet is the same height, whatever the tool (its content scrolls inside); Media keeps

@@ -511,6 +511,8 @@ async function makePictures(
   }, null);
   const onAbort = () => job.cancel();
   env.signal?.addEventListener('abort', onAbort);
+  // Canceled while the parts before this were awaited: the event has passed and never comes again.
+  if (env.signal?.aborted) onAbort();
   let late = false;
   const timer = setTimeout(() => {
     late = true;
