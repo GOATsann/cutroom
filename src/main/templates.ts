@@ -251,7 +251,7 @@ export class TemplateStore {
         reals.push(real);
         total += (await stat(real)).size;
       }
-      if (total > MAX_TEMPLATE_MEDIA_BYTES) throw new TemplateError('The kept clips use more than 2 GB of media. Keep fewer or shorter clips in the template.');
+      if (total > MAX_TEMPLATE_MEDIA_BYTES) throw new TemplateError('This template would use more than 2 GB of media. Shorten the clips that stay the same (their files are kept whole), then try again.');
       if (!reals.length) throw new TemplateError(`"${m.name}" has no file yet, so it can't be kept in the template.`);
       const name = freeName(safeMediaName(basename(m.path)), taken);
       const to = join(mediaDir, name);

@@ -13,7 +13,7 @@
  *   whole file in it.
  * - `group`: fast cuts in a row. One file on the group gives each cut its own part, in order.
  */
-import { clipEnd, clipLength, clipSpeed, mediaFrames } from './time';
+import { clipEnd, clipLength, clipSpeed, mediaFrames, playedFrames } from './time';
 import { transcriptWords } from './captions';
 import type { Clip, Doc, MediaItem, TrackKind } from './types';
 
@@ -25,6 +25,8 @@ export interface Slot {
   says?: string;
   /** The template's own speed, kept while a file that was too short plays slower: the next file gets it back. */
   speed?: number;
+  /** The freeze frame a fill made after this clip, because the file was too short: the next fill takes it away. */
+  still?: string;
 }
 
 export const SLOT_SAYS_MAX = 200;
@@ -69,6 +71,22 @@ export function canBeSlot(clip: Pick<Clip, 'mediaId' | 'trackId'>, kinds: Readon
   if (!clip.mediaId || kinds.get(clip.trackId) !== 'video') return false;
   const m = media.get(clip.mediaId);
   return Boolean(m && m.kind !== 'audio' && !m.animation);
+}
+
+/** The freeze frames that belong to a slot (its file was too short), by id: they are not slots themselves. */
+export function slotStills(doc: Pick<Doc, 'clips'>): Set<string> {
+  const byId = new Map(doc.clips.map((c) => [c.id, c]));
+  const out = new Set<string>();
+  for (const c of doc.clips) {
+    const s = c.slot?.still ? byId.get(c.slot.still) : undefined;
+    if (s && isStillOf(c, s)) out.add(s.id);
+  }
+  return out;
+}
+
+/** Is this freeze frame still the end of that slot (nobody moved it, gave it another file or pinned it)? */
+export function isStillOf(slot: Clip, still: Clip): boolean {
+  return slot.slot?.still === still.id && Boolean(still.hold) && !still.slot && !still.keep && still.trackId === slot.trackId && still.mediaId === slot.mediaId && still.start === clipEnd(slot);
 }
 
 /** What the example says between its in and out points, or null when nobody is heard speaking. */
@@ -125,7 +143,8 @@ export function slotsFor(doc: Doc): Map<string, Slot> {
   const media = new Map(doc.media.map((m) => [m.id, m]));
   const out = new Map<string, Slot>();
   const same = staysTheSame(doc);
-  const footage = doc.clips.filter((c) => canBeSlot(c, kinds, media) && !same(c));
+  const stills = slotStills(doc);
+  const footage = doc.clips.filter((c) => canBeSlot(c, kinds, media) && !same(c) && !stills.has(c.id));
   let groups = 0;
   for (const track of doc.tracks) {
     if (track.kind !== 'video') continue;
@@ -154,7 +173,7 @@ export function slotsFor(doc: Doc): Map<string, Slot> {
     // (A slot that got another file has other words, or none: never the old ones.)
     const says = said ? shorten(said) : media.get(c.mediaId!)?.fromTemplate || !doc.kit?.template ? c.slot?.says : undefined;
     const fit = c.slot && !c.slot.group ? c.slot.fit : says ? 'talk' : 'picture';
-    out.set(c.id, { fit, ...(says ? { says } : {}) });
+    out.set(c.id, { fit, ...(says ? { says } : {}), ...(c.slot?.still && stills.has(c.slot.still) ? { still: c.slot.still } : {}) });
   }
   return out;
 }
@@ -177,15 +196,17 @@ export interface ExamplePart {
  */
 export function exampleParts(doc: Doc): ExamplePart[] {
   const margin = Math.round(EXAMPLE_MARGIN_SECONDS * doc.settings.fps);
+  const stills = slotStills(doc);
   return doc.media.flatMap((m) => {
     if (m.kind !== 'video' || m.animation) return [];
     const users = doc.clips.filter((c) => c.mediaId === m.id);
     const picture = users.filter((c) => !c.linkedTo);
-    if (!picture.length || !picture.every(isSlot) || users.some((c) => c.linkedTo && !picture.some((p) => p.id === c.linkedTo))) return [];
+    if (!picture.length || !picture.every((c) => isSlot(c) || stills.has(c.id)) || users.some((c) => c.linkedTo && !picture.some((p) => p.id === c.linkedTo))) return [];
     const max = mediaFrames(m.probe.durationSec, doc.settings.fps);
     // Beats, bleeps and speech cleanup are kept in seconds of the file: its start stays where it is.
     const fixed = users.some((c) => c.audioKit);
-    const lead = Math.max(margin, ...users.map((c) => Math.ceil((c.transitionIn?.length ?? 0) * (clipSpeed(c) || 1))));
+    // A crossfade shows footage from before the in point, at the speed the clip starts with (a ramp can start fast).
+    const lead = Math.max(margin, ...users.map((c) => Math.ceil(-playedFrames(c, -(c.transitionIn?.length ?? 0)))));
     return [{ mediaId: m.id, from: fixed ? 0 : Math.max(0, Math.min(...users.map((c) => c.in)) - lead), to: Math.min(max, Math.max(...users.map((c) => c.out)) + margin) }];
   });
 }

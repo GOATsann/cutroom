@@ -496,10 +496,11 @@ function clipExtras(c: Check, o: Record<string, unknown>, at: string, clip: Omit
   if (o.keep !== undefined && c.bool(o.keep, `${at}.keep`)) clip.keep = true;
   // A template's slot (core/slots.ts).
   if (o.slot !== undefined) {
-    const s = c.obj(o.slot, `${at}.slot`, { required: ['fit'], optional: ['group', 'says', 'speed'] });
+    const s = c.obj(o.slot, `${at}.slot`, { required: ['fit'], optional: ['group', 'says', 'speed', 'still'] });
     clip.slot = { fit: c.oneOf(s.fit, `${at}.slot.fit`, ['talk', 'picture'] as const) };
     if (s.speed !== undefined) clip.slot.speed = c.num(s.speed, `${at}.slot.speed`, MIN_SPEED * 0.8, MAX_SPEED * 1.25);
     if (s.group !== undefined) clip.slot.group = c.id(s.group, `${at}.slot.group`);
+    if (s.still !== undefined) clip.slot.still = c.id(s.still, `${at}.slot.still`);
     if (s.says !== undefined) clip.slot.says = cleanNotes(c.str(s.says, `${at}.slot.says`, SLOT_SAYS_MAX));
   }
 }

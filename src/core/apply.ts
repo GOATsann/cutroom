@@ -4,7 +4,7 @@ import { TRANSITION_EFFECT_LABEL } from './transitionFx';
 import { applySetClipAudioKit, applySetTrackDucking, audioKitForSeparatedAudio, describeAudioKit } from './audioKit';
 import { applyEffectCommand, describeEffect } from './effects';
 import { applyTemplateCommand, describeTemplateCommand, houseCommands } from './templates';
-import { SLOT_SLOWEST, SLOT_TIMELAPSE, describeSlots, isSlot, type SlotFill } from './slots';
+import { SLOT_SLOWEST, SLOT_TIMELAPSE, describeSlots, isSlot, isStillOf, type SlotFill } from './slots';
 import { TRANSFORM_LIMITS } from './frame';
 import { ADJUST_LIMITS, FILTER_PRESETS, isNeutral } from './adjust';
 import { defaultTransitionLength, tidyTransitions } from './transition';
@@ -2606,35 +2606,44 @@ function fillSlot(doc: Doc, fill: SlotFill, ctx: ApplyContext): Doc {
   const media = findMedia(doc, fill.mediaId);
   if (media.fromTemplate) fail(`"${media.name}" is the template's example. Put your own file in the slot.`);
   const max = mediaFrames(media.probe.durationSec, doc.settings.fps);
-  const from = fill.in ?? 0;
-  const to = fill.out ?? max;
+  // A photo has no parts, speed or frames to freeze: it is on screen for the slot's length.
+  const photo = media.kind === 'image';
+  const from = photo ? 0 : fill.in ?? 0;
+  const to = photo ? max : fill.out ?? max;
   if (from >= max || to > max || to <= from) fail(`That part is not in "${media.name}" (it is ${(max / doc.settings.fps).toFixed(1)} s long).`);
 
-  // What was made from the footage that leaves. A still after the slot belongs to it when it shows the same file.
-  const still = doc.clips.find((c) => c.hold && !c.slot && c.trackId === slot.trackId && c.mediaId === slot.mediaId && c.start === clipEnd(slot));
+  // What was made from the footage that leaves, with the still an earlier fill made for its end.
+  const still = slot.slot!.still ? doc.clips.find((c) => isStillOf(slot, c)) : undefined;
   const others = new Set(doc.clips.filter((c) => c.linkedTo === slot.id || c.caption?.clip === slot.id).map((c) => c.id));
   if (still) others.add(still.id);
+  // Markers are tags of the video ("hook ends"), not of the footage: they stay at their place in it.
+  const onSlot = (id: string | undefined) => id === slot.id || (still !== undefined && id === still.id);
+  const tags = doc.comments.filter((c) => isMarker(c) && noteClipIds(c).some(onSlot) && !noteClipIds(c).some((id) => !onSlot(id) && others.has(id)));
+  const order = doc.comments;
+  if (tags.length) doc = { ...doc, comments: doc.comments.filter((c) => !tags.includes(c)) };
   let base = others.size ? archiveCommentsOnClips(doc, others, 'clip-replaced', `The slot got "${media.name}".`, ctx) : doc;
   base = others.size ? { ...base, clips: base.clips.filter((c) => !others.has(c.id)) } : base;
   const oldEnd = still ? clipEnd(still) : clipEnd(slot);
   const room = oldEnd - slot.start;
 
   const own = slot.hold ? 1 : slot.slot!.speed ?? (clipSpeed(slot) || 1);
-  // (A photo has no motion: it plays at 1x, also in a time-lapse slot.)
-  const speed = media.kind === 'image' && !slot.curve ? 1 : own;
+  const speed = photo ? 1 : own;
   const talk = slot.slot!.fit === 'talk' && media.kind === 'video' && !slot.hold;
   let inF = from;
   let outF = to;
   // A crossfade into the slot shows footage from before its in point: start later when the file has room.
-  if (!talk && speed < SLOT_TIMELAPSE && fill.in === undefined && slot.transitionIn?.kind === 'crossfade') inF = Math.max(0, Math.min(Math.ceil(slot.transitionIn.length * speed) + 1, max - Math.round(room * speed)));
+  if (!talk && !photo && speed < SLOT_TIMELAPSE && fill.in === undefined && fill.out === undefined && slot.transitionIn?.kind === 'crossfade') {
+    const before = slot.curve ? Math.ceil(-playedFrames(slot, -slot.transitionIn.length)) : Math.ceil(slot.transitionIn.length * speed);
+    inF = Math.max(0, Math.min(before + 1, max - Math.round(room * speed)));
+  }
   let length = room;
   let held = 0;
-  if (slot.hold) outF = inF + 1;
+  if (slot.hold && !photo) outF = inF + 1;
   else if (talk) length = Math.max(1, slot.curve ? curveLength(outF - inF, slot.curve) : Math.round((outF - inF) / speed));
   else {
     const need = Math.max(1, Math.round(room * speed));
     // A time-lapse shows all of the file, faster or slower (up to the fastest speed there is).
-    if (speed >= SLOT_TIMELAPSE && !slot.curve && outF - inF >= room) outF = Math.min(outF, inF + Math.floor(room * MAX_SPEED));
+    if (speed >= SLOT_TIMELAPSE && (!slot.curve || photo) && outF - inF >= room) outF = Math.min(outF, inF + Math.floor(room * MAX_SPEED));
     else if (outF - inF >= need) outF = inF + need;
     else if (fill.out === undefined && max >= need) {
       // Not enough left after the in point, but the file is long enough: start earlier.
@@ -2645,15 +2654,22 @@ function fillSlot(doc: Doc, fill: SlotFill, ctx: ApplyContext): Doc {
       held = room - length;
     }
   }
-  const swapped = swapSource(base, slot, media, inF, outF, ctx);
+  const shape: Clip = { ...slot };
+  if (photo) {
+    delete shape.hold;
+    delete shape.curve;
+  }
+  // Its separate sound went (above): the clip plays its own again, also when it is the same file as before.
+  delete shape.audioDetached;
+  const swapped = swapSource(base, shape, media, inF, outF, ctx);
   let next: Clip = { ...swapped.next };
   delete next.hiddenCaptions;
   delete next.speedShift;
-  if (slot.hold) next.length = room;
+  if (shape.hold) next.length = room;
   else {
     next.length = length;
-    if (slot.curve) {
-      next.curve = fitCurve(slot.curve, outF - inF);
+    if (shape.curve) {
+      next.curve = fitCurve(shape.curve, outF - inF);
       delete next.speed;
     } else {
       const now = (outF - inF) / length;
@@ -2664,6 +2680,9 @@ function fillSlot(doc: Doc, fill: SlotFill, ctx: ApplyContext): Doc {
       else delete next.slot.speed;
     }
   }
+  next.slot = { ...next.slot! };
+  if (held) next.slot.still = fill.holdId;
+  else delete next.slot.still;
   // The fade to black was on the still that held the last file's end: the slot has it again.
   if (still?.transitionOut) next.transitionOut = still.transitionOut;
   if (next.transitionIn?.kind === 'crossfade') next = fitCrossfade(next);
@@ -2681,6 +2700,32 @@ function fillSlot(doc: Doc, fill: SlotFill, ctx: ApplyContext): Doc {
   const newEnd = clipEnd(next) + held;
   if (newEnd !== oldEnd) out = followSlot(out, next.id, slot.start, oldEnd, newEnd, ctx);
   assertNoOverlap(out, next.trackId, next.start, clipEnd(next), [next.id]);
+  if (tags.length) {
+    // The frame of the new footage at the marker's place (the same share of the slot when its length changed).
+    const placed = out.clips.find((c) => c.id === next.id)!;
+    const sourceAt = (note: Comment, end: 'start' | 'end') => {
+      const clip = still && (end === 'start' ? note.clipId : note.endClipId ?? note.clipId) === still.id ? still : slot;
+      const t = toTimelineTime(clip, end === 'start' ? note.at : note.end! - 1);
+      const f = placed.start + Math.round(((t - slot.start) * (newEnd - slot.start)) / (oldEnd - slot.start));
+      return toClipTime(placed, Math.max(placed.start, Math.min(clipEnd(placed) - 1, f)));
+    };
+    const moved = new Map(tags.map((n) => {
+      const m: Comment = { ...n };
+      if (onSlot(n.clipId)) Object.assign(m, { clipId: placed.id, at: sourceAt(n, 'start') });
+      if (n.end !== undefined && onSlot(n.endClipId ?? n.clipId)) {
+        m.end = sourceAt(n, 'end') + 1;
+        if (n.endClipId !== undefined) m.endClipId = placed.id;
+        // Both ends in this clip: in source order (it can play in reverse).
+        if (m.clipId === placed.id) {
+          delete m.endClipId;
+          [m.at, m.end] = [Math.min(m.at, m.end - 1), Math.max(m.at, m.end - 1) + 1];
+        }
+      }
+      return [n.id, m];
+    }));
+    const left = new Map(out.comments.map((c) => [c.id, c]));
+    out = { ...out, comments: order.flatMap((c) => moved.get(c.id) ?? left.get(c.id) ?? []) };
+  }
   return out;
 }
 
@@ -2707,10 +2752,14 @@ function fitCrossfade(clip: Clip): Clip {
  */
 function followSlot(doc: Doc, slotId: string, start: number, oldEnd: number, newEnd: number, ctx: ApplyContext): Doc {
   const by = newEnd - oldEnd;
+  const track = doc.clips.find((c) => c.id === slotId)!.trackId;
+  // Separate sound goes with its picture (syncLinked, after this).
+  const ids = new Set(doc.clips.map((c) => c.id));
+  const follows = (c: Clip) => c.linkedTo !== undefined && ids.has(c.linkedTo);
   const at = (t: number) => (t <= start ? t : t >= oldEnd ? t + by : start + Math.round(((t - start) * (newEnd - start)) / (oldEnd - start)));
   const moved = doc.clips.map((c) => {
     const end = clipEnd(c);
-    if (c.id === slotId || end <= start || (c.trackId === doc.clips.find((x) => x.id === slotId)!.trackId && c.start < oldEnd)) return c;
+    if (c.id === slotId || follows(c) || end <= start || (c.trackId === track && c.start < oldEnd)) return c;
     if (c.start >= oldEnd) return { ...c, start: c.start + by, editedBy: ctx.author };
     const to = at(c.start);
     let length = at(end) - to;
@@ -2727,7 +2776,12 @@ function followSlot(doc: Doc, slotId: string, start: number, oldEnd: number, new
   });
   // Two short things over a slot that got shorter can meet: the first gives way.
   const byTrack = new Map<string, Clip[]>();
-  for (const c of moved) byTrack.set(c.trackId, [...(byTrack.get(c.trackId) ?? []), c]);
+  for (const c of moved) {
+    if (follows(c)) continue;
+    const list = byTrack.get(c.trackId);
+    if (list) list.push(c);
+    else byTrack.set(c.trackId, [c]);
+  }
   const cut = new Map<string, Clip>();
   for (const list of byTrack.values()) {
     list.sort((a, b) => a.start - b.start);

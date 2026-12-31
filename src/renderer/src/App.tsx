@@ -4395,8 +4395,9 @@ export function App() {
             if (path) void window.cutroom.openExport(path, how);
           }}
           onClose={() => setExportOpen(false)}
-          onShowSlot={(s) => {
+          onShowSlot={(s, timeline) => {
             setExportOpen(false);
+            if (timeline !== editorRef.current.activeTimeline) showTimeline(timeline);
             showSlot(s);
           }}
           showDetailsFirst={exportDetails}

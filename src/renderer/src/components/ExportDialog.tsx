@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Check, CircleAlert, Clapperboard, FolderOpen, Play, Save } from 'lucide-react';
 import { projectSlots, type Doc, type KitExport, type SlotInfo } from '../../../core';
 import type { ExportPreset } from '../../../shared/settings';
@@ -8,7 +8,7 @@ import { Button, Dialog, Segmented, Select, type SelectOption } from './ui';
 import { exportRunning, fileName } from '../exportStatus';
 import { TIMELINES, AUDIO_KIT, EXPORTING, EXPORT_ENCODER, EXPORT_FRAME, EXPORT_RANGE, SLOTS, TEMPLATES, slotName } from '../strings';
 import { UpscaleConfirm } from './UpscaleConfirm';
-import { activeTimelineId } from '../../../core/timelines';
+import { activeTimelineId, hasTimeline, viewOf } from '../../../core/timelines';
 import { toggleExportTimeline, type ExportableTimeline } from '../../../shared/exportSelection';
 import { formatLength } from '../../../shared/home';
 import '../styles/exportDialog.css';
@@ -73,7 +73,7 @@ interface Props {
   onRenamePreset?(name: string, next: string): void;
   onDeletePreset?(name: string): void;
   /** Go to a slot that still shows the template's example (the dialog closes). */
-  onShowSlot?(slot: SlotInfo): void;
+  onShowSlot?(slot: SlotInfo, timeline: string): void;
 }
 
 /** Export options from kept settings (the project's, or a preset), at this project's rate when they name none. */
@@ -171,11 +171,15 @@ function Row({ label, children, hint, hintTestId }: { label: string; children: R
  * keeps running, the titlebar's Export button shows how far it is and opens this again.
  */
 export function ExportDialog({ doc, state, onStart, onCancel, onOpen, onClose, showDetailsFirst, projectPath, timelines = [], selected = [], onSelect, batch = null, presets = [], onSavePreset, onRenamePreset, onDeletePreset, onShowSlot }: Props) {
-  /** Slots nobody filled: the template's old footage would go out with the video. */
-  const emptySlots = projectSlots(doc).filter((s) => s.empty);
   // With several timelines, which ones to export (the panel is hidden with one).
   const picking = timelines.length > 1 && Boolean(onSelect);
   /** The checked timelines that have something to export (an empty one makes no file). */
+  /** Slots nobody filled on the timelines to export: the template's old footage would go out with the video. */
+  const emptySlots = useMemo(
+    () => (picking ? selected : [activeTimelineId(doc)]).filter((id) => hasTimeline(doc, id)).flatMap((id) => projectSlots(viewOf(doc, id)).flatMap((slot) => (slot.empty ? [{ slot, timeline: id }] : []))),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `selected` is a new list on every render
+    [doc, picking, selected.join(' ')],
+  );
   const filled = selected.filter((id) => timelines.find((t) => t.id === id)?.seconds !== 0);
   const p = state.progress;
   const running = exportRunning(p);
@@ -284,9 +288,9 @@ export function ExportDialog({ doc, state, onStart, onCancel, onOpen, onClose, s
   let footStatus: ReactNode = emptySlots.length ? (
     <div className="export-foot-line" role="status" data-testid="export-empty-slots">
       <CircleAlert size={16} strokeWidth={2} className="tone-warning" aria-hidden />
-      <span className="export-foot-text">{SLOTS.exportEmpty(emptySlots.map(slotName))}</span>
+      <span className="export-foot-text">{SLOTS.exportEmpty(emptySlots.map((e) => slotName(e.slot)))}</span>
       {onShowSlot && (
-        <Button size="sm" variant="secondary" onClick={() => onShowSlot(emptySlots[0])} testId="export-show-slot">
+        <Button size="sm" variant="secondary" onClick={() => onShowSlot(emptySlots[0].slot, emptySlots[0].timeline)} testId="export-show-slot">
           {SLOTS.exportShow}
         </Button>
       )}
