@@ -12,6 +12,9 @@ The first public version.
 
 ### Added
 
+- In a project made from a template, Media lists only the files you add, not the template's own files. Claude is told which files came with the template.
+- New project can start from a template.
+- The chat's "open comments" chip no longer counts markers.
 - With many files in Media, the divider between Media and a tool's settings follows the pointer. The long list pushed the settings smaller, so the divider jumped down and could not be dragged up.
 - Stop also works when it comes just before a look at the footage or a preview starts (it was missed, and the work went on to its end).
 - Claude's helper agents may work as long as they need. They were cut off after 10 minutes, and Claude then said that you had stopped it.

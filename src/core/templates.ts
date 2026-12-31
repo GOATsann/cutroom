@@ -33,7 +33,7 @@ import { activeTimelineId, bareTimeline } from './timelines';
 import { clipEnd } from './time';
 import { looseNote, noteClipIds } from './notes';
 import type { ExportRatio, ExportResolution } from './exportSize';
-import { PROJECT_SCHEMA, isMarker, type Clip, type Doc, type ProjectFile, type TrackKind } from './types';
+import { PROJECT_SCHEMA, isMarker, type Clip, type Doc, type MediaItem, type ProjectFile, type TrackKind } from './types';
 
 /** Notes for Claude: at most this many characters. */
 export const NOTES_MAX = 4000;
@@ -315,7 +315,7 @@ export function templateFrom(source: ProjectFile, name: string): TemplateMade {
   if (Object.keys(house).length) kit.house = house;
   const out: Doc = {
     settings: { name, fps: doc.settings.fps, width: doc.settings.width, height: doc.settings.height },
-    media: doc.media.filter((m) => used.has(m.id)).map((m) => ({ ...m, proxy: null })),
+    media: doc.media.filter((m) => used.has(m.id)).map(({ fromTemplate: _f, ...m }) => ({ ...m, proxy: null })),
     tracks: doc.tracks.map((t) => ({ ...t })),
     clips,
     // Markers on kept clips stay (tags such as "hook ends"); comments (to-dos) never do.
@@ -337,7 +337,7 @@ export function projectFromTemplate(template: ProjectFile, name: string, templat
   const kit: ProjectKit = { ...(doc.kit ?? {}), template: templateName };
   const out: Doc = {
     settings: { name, fps: doc.settings.fps, width: doc.settings.width, height: doc.settings.height },
-    media: doc.media.map((m) => ({ ...m, proxy: null })),
+    media: doc.media.map((m) => ({ ...m, proxy: null, fromTemplate: true })),
     tracks: doc.tracks.map((t) => ({ ...t })),
     clips: doc.clips.map((c) => ({ ...c })),
     // The template's markers come along (a template keeps no comments).
@@ -346,6 +346,20 @@ export function projectFromTemplate(template: ProjectFile, name: string, templat
     kit,
   };
   return { schema: PROJECT_SCHEMA, version: 0, doc: out, history: [] };
+}
+
+/**
+ * A project made before Cutroom marked a template's files: marks the files that are in the template
+ * it was made from (the same media, or the same animation with other words). A file the template does
+ * not have is never marked, so nothing a person added is hidden. Returns the same doc when there is
+ * nothing to mark.
+ */
+export function markTemplateMedia(doc: Doc, template: Pick<Doc, 'media'>): Doc {
+  if (!doc.kit?.template || doc.media.some((m) => m.fromTemplate)) return doc;
+  const ids = new Set(template.media.map((m) => m.id));
+  const recipes = new Set(template.media.flatMap((m) => (m.animation ? [m.animation.recipe.id] : [])));
+  const own = (m: MediaItem) => ids.has(m.id) || Boolean(m.animation && recipes.has(m.animation.recipe.id));
+  return doc.media.some(own) ? { ...doc, media: doc.media.map((m) => (own(m) ? { ...m, fromTemplate: true } : m)) } : doc;
 }
 
 /** What Claude is told about a project's template (read_project and the chat's system prompt), or null. */

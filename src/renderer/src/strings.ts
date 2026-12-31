@@ -1231,6 +1231,9 @@ export const HOME = {
   create: 'Create',
   size: 'Size',
   autoSize: 'Match the first video',
+  /** The New project window: templates under the sizes. */
+  fromATemplate: 'From a template',
+  templateNote: 'The size and the frame rate come from the template.',
   frameRateNote: 'The frame rate is 30 fps until you add a video: then it is the video’s. You can change both later in the size chip.',
   duplicated: (name: string) => `Made a copy: "${name}".`,
   renamedTo: (name: string) => `That name was taken, so it is "${name}".`,

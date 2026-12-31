@@ -347,7 +347,16 @@ export function Home(p: Props) {
             </section>
           </main>
           {menu.anchor && menuFor && <Menu label={HOME.projectMenu(menuFor.name)} anchor={menu.anchor} onClose={menu.close} items={items(menuFor)} />}
-          {picker && <NewProjectDialog onCreate={create} onClose={() => setPicker(false)} />}
+          {picker && (
+            <NewProjectDialog
+              onCreate={create}
+              onTemplate={(id) => {
+                setPicker(false);
+                p.onTemplate(id);
+              }}
+              onClose={() => setPicker(false)}
+            />
+          )}
           <div className="pane home-toast-pane">
             <div className="tl-footer">
               <Toasts toasts={p.toasts} onDismiss={p.onDismissToast} />
@@ -458,9 +467,37 @@ function RenameField({ name, onDone, onCancel }: { name: string; onDone(v: strin
   );
 }
 
-/** New project: the size (a frame of each shape) and Create. */
-export function NewProjectDialog({ onCreate, onClose }: { onCreate(size: NewProjectSize): void; onClose(): void }) {
+/** New project: the size (a frame of each shape) or a template, and Create. */
+export function NewProjectDialog({ onCreate, onTemplate, onClose }: { onCreate(size: NewProjectSize): void; onTemplate(id: string): void; onClose(): void }) {
   const [size, setSize] = useState<NewProjectSize>(lastSize);
+  const [templates, setTemplates] = useState<TemplateInfo[]>([]);
+  /** The template picked instead of a size. */
+  const [template, setTemplate] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    void window.cutroom?.templates
+      ?.list()
+      .then((t) => live && setTemplates(t))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, []);
+  const go = () => (template ? onTemplate(template) : onCreate(size));
+  const onChoiceKey = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      go();
+      return;
+    }
+    const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    const all = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('[role=radio]')];
+    const next = all[(all.indexOf(document.activeElement as HTMLButtonElement) + step + all.length) % all.length];
+    next?.focus();
+    next?.click();
+  };
   return (
     <Dialog
       title={HOME.newProject}
@@ -472,49 +509,72 @@ export function NewProjectDialog({ onCreate, onClose }: { onCreate(size: NewProj
           <Button variant="secondary" onClick={onClose} testId="new-project-cancel">
             Cancel
           </Button>
-          <Button variant="primary" onClick={() => onCreate(size)} testId="new-project-create">
+          <Button variant="primary" onClick={go} testId="new-project-create">
             {HOME.create}
           </Button>
         </>
       }
     >
-      <div
-        className="home-sizes"
-        role="radiogroup"
-        aria-label={HOME.size}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            e.preventDefault();
-            onCreate(size);
-          }
-        }}
-      >
-        {NEW_PROJECT_SIZES.map((s) => {
-          const w = s.width ?? 16;
-          const h = s.height ?? 9;
-          const k = 44 / Math.max(w, h);
-          return (
-            <button
-              key={s.id}
-              type="button"
-              role="radio"
-              aria-checked={size === s.id}
-              className={`home-size${size === s.id ? ' on' : ''}`}
-              onClick={() => setSize(s.id)}
-              onDoubleClick={() => onCreate(s.id)}
-              data-testid={`new-project-size-${s.id}`}
-              title={s.hint}
-            >
-              <span className="home-size-frame">
-                <span className={`home-size-shape${s.id === 'auto' ? ' auto' : ''}`} style={{ width: Math.round(w * k), height: Math.round(h * k) }} />
-              </span>
-              <span className="home-size-label">{s.id === 'auto' ? HOME.autoSize : s.label}</span>
-              <span className="home-size-hint">{s.width ? `${s.width}×${s.height}` : s.hint}</span>
-            </button>
-          );
-        })}
+      {/* One choice: a size or a template. The arrow keys move it, Tab goes on to the buttons. */}
+      <div className="home-new-choices" role="radiogroup" aria-label={HOME.newProject} onKeyDown={onChoiceKey}>
+        <div className="home-sizes" role="group" aria-label={HOME.size}>
+          {NEW_PROJECT_SIZES.map((s) => {
+            const w = s.width ?? 16;
+            const h = s.height ?? 9;
+            const k = 44 / Math.max(w, h);
+            return (
+              <button
+                key={s.id}
+                type="button"
+                role="radio"
+                aria-checked={!template && size === s.id}
+                tabIndex={!template && size === s.id ? 0 : -1}
+                className={`home-size${!template && size === s.id ? ' on' : ''}`}
+                onClick={() => {
+                  setTemplate(null);
+                  setSize(s.id);
+                }}
+                onDoubleClick={() => onCreate(s.id)}
+                data-testid={`new-project-size-${s.id}`}
+                title={s.hint}
+              >
+                <span className="home-size-frame">
+                  <span className={`home-size-shape${s.id === 'auto' ? ' auto' : ''}`} style={{ width: Math.round(w * k), height: Math.round(h * k) }} />
+                </span>
+                <span className="home-size-label">{s.id === 'auto' ? HOME.autoSize : s.label}</span>
+                <span className="home-size-hint">{s.width ? `${s.width}×${s.height}` : s.hint}</span>
+              </button>
+            );
+          })}
+        </div>
+        {templates.length > 0 && (
+          <>
+            <div className="group-label" id="new-project-templates">
+              {HOME.fromATemplate}
+            </div>
+            <div className="home-new-tpls" role="group" aria-labelledby="new-project-templates">
+              {templates.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={template === t.id}
+                  tabIndex={template === t.id ? 0 : -1}
+                  className={`home-new-tpl${template === t.id ? ' on' : ''}`}
+                  onClick={() => setTemplate(t.id)}
+                  onDoubleClick={() => onTemplate(t.id)}
+                  data-testid="new-project-template"
+                  title={HOME.fromTemplate(t.name)}
+                >
+                  <LayoutTemplate size={16} strokeWidth={1.75} aria-hidden />
+                  <span className="home-name">{t.name}</span>
+                </button>
+              ))}
+            </div>
+          </>
+        )}
       </div>
-      <p className="dialog-text fg3">{HOME.frameRateNote}</p>
+      <p className="dialog-text fg3 home-new-note">{template ? HOME.templateNote : HOME.frameRateNote}</p>
     </Dialog>
   );
 }

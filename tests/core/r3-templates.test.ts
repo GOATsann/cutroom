@@ -19,6 +19,7 @@ import {
   NOTES_MAX,
   houseCommands,
   houseText,
+  markTemplateMedia,
   projectFromTemplate,
   templateFrom,
   validateCommand,
@@ -198,6 +199,42 @@ describe('a project from a template applies its house styles', () => {
     expect(file.doc.kit!.template).toBe('Build log');
     expect(file.doc.settings.name).toBe('Build log 2');
     expect(file.history).toEqual([]);
+  });
+
+  it("marks the template's own files; files added later are not marked, and a template made from it starts clean", () => {
+    const { file, ed } = fromTemplate();
+    expect(file.doc.media.length).toBeGreaterThan(0);
+    expect(file.doc.media.every((m) => m.fromTemplate)).toBe(true);
+    ed.apply({ type: 'addMedia', media: media('raw', '/q/raw.mp4') }, { author: USER, baseVersion: ed.version });
+    // It saves and reopens with the marks.
+    const again = validateProjectFile(JSON.parse(JSON.stringify(ed.toFile())));
+    expect(again.doc.media.filter((m) => !m.fromTemplate).map((m) => m.id)).toEqual(['raw']);
+    // Agents see which files came with the template.
+    const info = projectInfo(again.doc, 'p:0', VIEW);
+    expect(info.media.find((m) => m.id === 'raw')!.fromTemplate).toBeUndefined();
+    expect(info.media.filter((m) => m.fromTemplate)).toHaveLength(file.doc.media.length);
+    // A project that is not from a template has no such files: a file someone made cannot hide media.
+    const { kit: _k, ...noKit } = again.doc;
+    expect(validateProjectFile(JSON.parse(JSON.stringify({ ...again, doc: noKit }))).doc.media.some((m) => m.fromTemplate)).toBe(false);
+    // The template itself lists its files (it is where you change them).
+    expect(templateFrom(ed.toFile(), 'T').file.doc.media.some((m) => m.fromTemplate)).toBe(false);
+  });
+
+  it('a project from before the marks: only files the template has are marked, by media or by animation', () => {
+    const { file } = fromTemplate();
+    const recipe = { id: 'card', title: 'Card', code: 'x', frames: 30, fps: F, width: 1080, height: 1920, transparent: true, props: { text: 'old' }, assets: [], by: AGENT };
+    const tpl = { media: [...file.doc.media, animationMedia(recipe, 'card-1', '/t/media/card-1.webm', false)] };
+    const old = { ...file.doc, media: [...file.doc.media.map(({ fromTemplate: _f, ...m }) => m), animationMedia({ ...recipe, props: { text: 'new' } }, 'card-2', '/p/media/card-2.webm', false), media('raw', '/q/raw.mp4')] };
+    const marked = markTemplateMedia(old, tpl);
+    expect(marked.media.filter((m) => !m.fromTemplate).map((m) => m.id)).toEqual(['raw']);
+    expect(markTemplateMedia(marked, tpl)).toBe(marked);
+    // Not made from a template: nothing changes.
+    const plain = { ...old, kit: undefined };
+    expect(markTemplateMedia(plain, tpl)).toBe(plain);
+    // A card whose words change stays the template's.
+    const ed = new Editor({ schema: file.schema, version: 0, doc: { ...marked, clips: [] }, history: [] });
+    ed.apply({ type: 'swapAnimation', fromMediaId: 'card-2', media: animationMedia({ ...recipe, props: { text: 'newer' } }, 'card-3', '/p/media/card-3.webm', false) }, { author: USER, baseVersion: ed.version });
+    expect(ed.doc.media.find((m) => m.id === 'card-3')!.fromTemplate).toBe(true);
   });
 
   it('gives new footage the house color and the crossfade from the clip it touches (one step)', () => {
@@ -535,6 +572,22 @@ describe('the Templates folder', () => {
     const t = await onDisk();
     await expect(t.store.make((await readProject(t.path)).file, async () => null, 'X')).rejects.toThrow(/can't be read/);
     expect(existsSync(join(t.projects, 'Templates', 'X'))).toBe(false);
+  });
+
+  it('marks the files of a project from before the marks, from its template; a template that is gone changes nothing', async () => {
+    const t = await onDisk();
+    const { id } = await t.store.make((await readProject(t.path)).file, t.readable, 'Build log');
+    const made = (await readProject((await t.store.newProject(id)).path)).file;
+    const old = { ...made, doc: { ...made.doc, media: [...made.doc.media.map(({ fromTemplate: _f, ...m }) => m), media('raw', '/q/raw.mp4')] } };
+    expect((await t.store.markMedia(old)).doc.media.filter((m) => !m.fromTemplate).map((m) => m.id)).toEqual(['raw']);
+    // Another template made later under the same name: it can hold files the person added, so nothing is marked.
+    const step = { id: 'h1', type: 'addMedia', summary: 'Added raw.mp4', author: USER, baseVersion: 0, version: 1 };
+    const edited = (timestamp: string) => ({ ...old, history: [{ ...step, timestamp }] });
+    const early = edited('2020-01-01T00:00:00.000Z');
+    expect(await t.store.markMedia(early)).toBe(early);
+    expect((await t.store.markMedia(edited(new Date(Date.now() + 1000).toISOString()))).doc.media.some((m) => m.fromTemplate)).toBe(true);
+    await t.store.remove(id);
+    expect(await t.store.markMedia(old)).toBe(old);
   });
 
   it('New from template copies the template and its media into a new project', async () => {

@@ -115,6 +115,12 @@ test('walkthrough: make a "Build log" template, start a project from it, Claude 
   // The caption style comes along as the template's house style (karaoke).
   expect(d.kit?.house?.caption).toBeTruthy();
   await expect(page.getByTestId('keep-badge')).toHaveCount(2);
+  // Media lists what you add: the template's own files are on the timeline, not in the list.
+  await expect(page.getByTestId('media-item')).toHaveCount(0);
+  await page.locator('[data-testid=clip][data-clip-id="c1"]').click({ button: 'right' });
+  await expect(page.getByTestId('clip-menu-replace')).toBeVisible();
+  await expect(page.getByTestId('clip-menu-reveal')).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await shot(page, 'r3-new-from-template');
 
   // A caption typed in this project starts in the template's karaoke style.
@@ -144,6 +150,34 @@ test('walkthrough: make a "Build log" template, start a project from it, Claude 
   // Each row shows the template's first picture.
   await expect(page.getByTestId('template-thumb').first()).toBeVisible();
   await shot(page, 'r3-imported');
+
+  // The New project window starts from a template too: a template or a size, never both.
+  await page.getByTestId('templates-close').click();
+  await projectMenu(page, 'menu-new');
+  await expect(page.getByTestId('new-project-template')).toHaveCount(2);
+  const pick = page.getByTestId('new-project-template').filter({ hasText: 'Build log 2' });
+  await pick.click();
+  await expect(pick).toHaveAttribute('aria-checked', 'true');
+  await expect(page.locator('[data-testid^=new-project-size-][aria-checked=true]')).toHaveCount(0);
+  await shot(page, 'r3-new-window');
+  await page.getByTestId('new-project-size-9:16').click();
+  await expect(pick).toHaveAttribute('aria-checked', 'false');
+  // The arrow keys move the one choice, from the sizes on to the templates.
+  await page.getByTestId('new-project-size-4:5').click();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByTestId('new-project-template').first()).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByTestId('new-project-template').first()).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.getByTestId('new-project-size-4:5')).toHaveAttribute('aria-checked', 'true');
+  // A double-click opens the template under the pointer: the window does not move after the first click.
+  const at = await pick.boundingBox();
+  await pick.click();
+  expect(await pick.boundingBox()).toEqual(at);
+  await shot(page, 'r3-new-window');
+  await page.getByTestId('new-project-size-4:5').click();
+  await pick.dblclick();
+  await expect(page.getByTestId('new-project-dialog')).toHaveCount(0);
+  await expect.poll(async () => (await kdoc(page)).kit?.template, { timeout: 30_000 }).toBe('Build log 2');
   expect(errors).toEqual([]);
 });
 

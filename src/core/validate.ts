@@ -191,7 +191,7 @@ function probe(c: Check, v: unknown, at: string): ProbeInfo {
 }
 
 function mediaItem(c: Check, v: unknown, at: string): MediaItem {
-  const o = c.obj(v, at, { required: ['id', 'path', 'name', 'kind', 'probe', 'proxy'], optional: ['animation'] });
+  const o = c.obj(v, at, { required: ['id', 'path', 'name', 'kind', 'probe', 'proxy'], optional: ['animation', 'fromTemplate'] });
   let proxy: MediaItem['proxy'] = null;
   if (o.proxy !== null) {
     const p = c.obj(o.proxy, `${at}.proxy`, { required: ['path', 'status'] });
@@ -214,6 +214,7 @@ function mediaItem(c: Check, v: unknown, at: string): MediaItem {
     const problem = animationMediaProblem(item);
     if (problem) c.fail(`${at} ${problem}.`);
   }
+  if (o.fromTemplate !== undefined && c.bool(o.fromTemplate, `${at}.fromTemplate`)) item.fromTemplate = true;
   return item;
 }
 
@@ -1021,6 +1022,8 @@ export function validateProjectFile(raw: unknown): ProjectFile {
   if (s.madeFor !== undefined) settings.madeFor = madeForList(c, s.madeFor, 'settings.madeFor');
 
   const media = c.arr(d.media, 'media', LIMITS.maxMedia).map((m, i) => mediaItem(c, m, `media[${i}]`));
+  // Only a project made from a template has a template's files: elsewhere every file is listed in Media.
+  if (!(d.kit as { template?: unknown } | undefined)?.template) for (const m of media) delete m.fromTemplate;
   unique(media.map((m) => m.id), 'Media');
   const tracks = c.arr(d.tracks, 'tracks', LIMITS.maxTracks).map((t, i) => track(c, t, `tracks[${i}]`));
   unique(tracks.map((t) => t.id), 'Track');

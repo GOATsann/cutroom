@@ -2028,6 +2028,7 @@ function registerIpc(): void {
     if (opened.file.doc.settings.name !== shown) {
       opened = { ...opened, file: { ...opened.file, doc: { ...opened.file.doc, settings: { ...opened.file.doc.settings, name: shown } } } };
     }
+    opened = { ...opened, file: await templateStore.markMedia(opened.file) };
     try {
       // (An animation's export copy is checked and granted with its WebM; a placeholder has no file yet.)
       const checks = await checkProjectMedia(dirname(opened.path), mediaFiles(opened.file.doc.media));
