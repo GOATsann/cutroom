@@ -2899,6 +2899,10 @@ textarea.input {
   box-shadow: inset 0 0 0 1.5px var(--comment);
   pointer-events: none;
 }
+/* As wide as the box at the playhead: the Comment or Marker switch and both buttons fit in one row. */
+.comment-pop.range-pop {
+  width: 340px;
+}
 .range-pop .text-input {
   width: 100%;
   margin-top: var(--space-2);

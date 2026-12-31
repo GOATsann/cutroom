@@ -3105,8 +3105,8 @@ function RangeCommentBox({
       data-testid="range-comment-box"
     >
       <div className="pc-top">
-        <MessageSquareDashed size={14} strokeWidth={1.75} className="range-icon" aria-hidden />
-        <span className="ellipsis grow">Comment on {clipName}</span>
+        {kind === 'marker' ? <Bookmark size={14} strokeWidth={1.75} className="range-icon" aria-hidden /> : <MessageSquareDashed size={14} strokeWidth={1.75} className="range-icon" aria-hidden />}
+        <span className="ellipsis grow">{kind === 'marker' ? MARKERS.on(clipName) : `Comment on ${clipName}`}</span>
       </div>
       <div className="pc-range mono" data-testid="range-comment-label">
         {spanLabel({ start: from, end: to }, fps)}
@@ -3314,7 +3314,8 @@ function CommentComposer({
       data-testid="comment-composer"
       data-mode={range ? 'range' : 'point'}
       onKeyDown={(e) => {
-        // Tab stays in the composer (target, text, Comment), never jumping to the titlebar.
+        // Tab stays in the composer (target, text, the switch, Comment), never jumping to the titlebar.
+        // (With several clips Tab in the text picks the next clip: Shift+Tab goes to the switch.)
         if (e.key !== 'Tab' || e.defaultPrevented) return;
         const items = Array.from(ref.current?.querySelectorAll<HTMLElement>('button:not(:disabled), textarea') ?? []);
         if (items.length === 0) return;
@@ -3324,7 +3325,7 @@ function CommentComposer({
       }}
     >
       <div className="pc-top">
-        {range ? <MessageSquareDashed size={14} strokeWidth={1.75} className="range-icon" aria-hidden /> : <MessageSquare size={14} strokeWidth={1.75} className="comment-icon" aria-hidden />}
+        {kind === 'marker' ? <Bookmark size={14} strokeWidth={1.75} className="comment-icon" aria-hidden /> : range ? <MessageSquareDashed size={14} strokeWidth={1.75} className="range-icon" aria-hidden /> : <MessageSquare size={14} strokeWidth={1.75} className="comment-icon" aria-hidden />}
         <button
           type="button"
           className="target-chip"

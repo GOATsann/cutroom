@@ -306,6 +306,17 @@ test('user feedback 1: scrolling, import, drop targets, snapping, drag, heights,
   await expect(page.getByTestId('range-band')).toBeVisible();
   await expect(page.getByTestId('range-comment-input')).toBeFocused();
   await page.keyboard.type('Tighten this part for the ad.');
+  // Comment or Marker: the switch and both buttons stay inside the box, with the longer button name too.
+  await page.getByTestId('note-kind-marker').click();
+  await expect(page.getByTestId('range-comment-submit')).toHaveText('Add marker');
+  const outer = (await rangeBox.boundingBox())!;
+  for (const id of ['note-kind-comment', 'range-comment-submit']) {
+    const b = (await page.getByTestId(id).boundingBox())!;
+    expect(b.x).toBeGreaterThanOrEqual(outer.x + 4);
+    expect(b.x + b.width).toBeLessThanOrEqual(outer.x + outer.width - 4);
+  }
+  await shot(page, 'fb1-07-range-marker-box');
+  await page.getByTestId('note-kind-comment').click();
   await shot(page, 'fb1-07-range-comment-box');
   await page.keyboard.press('Enter');
   await expect(rangeBox).toHaveCount(0);

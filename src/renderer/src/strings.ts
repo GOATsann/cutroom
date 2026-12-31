@@ -1372,6 +1372,7 @@ export const MARKERS = {
   kindMarker: 'Marker',
   kindMarkerHint: 'A named flag on the ruler. It is not a task.',
   addNamed: 'Add marker',
+  on: (clip: string) => `Marker on ${clip}`,
   makeMarker: 'Make a marker',
   makeComment: 'Make a comment',
   defaultName: (n: number) => `Marker ${n}`,
