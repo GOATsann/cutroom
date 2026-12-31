@@ -14,8 +14,6 @@ tests/e2e/tmp/
 tests/fixtures/*.png
 tests/fixtures/*.gif
 build/tools/
-# A local copy (scripts/sync-video-skills.mjs). Take this line out when the copy ships with the app.
-resources/video-skills/
 
 # Secrets and signing material: never commit these.
 .env*

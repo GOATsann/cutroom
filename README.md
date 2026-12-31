@@ -137,6 +137,10 @@ version of a timeline that you accept or reject.
   per agent. Settings > Agents shows the command to connect.
 - **Other agents, with the app closed.** `node bin/cutroom.mjs mcp --project <file>` serves the
   tools over stdio from a source checkout.
+- **Skills.** Agents open know-how before a job: how to plan an edit, find the good moments, cut, edit
+  to music and make a cover. These come from the public
+  [video-skills](https://github.com/GOATsann/video-skills), which work with any editing tool.
+  Settings > Agents > Skills turns each one off.
 - **How agents edit.** Agents write short JavaScript against a typed Cutroom API. The scripts run
   in a QuickJS sandbox with no file or network access.
 

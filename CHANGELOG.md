@@ -30,6 +30,7 @@ The first public version.
 - When a render fails, the message says what went wrong (the first line that names the cause), not the last lines a graphics driver printed.
 - Feedback: tell your agent what bothers you about Cutroom, and it writes a report. You read it, change it and post it as an issue on GitHub; Cutroom sends nothing by itself.
 - Export: a cut inside a stretch where nothing moves (a screen recording) shows its picture, not black.
+- Video skills: Cutroom ships with a copy of the public [video-skills](https://github.com/GOATsann/video-skills): how to plan an edit, find the good moments, cut, edit to music and make covers.
 - Skills: Claude and outside agents open know-how before a job (how to edit footage, how to write an animation), the chat shows which skill was used, and Settings > Agents > Skills turns each one off.
 - Claude looks at your footage before it chooses: the whole file or timeline as small frames with their times, then closer, then one frame full size. It works for every file in Media, also in Plan mode.
 - Sync by audio: select clips from several cameras or microphones, right-click the one that should stay, and the others line up with it.

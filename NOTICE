@@ -8,8 +8,8 @@ under its own license, not under Cutroom's.
 
 - The LICENSES/ folder describes them, with their sources and license texts:
   the native tools (ffmpeg, whisper.cpp), the speech, background and face
-  models, the fonts and icons, the bundled sound effects, and what a render
-  machine downloads.
+  models, the fonts and icons, the bundled sound effects and video skills, and
+  what a render machine downloads.
 - THIRD-PARTY-NOTICES.txt lists every npm package in the app with its full
   license text. It is generated for each build ("npm run notices" writes
   out/THIRD-PARTY-NOTICES.txt) and ships in the app's LICENSES folder.

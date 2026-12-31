@@ -223,7 +223,7 @@ describe('loading skills', () => {
 });
 
 describe('the skills that ship with Cutroom', () => {
-  it('load without a problem, with or without the copied video skills', () => {
+  it('load without a problem, the copied video skills with their source, license and credits', () => {
     const sources = shippedSources();
     expect(sources).toEqual([
       { id: 'cutroom', dir: join(root, 'resources', 'skills') },
@@ -235,11 +235,9 @@ describe('the skills that ship with Cutroom', () => {
     expect(shippedSkills().map((s) => s.name)).toEqual(skills.map((s) => s.name));
     // A copy of the video skills always comes with where it is from and its license.
     const copied = join(root, 'resources', 'video-skills');
-    if (existsSync(copied)) {
-      expect(JSON.parse(readFileSync(join(copied, 'SOURCE.json'), 'utf8'))).toMatchObject({ repo: 'https://github.com/GOATsann/video-skills', commit: expect.stringMatching(/^[0-9a-f]{40}$/) });
-      expect(existsSync(join(copied, 'LICENSE'))).toBe(true);
-      expect(skills.some((s) => s.source === 'video-skills')).toBe(true);
-    }
+    expect(JSON.parse(readFileSync(join(copied, 'SOURCE.json'), 'utf8'))).toMatchObject({ repo: 'https://github.com/GOATsann/video-skills', commit: expect.stringMatching(/^[0-9a-f]{40}$/) });
+    for (const notice of ['LICENSE', 'CREDITS.md']) expect(existsSync(join(copied, notice)), notice).toBe(true);
+    expect(skills.filter((s) => s.source === 'video-skills').map((s) => s.name)).toEqual(expect.arrayContaining(['edit-video', 'find-moments', 'cutting', 'covers', 'music-edit']));
   });
 
   it('every file is a page that fits one tool result (the limit of an api_docs page)', async () => {
