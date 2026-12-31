@@ -879,7 +879,8 @@ agents over HTTP, and the headless `cutroom mcp`. In the chat a card shows which
    defaults by kind of video); `animations` is how to write a `make_animation` component;
    `feedback` is when to offer a report about Cutroom and how to write it.
 2. `resources/video-skills/`: a fixed copy of the generic video skills, which live in a repository of their
-   own. `node scripts/sync-video-skills.mjs <path to its checkout> [ref]` writes it from git at that commit:
+   own, [GOATsann/video-skills](https://github.com/GOATsann/video-skills). Change a skill there, not in the copy.
+   `node scripts/sync-video-skills.mjs <path to its checkout> [ref]` writes it from git at that commit:
    every skill's `SKILL.md` and `references/*.md`, that repository's `LICENSE` and `CREDITS`, and
    `SOURCE.json` with the repository and the commit. It replaces the folder (a skill that is gone there is
    gone here) and refuses a skill the loader would refuse. The app works without this folder.
