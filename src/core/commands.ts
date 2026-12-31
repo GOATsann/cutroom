@@ -13,6 +13,7 @@ import type { EffectCommand } from './effects';
 import type { Counter, Shape, TextAnimation } from './textAnim';
 import type { TransitionDirection, TransitionEffect } from './transitionFx';
 import type { TemplateCommand } from './templates';
+import type { FillSlots, SetSlotFit } from './slots';
 
 /**
  * Every change to a project is one of these commands. Commands carry the ids
@@ -173,6 +174,9 @@ export type CommandBody =
   | EffectCommand
   /** "Keep in template" on clips, and the project's kit (notes for Claude, house styles, export settings; core/templates.ts). */
   | TemplateCommand
+  /** The person's files put in a template's slots (core/slots.ts). */
+  | FillSlots
+  | SetSlotFit
   | { type: 'batch'; label: string; commands: CommandBody[] };
 
 export type CommandType = CommandBody['type'];

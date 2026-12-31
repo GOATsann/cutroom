@@ -98,12 +98,14 @@ import {
   notePlace,
   noteRange,
   spansClips,
+  canBeSlot,
   type NoteAnchor,
+  type SlotInfo,
 } from '../../../core';
 import { MEDIA_DRAG_TYPE, ProblemLabel, type MediaDragInfo, type MediaProblem } from './MediaBin';
 import { rulerStep, rulerTicks } from './ruler';
 import { thumbInterval } from '../../../shared/thumbs';
-import { ANIMATION, AUTO, HDR_PREVIEW, MARKERS, NOTE_EDIT, NOTE_RANGE, PART, TEMPLATES, TIMELINE, who } from '../strings';
+import { ANIMATION, AUTO, HDR_PREVIEW, MARKERS, NOTE_EDIT, NOTE_RANGE, PART, SLOTS, TEMPLATES, TIMELINE, slotName, who } from '../strings';
 import { animationStatusText, type AnimationStatus } from './AnimationTools';
 import { usePlayheadValue, type PlayheadSource } from '../playhead';
 import { countRender } from '../renderCount';
@@ -167,6 +169,7 @@ const KIND_ID: Record<TrackKind, string> = { video: 'V', audio: 'A', captions: '
 
 /** Quick actions on a clip (its right-click menu). */
 export type ClipAction =
+  | 'slotFit'
   | 'autoCaptions'
   | 'split'
   | 'delete'
@@ -295,7 +298,12 @@ interface Props {
   onSeek(frame: number): void;
   dispatch(body: CommandBody): boolean;
   /** Put media on a track at a frame (already snapped). */
-  onDropMedia(mediaId: string, trackId: string, frame: number): void;
+  /** `slotClipId`: the slot under the pointer, when the file is dropped on one. */
+  onDropMedia(mediaId: string, trackId: string, frame: number, slotClipId?: string): void;
+  /** The slots of the project's template (core/slots.ts). */
+  slots?: readonly SlotInfo[];
+  /** How many slots are filled, and Make the video: a line under the tabs. */
+  slotsBar?: React.ReactNode;
   onAddTrack(kind: TrackKind): void;
   /** A caption typed by hand at the playhead, on this Captions track (its menu). */
   onAddCaption?(trackId: string): void;
@@ -475,7 +483,7 @@ export function Timeline(p: Props) {
   const [drag, setDrag] = useState<DragState | null>(null);
   const dragRef = useRef<DragState | null>(null);
   /** Where a dragged media file would land (track, start and snap line). */
-  const [dropAt, setDropAt] = useState<{ trackId: string; start: number; snapAt: number | null } | null>(null);
+  const [dropAt, setDropAt] = useState<{ trackId: string; start: number; snapAt: number | null; /** Over a template's slot: the file goes in it. */ slotId?: string } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [trackMenu, setTrackMenu] = useState<{ trackId: string; anchor: DOMRect } | null>(null);
   const [clipMenu, setClipMenu] = useState<{ clipId: string; frame: number; anchor: DOMRect } | null>(null);
@@ -987,6 +995,10 @@ export function Timeline(p: Props) {
     const cuts = new Set(doc.clips.filter((c) => picture(c) && pictureEnds.has(`${c.trackId}\u0000${c.start}`)).map((c) => c.id));
     return { isPicture: picture, atCuts: cuts, endingAt: (trackId: string, frame: number) => ends.get(`${trackId}\u0000${frame}`) };
   }, [doc.clips, doc.media, doc.tracks]);
+  /** The slot each clip belongs to. */
+  const slotOf = useMemo(() => new Map((p.slots ?? []).flatMap((s) => s.clipIds.map((id) => [id, s] as const))), [p.slots]);
+  /** The slot at a frame of a track (a file dropped there goes in it). */
+  const slotUnder = (trackId: string, f: number) => doc.clips.find((c) => c.trackId === trackId && c.start <= f && f < clipEnd(c) && slotOf.has(c.id))?.id;
   const commentReq = p.commentRequest;
   useEffect(() => {
     if (!commentReq) return;
@@ -2064,9 +2076,13 @@ export function Timeline(p: Props) {
         }
       }
     }
-    // Keep in template (captions are never kept: their words change with each video).
-    if (doc.tracks.find((t) => t.id === clip.trackId)?.kind !== 'captions') {
-      items.push({ label: clip.keep ? TEMPLATES.stopKeeping : TEMPLATES.keep, icon: clip.keep ? PinOff : Pin, section: '', testId: 'clip-menu-keep', onSelect: () => p.onClipAction('keep', clip.id, at) });
+    // In a template: a camera clip is a slot for the next video's clip, unless it stays the same.
+    const slot = slotOf.get(clip.id);
+    if (slot && !slot.group && media?.kind === 'video') {
+      items.push({ label: slot.fit === 'talk' ? SLOTS.keepLength : SLOTS.followTalk, icon: MoveHorizontal, section: '', testId: 'clip-menu-slot-fit', onSelect: () => p.onClipAction('slotFit', clip.id, at) });
+    }
+    if (canBeSlot(clip, new Map(doc.tracks.map((t) => [t.id, t.kind])), new Map(doc.media.map((m) => [m.id, m])))) {
+      items.push({ label: clip.keep ? TEMPLATES.stopKeeping : TEMPLATES.keep, icon: clip.keep ? PinOff : Pin, ...(slot && !slot.group ? {} : { section: '' }), testId: 'clip-menu-keep', onSelect: () => p.onClipAction('keep', clip.id, at) });
     }
     items.push({ label: TIMELINE.deleteCloseGap, icon: ListX, shortcut: 'Shift+Delete', danger: true, title: TIMELINE.deleteCloseGapTip, testId: 'clip-menu-ripple-delete', onSelect: () => p.onClipAction('rippleDelete', clip.id, at) });
     items.push({ label: 'Delete', icon: Trash2, shortcut: 'Delete', danger: true, testId: 'clip-menu-delete', onSelect: () => p.onClipAction('delete', clip.id, at) });
@@ -2076,6 +2092,7 @@ export function Timeline(p: Props) {
   return (
     <section className={`pane timeline${rangeTool ? ' range-mode' : ''}${p.tool === 'blade' ? ' blade-mode' : ''}`} aria-label="Timeline" data-testid="timeline">
       {p.tabs}
+      {p.slotsBar}
       <div className="tl-bar">
         <div className="seg tool-seg" role="radiogroup" aria-label="Timeline tool">
           <button type="button" role="radio" aria-checked={p.tool === 'select'} className={`btn icon${p.tool === 'select' ? ' on' : ''}`} title={TIMELINE.selectTip} aria-label={TIMELINE.select} data-testid="tool-select" onClick={() => p.onTool('select')}>
@@ -2340,9 +2357,14 @@ export function Timeline(p: Props) {
                     const media = doc.media.find((m) => m.id === info.id);
                     const length = media ? Math.max(1, mediaFrames(media.probe.durationSec, fps)) : 1;
                     const raw = frameFromClientX(e.clientX, e.currentTarget);
+                    const slot = slotUnder(track.id, raw);
+                    if (slot) {
+                      if (dropAt?.slotId !== slot) setDropAt({ trackId: track.id, start: raw, snapAt: null, slotId: slot });
+                      return;
+                    }
                     const empty = !doc.clips.some((c) => c.trackId === track.id);
                     const at = p.snapping ? snapStart(raw, length, snapTargets(doc, nowFrame()), SNAP_PX / zoom, empty) : { start: raw, snapAt: null };
-                    if (!dropAt || dropAt.trackId !== track.id || dropAt.start !== at.start || dropAt.snapAt !== at.snapAt) {
+                    if (!dropAt || dropAt.slotId || dropAt.trackId !== track.id || dropAt.start !== at.start || dropAt.snapAt !== at.snapAt) {
                       setDropAt({ trackId: track.id, ...at });
                     }
                   }}
@@ -2352,10 +2374,12 @@ export function Timeline(p: Props) {
                   onDrop={(e) => {
                     const id = e.dataTransfer.getData(MEDIA_DRAG_TYPE);
                     const at = dropAt?.trackId === track.id ? dropAt.start : frameFromClientX(e.clientX, e.currentTarget);
+                    const info = doc.media.find((m) => m.id === id);
+                    const slot = info && acceptsMedia(track, info.kind) ? slotUnder(track.id, frameFromClientX(e.clientX, e.currentTarget)) : undefined;
                     setDropAt(null);
                     if (!id) return;
                     e.preventDefault();
-                    p.onDropMedia(id, track.id, at);
+                    p.onDropMedia(id, track.id, at, slot);
                   }}
                 >
                   {/* A reorder: the thin line where the dragged clips will land (before or after the clip under the pointer). */}
@@ -2385,7 +2409,10 @@ export function Timeline(p: Props) {
                       const problem = media && !placeholder ? p.mediaProblems.get(media.path) : undefined;
                       const agent = clip.editedBy.kind === 'agent';
                       const live = holdsText(track.kind) && (p.playing ? liveText.has(clip.id) : p.frame >= s.start && p.frame < s.start + len);
-                      const label = media ? media.animation?.recipe.title ?? media.name : textClipLabel(clip) || 'Caption';
+                      const slotHere = slotOf.get(clip.id);
+                      const emptySlot = Boolean(slotHere && media?.fromTemplate);
+                      // An empty slot shows its number, not the name of the template's own file.
+                      const label = emptySlot ? (slotHere!.clipIds[0] === clip.id ? slotName(slotHere!) : '') : media ? media.animation?.recipe.title ?? media.name : textClipLabel(clip) || 'Caption';
                       const widthPx = Math.max(2, len * zoom);
                       // Narrow clips: thinner handles, and none at all when tiny, so there is
                       // always a middle to grab and move. Labels that would not fit are left out.
@@ -2407,6 +2434,8 @@ export function Timeline(p: Props) {
                             problem ? 'problem-clip' : '',
                             placeholder ? 'anim-placeholder' : '',
                             narrow ? 'narrow' : '',
+                            emptySlot ? 'slot-empty' : '',
+                            dropAt?.slotId && slotOf.get(dropAt.slotId)?.clipIds.includes(clip.id) ? 'slot-drop' : '',
                             markerLane ? 'marker-lane-on' : '',
                             isDrag ? 'dragging' : '',
                             isDrag && drag!.moved && drag!.mode === 'move' ? 'lifted' : '',
@@ -2423,8 +2452,8 @@ export function Timeline(p: Props) {
                           role="option"
                           aria-selected={selected.has(clip.id)}
                           aria-haspopup="menu"
-                          aria-label={`${label}, starts ${formatTimecode(s.start, fps)}, ${framesToSeconds(len, fps).toFixed(1)} seconds${agent ? `, edited by ${clip.editedBy.name}` : ''}`}
-                          title={label}
+                          aria-label={`${emptySlot ? slotName(slotHere!) : label}, starts ${formatTimecode(s.start, fps)}, ${framesToSeconds(len, fps).toFixed(1)} seconds${agent ? `, edited by ${clip.editedBy.name}` : ''}`}
+                          title={emptySlot ? SLOTS.emptyTip(slotHere!.says) : label}
                           aria-describedby="timeline-clip-keys"
                           onPointerDown={(e) => startDrag(e, clip, 'move')}
                           onContextMenu={(e) => openClipMenu(e, clip)}
@@ -2497,7 +2526,6 @@ export function Timeline(p: Props) {
                               clip is short of room they are the ones cut off. */}
                           {holdsText(track.kind) ? (
                             <span className="clip-head text">
-                              {clip.keep && <KeepBadge />}
                               <span className="ctext">{label}</span>
                               {widthPx >= LABEL_MIN_PX && (() => {
                               const shownEdits = widthPx >= DUR_MIN_PX ? activeEdits(clip).filter((k) => EDIT_BADGE[k]) : [];
@@ -2529,10 +2557,12 @@ export function Timeline(p: Props) {
                           ) : (
                             widthPx >= LABEL_MIN_PX && (
                               <span className="clip-head" style={{ left: labelLeft, maxWidth: `calc(100% - ${labelLeft + (track.kind === 'audio' && widthPx >= DUR_MIN_PX ? 44 : 4)}px)` }}>
-                                <span className="lbl">
-                                  {track.kind === 'audio' && <AudioLines size={12} strokeWidth={2} aria-hidden />}
-                                  {label}
-                                </span>
+                                {label && (
+                                  <span className="lbl">
+                                    {track.kind === 'audio' && <AudioLines size={12} strokeWidth={2} aria-hidden />}
+                                    {label}
+                                  </span>
+                                )}
                                 {clip.keep && <KeepBadge />}
                               {(() => {
                               const shownEdits = widthPx >= DUR_MIN_PX ? activeEdits(clip).filter((k) => EDIT_BADGE[k]) : [];

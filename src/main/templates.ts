@@ -2,7 +2,7 @@
  * Templates on disk. Templates live in a "Templates" folder inside the save folder (the
  * projects folder in Settings, "Movies/Cutroom" by default): <save folder>/Templates/<Name>/<Name>.cutroom,
  * each with its own media/ folder holding the pinned clips' files. A template is an ordinary project
- * file, so "Edit template" just opens it.
+ * file, so "Edit template" just opens it. The examples in its slots are small copies of the parts used.
  *
  * A template's id is its folder's name (one level under Templates; checked on every call).
  *
@@ -15,7 +15,7 @@
 import { constants } from 'node:fs';
 import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, unlink } from 'node:fs/promises';
 import { basename, dirname, extname, join, sep } from 'node:path';
-import { alphaMasterPath, framesToSeconds, isPlaceholder, markTemplateMedia, mediaFiles, projectFromTemplate, safeProjectName, templateFrom, validateProjectFile, type MediaItem, type ProjectFile } from '../core';
+import { alphaMasterPath, exampleParts, framesToSeconds, withExample, isPlaceholder, markTemplateMedia, mediaFiles, projectFromTemplate, safeProjectName, templateFrom, validateProjectFile, type Doc, type MediaItem, type ProjectFile } from '../core';
 import { resolveAssets, type AssetRule } from './animation/assets';
 import { projectNameFromPath } from '../shared/api';
 import { MEDIA_FOLDER_NAME, PROJECT_EXT, parseProject, readProject, writeProject } from './projectFiles';
@@ -87,6 +87,11 @@ export interface TemplateStoreOptions {
   trash(path: string): Promise<void>;
   /** A small JPEG of a picture file at `seconds` (an image: its picture) written to `out`; false when it could not be made. */
   still?(source: string, seconds: number, image: boolean, out: string): Promise<boolean>;
+  /**
+   * A small copy (short side 720 at most) of source frames [from, to) of a video, written to `out`, and
+   * what is in it; null when it could not be made (the template then keeps the whole file).
+   */
+  example?(source: string, from: number, to: number, fps: number, sound: boolean, out: string): Promise<MediaItem['probe'] | null>;
 }
 
 /** Where an animation's project files (recipe assets) are copied from, and the rule for reading them. */
@@ -105,6 +110,8 @@ function recipeAssets(media: readonly MediaItem[]): string[] {
   return [...new Set(media.flatMap((m) => m.animation?.recipe.assets ?? []))];
 }
 
+/** A video this small is copied whole. */
+const EXAMPLE_FROM_BYTES = 4 * 1024 * 1024;
 /** A template's picture for the Templates page and Home. */
 const THUMB_FILE = '.thumb.jpg';
 /** Work folders of an import that stopped half way are removed after this long. */
@@ -276,21 +283,46 @@ export class TemplateStore {
    * name (default: the project's). Its pinned media is copied in. The folder is made whole or not at
    * all: anything that fails removes what was made.
    */
-  async make(source: ProjectFile, readable: (path: string) => Promise<string | null>, name?: string, assets?: AssetSource): Promise<{ id: string; name: string; dropped: number; rendering: number }> {
+  async make(source: ProjectFile, readable: (path: string) => Promise<string | null>, name?: string, assets?: AssetSource): Promise<{ id: string; name: string; slots: number; rendering: number }> {
     const root = await this.ensureRoot();
     const wanted = safeProjectName(name ?? source.doc.settings.name) || 'Template';
     const made = templateFrom(validateProjectFile(source), wanted);
     const place = await this.place(root, wanted);
     const dir = dirname(place.path);
+    const work = join(dir, '.examples');
     try {
-      const media = await this.copyMedia(made.file.doc.media, dir, readable, assets);
-      const file: ProjectFile = { ...made.file, doc: { ...made.file.doc, settings: { ...made.file.doc.settings, name: place.name }, media } };
+      const light = await this.lightExamples(made.file.doc, work, readable);
+      const media = await this.copyMedia(light.doc.media, dir, async (p) => (light.made.has(p) ? p : readable(p)), assets);
+      await rm(work, { recursive: true, force: true });
+      const file: ProjectFile = { ...made.file, doc: { ...light.doc, settings: { ...light.doc.settings, name: place.name }, media } };
       await writeProject(place.path, file, { backup: false });
     } catch (e) {
       await rm(dir, { recursive: true, force: true }).catch(() => undefined);
       throw e;
     }
-    return { id: basename(dir), name: place.name, dropped: made.dropped, rendering: made.rendering };
+    return { id: basename(dir), name: place.name, slots: made.slots, rendering: made.rendering };
+  }
+
+  /** The template with a small copy of each example, made in `work` one after the other. A file that can't be copied stays whole. */
+  private async lightExamples(doc: Doc, work: string, readable: (path: string) => Promise<string | null>): Promise<{ doc: Doc; made: Set<string> }> {
+    const made = new Set<string>();
+    if (!this.o.example) return { doc, made };
+    let out = doc;
+    for (const part of exampleParts(doc)) {
+      const m = doc.media.find((x) => x.id === part.mediaId)!;
+      const real = await readable(m.path);
+      if (!real || (await stat(real)).size < EXAMPLE_FROM_BYTES) continue;
+      const own = join(work, String(made.size + 1));
+      await mkdir(own, { recursive: true });
+      const stem = basename(m.path, extname(m.path));
+      const path = join(own, `${stem}.mp4`);
+      const probe = await this.o.example(real, part.from, part.to, doc.settings.fps, m.probe.hasAudio, path).catch(() => null);
+      // (Every frame the slots show must be in it.)
+      if (!probe || Math.round(probe.durationSec * doc.settings.fps) < part.to - part.from - 1) continue;
+      made.add(path);
+      out = withExample(out, part, { path, name: m.name, probe: { ...probe, durationSec: Math.max(probe.durationSec, (part.to - part.from) / doc.settings.fps) } });
+    }
+    return { doc: out, made };
   }
 
   /** A new project in the save folder from a template (its media copied in). Returns its file's path. */

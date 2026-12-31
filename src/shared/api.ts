@@ -146,7 +146,7 @@ export interface TemplatesBridge {
   /** A new project from a template, read and ready to switch to (as openProject's answer: then switchProject). */
   newProject(id: string): Promise<OpenedProject>;
   /** Make template: a copy of the project at this path (the open project, or one in the save folder). */
-  make(projectPath: string): Promise<{ id: string; name?: string; dropped?: number; rendering?: number }>;
+  make(projectPath: string): Promise<{ id: string; name?: string; slots?: number; rendering?: number }>;
   /** Edit template: the template itself, read and ready to switch to. */
   open(id: string): Promise<OpenedProject>;
   rename(id: string, name: string): Promise<TemplateInfo>;

@@ -108,7 +108,8 @@ canvas, separate audio, range and adjustment.
 | Beat, drop | Marks on a music clip. "Marker" alone always means the ruler's flag | |
 | Tasks | The panel that lists background work: exports, renders, preview copies, captions | jobs (in the app; the API says jobs) |
 | Safe zones | The parts of a 9:16 frame that a platform's interface leaves clear; "Made for" picks the platforms | |
-| Template | A reusable start for a project; Keep in template pins a clip for it | |
+| Template | A finished video used as the start for the next one | |
+| Slot | A place in a template for your own clip. It shows the template's example until you fill it. A camera clip that "stays the same" is no slot | placeholder, pin, Keep in template |
 | Render machine | Another computer that does heavy jobs for this one | |
 | Access | What the built-in chat may use: Project and Cutroom tools, or All files and tools | |
 | Skill | Know-how that Claude and outside agents open before a job. The chat's card reads "Used skill: Covers"; Settings > Agents > Skills turns each one on or off | |

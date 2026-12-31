@@ -1,5 +1,5 @@
 /**
- * Templates. What Make template keeps and leaves out, "Keep in template", the project's kit
+ * Templates. What Make template keeps and leaves out, "Stays the same", the project's kit
  * (notes for Claude, export settings, house styles) and what it does to new footage and text, the
  * notes reaching the chat, saved presets, the Templates folder on disk (pinned media copied, new
  * projects from a template, rename, delete), and the shared template file: its round trip and the
@@ -73,7 +73,7 @@ function buildLog(dir = '/p') {
   exec({ type: 'addClip', clip: { id: 'outro', trackId: video, mediaId: 'outro', start: 360, in: 0, out: 60 } });
   exec({ type: 'setClipAdjust', clipId: 'talk1', filter: 'warm' });
   exec({ type: 'setClipTransition', clipId: 'talk2', edge: 'in', kind: 'crossfade', length: 15 });
-  // The outro crossfades from the talk: the talk is left out, so this crossfade must go.
+  // The outro crossfades from the talk, which stays as an example, so the crossfade stays too.
   exec({ type: 'setClipTransition', clipId: 'outro', edge: 'in', kind: 'crossfade', length: 10 });
   exec({ type: 'addClip', clip: { id: 'cta', trackId: 'tx', mediaId: null, text: 'Follow for part 13', start: 360, in: 0, out: 60 } });
   exec({ type: 'setTextAnimation', clipId: 'cta', animation: { in: { preset: 'pop', length: 10 } } });
@@ -89,25 +89,26 @@ function buildLog(dir = '/p') {
 }
 
 describe('Make template: what is kept and what is left out', () => {
-  it('keeps the pinned clips, layout, size, rate, export settings and notes; leaves out footage, captions, comments and History', () => {
+  it('keeps the whole video, its camera clips as slots; leaves out captions, comments and History', () => {
     const { ed } = buildLog();
     const made = templateFrom(ed.toFile(), 'Build log');
     const d = made.file.doc;
     expect(d.settings).toEqual({ name: 'Build log', fps: F, width: 1080, height: 1920 });
     expect(d.tracks.map((t) => t.kind)).toEqual(ed.doc.tracks.map((t) => t.kind));
-    expect(d.clips.map((c) => c.id).sort()).toEqual(['bed', 'cta', 'intro', 'outro']);
-    // Pinned clips keep their own edits (the CTA's animation) and stay pinned.
+    expect(d.clips.map((c) => c.id).sort()).toEqual(['bed', 'cta', 'hook', 'intro', 'outro', 'talk1', 'talk2']);
+    // Every clip keeps its own edits (the CTA's animation, the outro's crossfade).
     expect(d.clips.find((c) => c.id === 'cta')!.textAnim).toEqual({ in: { preset: 'pop', length: 10 } });
-    expect(d.clips.every((c) => c.keep)).toBe(true);
-    // The outro's crossfade came from the talk, which is left out.
-    expect(d.clips.find((c) => c.id === 'outro')!.transitionIn).toBeUndefined();
-    expect(d.media.map((m) => m.id).sort()).toEqual(['intro', 'music', 'outro']);
+    expect(d.clips.find((c) => c.id === 'outro')!.transitionIn).toEqual({ kind: 'crossfade', length: 10 });
+    // The talk is what the next video replaces; the intro and the outro stay the same.
+    expect(d.clips.filter((c) => c.slot).map((c) => c.id).sort()).toEqual(['talk1', 'talk2']);
+    expect(d.clips.filter((c) => c.keep).map((c) => c.id).sort()).toEqual(['bed', 'cta', 'intro', 'outro']);
+    expect(d.media.map((m) => m.id).sort()).toEqual(['intro', 'music', 'outro', 'talk']);
     expect(d.comments).toEqual([]);
     expect(d.archivedComments).toEqual([]);
     expect(d.transcripts).toBeUndefined();
     expect(made.file.history).toEqual([]);
     expect(made.file.version).toBe(0);
-    expect(made.dropped).toBe(4);
+    expect(made.slots).toBe(2);
     expect(d.kit!.notes).toBe('Hook in 2 s, karaoke captions, end on the CTA.');
     // Set with the older single size: kept as its ratio at 1080p (core/exportSize.ts).
     expect(d.kit!.exportSettings).toEqual({ ratio: '9:16', resolution: '1080p', quality: 'high', captions: 'video', loudness: -14 });
@@ -138,15 +139,15 @@ describe('Make template: what is kept and what is left out', () => {
     exec({ type: 'addTimeline', timeline: { id: 'alt', name: 'Hook 2' }, from: ed.activeTimeline });
     const d = templateFrom(ed.toFile(), 'T').file.doc;
     expect(d.timelines).toBeUndefined();
-    expect(d.clips.length).toBe(4);
+    expect(d.clips.length).toBe(7);
   });
 });
 
-describe('Keep in template and the kit are undoable commands', () => {
+describe('Stays the same and the kit are undoable commands', () => {
   it('sets and clears the pin, saves it, undoes it, and says so in History', () => {
     const { ed, exec } = buildLog();
     const e = exec({ type: 'setKeep', clipIds: ['talk1'], keep: true });
-    expect(e.summary).toBe('Kept "talk.mp4" in the template');
+    expect(e.summary).toBe('"talk.mp4" stays the same in a template');
     expect(ed.doc.clips.find((c) => c.id === 'talk1')!.keep).toBe(true);
     const file = validateProjectFile(JSON.parse(JSON.stringify(ed.toFile())));
     expect(file.doc.clips.find((c) => c.id === 'talk1')!.keep).toBe(true);
@@ -193,9 +194,9 @@ describe('a project from a template applies its house styles', () => {
     return { file, ed: new Editor(file) };
   };
 
-  it('starts with the same look and the pinned clips in place, and names its template', () => {
+  it('starts with the same look and every clip in place, and names its template', () => {
     const { file } = fromTemplate();
-    expect(file.doc.clips.map((c) => c.id).sort()).toEqual(['bed', 'cta', 'intro', 'outro']);
+    expect(file.doc.clips.map((c) => c.id).sort()).toEqual(['bed', 'cta', 'hook', 'intro', 'outro', 'talk1', 'talk2']);
     expect(file.doc.kit!.template).toBe('Build log');
     expect(file.doc.settings.name).toBe('Build log 2');
     expect(file.history).toEqual([]);
@@ -242,6 +243,7 @@ describe('a project from a template applies its house styles', () => {
     const video = ed.doc.tracks.find((t) => t.kind === 'video')!.id;
     ed.apply({ type: 'addMedia', media: media('raw', '/q/raw.mp4') }, { author: USER, baseVersion: ed.version });
     // Footage right after the intro, with spare footage before its in point.
+    for (const clipId of ['talk1', 'talk2']) ed.apply({ type: 'deleteClip', clipId }, { author: USER, baseVersion: ed.version });
     ed.apply({ type: 'moveClip', clipId: 'outro', trackId: video, start: 400 }, { author: USER, baseVersion: ed.version });
     ed.apply({ type: 'addClip', clip: { id: 'n1', trackId: video, mediaId: 'raw', start: 60, in: 30, out: 300 }, house: true }, { author: USER, baseVersion: ed.version });
     const n1 = ed.doc.clips.find((c) => c.id === 'n1')!;
@@ -343,7 +345,7 @@ describe('agents: keep, notes, templates and presets', () => {
       list: async () => [{ id: 'Build log', name: 'Build log', updated: 1 }],
       make: async (file, name) => {
         made.push(file);
-        return { id: name ?? 'T', name: name ?? 'T', dropped: 2, rendering: 0 };
+        return { id: name ?? 'T', name: name ?? 'T', slots: 2, rendering: 0 };
       },
       newProject: async (id) => ({ path: `/projects/${id} 2/${id} 2.cutroom`, name: `${id} 2` }),
       presets: async () => saved,
@@ -390,7 +392,7 @@ describe('agents: keep, notes, templates and presets', () => {
     expect(s.deferred).toHaveLength(2);
     const lines = [];
     for (const fn of s.deferred) lines.push(await fn());
-    expect(lines[0]).toMatch(/Saved the template "Series".*left out 2 clips/);
+    expect(lines[0]).toMatch(/Saved the template "Series".*2 slots for the person's own clips/);
     expect(lines[1]).toMatch(/Made the project "Build log 2"/);
     // The template is made from the project as the script had it at the call (the pin just set).
     expect(made[0].doc.clips.find((c) => c.id === 'talk1')!.keep).toBe(true);
@@ -514,12 +516,12 @@ async function onDisk(o: { animation?: boolean } = {}) {
 }
 
 describe('the Templates folder', () => {
-  it('Make template saves a copy with only the pinned media; editing the project never changes it', async () => {
+  it('Make template saves a copy with its media; editing the project never changes it', async () => {
     const t = await onDisk();
     const made = await t.store.make((await readProject(t.path)).file, t.readable, 'Build log');
-    expect(made).toMatchObject({ id: 'Build log', name: 'Build log', dropped: 4 });
+    expect(made).toMatchObject({ id: 'Build log', name: 'Build log', slots: 2 });
     const tdir = join(t.projects, 'Templates', 'Build log');
-    expect(readdirSync(join(tdir, 'media')).sort()).toEqual(['bed.mp3', 'intro.mp4', 'outro.mp4']);
+    expect(readdirSync(join(tdir, 'media')).sort()).toEqual(['bed.mp3', 'intro.mp4', 'outro.mp4', 'talk.mp4']);
     const tpl = (await readProject(join(tdir, 'Build log.cutroom'))).file;
     expect(tpl.doc.media.every((m) => m.path.startsWith(join(tdir, 'media')))).toBe(true);
     // The stored file holds relative paths (the folder can move).
@@ -566,6 +568,49 @@ describe('the Templates folder', () => {
     expect(t.stills).toEqual([realpathSync(join(t.projects, 'Templates', 'Build log', 'media', 'intro.mp4'))]);
     await t.store.list();
     expect(t.stills).toHaveLength(1);
+  });
+
+  it('saves a small copy of the part an example shows, and the whole file when that fails; what stays the same is never made smaller', async () => {
+    const t = await onDisk();
+    writeFileSync(join(t.dir, 'media', 'talk.mp4'), Buffer.alloc(5 * 1024 * 1024, 7));
+    writeFileSync(join(t.dir, 'media', 'intro.mp4'), Buffer.alloc(5 * 1024 * 1024, 8));
+    const { file } = await readProject(t.path);
+    // The example starts 2 s into its file.
+    const ed = new Editor(file);
+    ed.apply({ type: 'slipClip', clipId: 'talk1', delta: 60 }, { author: USER, baseVersion: ed.version });
+    const from = ed.doc.clips.filter((c) => c.slot || c.mediaId === 'talk').map((c) => [c.id, c.in, c.out]);
+    expect(from).toEqual([['talk1', 60, 210], ['talk2', 200, 350]]);
+    const asked: unknown[] = [];
+    let works = true;
+    const store = new TemplateStore({
+      projectsRoot: () => t.projects,
+      trash: async () => undefined,
+      example: async (source, a, b, fps, sound, out) => {
+        asked.push([source.split('/').pop(), a, b, fps, sound]);
+        if (!works) return null;
+        writeFileSync(out, 'small');
+        return { durationSec: (b - a) / fps, hasVideo: true, hasAudio: true, width: 720, height: 1280, fps };
+      },
+    });
+    await store.make(ed.toFile(), t.readable, 'Light');
+    // Half a second around it; only the talk (the intro stays the same).
+    expect(asked).toEqual([['talk.mp4', 45, 365, F, true]]);
+    const dir = join(t.projects, 'Templates', 'Light');
+    expect(readdirSync(dir).sort()).toEqual(['Light.cutroom', 'media']);
+    const tpl = (await readProject(join(dir, 'Light.cutroom'))).file.doc;
+    const talk = tpl.media.find((m) => m.id === 'talk')!;
+    expect(readFileSync(talk.path, 'utf8')).toBe('small');
+    expect(talk.name).toBe('talk.mp4');
+    expect(talk.probe).toMatchObject({ width: 720, height: 1280 });
+    expect(tpl.clips.filter((c) => c.mediaId === 'talk').map((c) => [c.id, c.in, c.out])).toEqual([['talk1', 15, 165], ['talk2', 155, 305]]);
+    expect(readFileSync(tpl.media.find((m) => m.id === 'intro')!.path)).toHaveLength(5 * 1024 * 1024);
+    // The project itself is as it was.
+    expect(ed.doc.clips.find((c) => c.id === 'talk1')!.in).toBe(60);
+    works = false;
+    await store.make(ed.toFile(), t.readable, 'Whole');
+    const whole = (await readProject(join(t.projects, 'Templates', 'Whole', 'Whole.cutroom'))).file.doc;
+    expect(readFileSync(whole.media.find((m) => m.id === 'talk')!.path)).toHaveLength(5 * 1024 * 1024);
+    expect(whole.clips.find((c) => c.id === 'talk1')!.in).toBe(60);
   });
 
   it('refuses media it may not read, and leaves nothing behind', async () => {

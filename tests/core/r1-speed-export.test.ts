@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Editor, clipEnd, clipGainAt, clipLength, frameMiddleSeconds, presetCurve, speedAt, toClipTime, type Author, type Clip, type Doc, type MediaItem, type SpeedCurve } from '../../src/core';
-import { findTool } from '../../src/main/ffprobe';
+import { findTool, probeFile } from '../../src/main/ffprobe';
 import { buildExportPlan, type ExportOptions, planRuns } from '../../src/main/export/plan';
 import { filterGraphFlagSync } from '../../src/main/export/target';
 import { curvePicture, indexTree, soundSteps } from '../../src/main/export/curve';
@@ -287,6 +287,18 @@ describe('which clips get a sped-up preview copy', () => {
 });
 
 describe.skipIf(!ffmpeg)('a sound-only copy for separate audio sounds like the export', () => {
+  it.skipIf(!ffmpeg)("makes a template's example: the asked frames, its short side at most as asked, never larger", async () => {
+    const tall = join(dir, 'tall.mp4');
+    const wide = join(dir, 'wide.mp4');
+    for (const [file, size] of [[tall, '1080x1920'], [wide, '640x360']]) run(['-v', 'error', '-y', '-f', 'lavfi', '-i', `testsrc=size=${size}:rate=30:duration=3`, '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', file]);
+    for (const [file, w, h] of [[tall, 720, 1280], [wide, 640, 360]] as const) {
+      const copy = await makeRetimeProxy({ path: file, stamp: 'test', timing: { in: 30, out: 75, length: 45 }, fps: 30, sound: false, picture: true, shortSide: 720 }, join(dir, 'examples'));
+      const { probe } = await probeFile(copy!);
+      expect([probe!.width, probe!.height]).toEqual([w, h]);
+      expect(Math.round(probe!.durationSec * 30)).toBe(45);
+    }
+  });
+
   it('a Bullet ramp: as long as the clip, the slow middle audible, the same loudness frame by frame as the export', async () => {
     const doc = project(0, 300, { curve: presetCurve('bullet') }, true);
     const c = doc.clips[0];

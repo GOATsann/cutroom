@@ -70,7 +70,7 @@ import { FONT_FILE_EXTENSIONS } from '../shared/settings';
 import { buildSrt, captionsAsFile, cleanExportOptions, cleanTextDrawings, exportErrorMessage, srtPathFor, type ExportProgress, type ExportRun, type ExportStarted } from '../shared/export';
 import { exportAllNames, exportFileName } from '../shared/exportNames';
 import { writeFileAtomic } from './atomicWrite';
-import { CommandError, LIMITS, ProjectFileError, UNTITLED, activeTimelineId, timelineData, exportAnimations, framesToSeconds, isEmptyProject, mediaFiles, movedPath, safeProjectName, timelineDuration, validateProjectFile, type CutSoundAsk, type ProjectFile } from '../core';
+import { CommandError, LIMITS, ProjectFileError, UNTITLED, activeTimelineId, timelineData, exportAnimations, framesToSeconds, isEmptyProject, mediaFiles, movedPath, safeProjectName, timelineDuration, validateProjectFile, type CutSoundAsk, type MediaItem, type ProjectFile } from '../core';
 import { runExport } from './export/job';
 import { RendererHost } from './agentBridge';
 import { AgentService } from '../agent/service';
@@ -584,7 +584,20 @@ function projectsRoot(): string {
 }
 
 /** Templates: a "Templates" folder in the save folder (src/main/templates.ts). */
-const templateStore = new TemplateStore({ projectsRoot: () => projectsRoot(), trash: (p) => trashItem(p), still: (source, seconds, image, out) => templateStill(source, seconds, image, out) });
+const templateStore = new TemplateStore({ projectsRoot: () => projectsRoot(), trash: (p) => trashItem(p), still: (source, seconds, image, out) => templateStill(source, seconds, image, out), example: templateExample });
+
+/** A slot's example: a light copy of the part a template shows (retimeProxy.ts at normal speed; HDR footage comes out SDR like every preview copy). */
+async function templateExample(source: string, from: number, to: number, fps: number, sound: boolean, out: string): Promise<MediaItem['probe'] | null> {
+  const stamp = await fileStamp(source).catch(() => '');
+  const hdr = await hdrInfo(source, stamp).catch(() => null);
+  const toneMap = hdr ? await toneMapFor(source, stamp).catch(() => null) : null;
+  if (hdr && !toneMap) return null;
+  const made = await ffmpegJobs.add((signal) => makeRetimeProxy({ path: source, stamp, timing: { in: from, out: to, length: to - from }, fps, sound, picture: true, shortSide: 720, ...(toneMap ? { toneMap: { path: toneMap.path, key: toneMap.key } } : {}) }, dirname(out), signal), null).promise;
+  if (!made) return null;
+  await rename(made, out);
+  const probe = await probeMediaFile(out);
+  return (probe.ok && probe.probe) || null;
+}
 
 /** One small JPEG of a template's first picture (ffmpeg, under the watchdog, 15 s at most). */
 async function templateStill(source: string, seconds: number, image: boolean, out: string): Promise<boolean> {
@@ -2130,7 +2143,7 @@ function registerIpc(): void {
       // Animation files follow the app's rule for them (media/, or a folder Cutroom saved or you trusted).
       { dir: dirname(real), allowed: (r) => importAllowed(trust, real, r) },
     );
-    return { id: made.id, name: made.name, dropped: made.dropped, rendering: made.rendering };
+    return { id: made.id, name: made.name, slots: made.slots, rendering: made.rendering };
   });
   ipcMain.handle('templates:newProject', async (event, id: unknown): Promise<OpenedProject> => {
     if (!trustedSender(event)) refuse();

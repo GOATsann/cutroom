@@ -6787,6 +6787,58 @@ button.clip-id:hover {
   min-height: 120px;
   resize: vertical;
 }
+/* A template's slots: the bar under the timeline's tabs, and a slot that still shows the example. */
+.slots-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 36px;
+  padding: 2px var(--space-3);
+  border-bottom: 1px solid var(--hairline);
+  font-size: var(--text-sm);
+}
+.slots-count {
+  flex: none;
+  font-weight: 600;
+}
+.slots-meter {
+  flex: 0 1 120px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--hairline);
+  overflow: hidden;
+}
+.slots-meter i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+.slots-next {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  border: 0;
+  background: none;
+  color: var(--fg-2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.slots-next:hover {
+  color: var(--fg);
+}
+.clip.slot-empty {
+  outline: 1px dashed var(--fg-3);
+  outline-offset: -1px;
+}
+.clip.slot-empty > :not(.clip-head):not(.handle) {
+  filter: grayscale(1);
+  opacity: 0.45;
+}
+.clip.slot-drop {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
 .keep-badge {
   width: 14px;
   height: 14px;

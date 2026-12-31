@@ -62,13 +62,13 @@ function episode() {
 }
 
 describe('templates with markers, Remove background, beats and drops', () => {
-  it('Make template keeps the markers on kept clips, never comments or markers on footage left out', () => {
+  it('Make template keeps the markers, never comments', () => {
     const { ed } = episode();
     const made = templateFrom(ed.toFile(), 'Show');
     const doc = made.file.doc;
-    expect(doc.clips.map((c) => c.id).sort()).toEqual(['bed', 'intro']);
-    expect(doc.comments.map((c) => c.id)).toEqual(['mk-intro']);
-    expect(doc.comments[0]).toMatchObject({ kind: 'marker', color: 'red', text: 'Hook ends' });
+    expect(doc.clips.map((c) => c.id).sort()).toEqual(['bed', 'intro', 'talk']);
+    expect(doc.comments.map((c) => c.id).sort()).toEqual(['mk-intro', 'mk-talk']);
+    expect(doc.comments.find((c) => c.id === 'mk-intro')).toMatchObject({ kind: 'marker', color: 'red', text: 'Hook ends' });
   });
 
   it('a kept clip keeps its Remove background, and a kept music bed its beats and drops', () => {
@@ -82,7 +82,7 @@ describe('templates with markers, Remove background, beats and drops', () => {
     const { ed } = episode();
     const template = templateFrom(ed.toFile(), 'Show').file;
     const fresh = projectFromTemplate(template, 'Episode 2', 'Show');
-    expect(fresh.doc.comments.map((c) => c.id)).toEqual(['mk-intro']);
+    expect(fresh.doc.comments.map((c) => c.id).sort()).toEqual(['mk-intro', 'mk-talk']);
     expect(fresh.doc.clips.find((c) => c.id === 'intro')!.removeBg).toBe(true);
     expect(fresh.doc.kit?.template).toBe('Show');
   });

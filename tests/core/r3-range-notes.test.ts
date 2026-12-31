@@ -216,12 +216,12 @@ describe('everywhere notes go', () => {
     expect(notePlace(main.clips, main.comments[0])).toEqual({ start: 100, end: 700 });
   });
 
-  it('templates keep a marker across clips: the end on a left-out clip keeps its timeline time', () => {
+  it('templates keep a marker across clips, on both clips', () => {
     const ed = spanning('marker');
-    run(ed, { type: 'setKeep', clipIds: ['c1'], keep: true });
+    const before = ed.doc.comments[0];
     const d = templateFrom(ed.toFile(), 'T').file.doc;
-    expect(d.comments).toHaveLength(1);
-    expect(d.comments[0]).toMatchObject({ clipId: 'c1', at: 100, endClipId: '', end: 700, loose: true });
+    expect(d.comments).toEqual([before]);
+    expect(d.comments[0].endClipId).toBeTruthy();
     expect(() => validateProjectFile(templateFrom(ed.toFile(), 'T').file)).not.toThrow();
   });
 

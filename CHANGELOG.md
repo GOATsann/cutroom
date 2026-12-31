@@ -12,6 +12,7 @@ The first public version.
 
 ### Added
 
+- Templates have slots. Make template keeps the whole video, and its camera clips become slots for the next video. The old footage stays as an example. Drop your clips on the slots, or press Make the video and Claude fills them, makes the captions and changes the text. Export tells you when a slot still shows the example.
 - The box where you write a comment can add a marker instead (Comment or Marker).
 - In a project made from a template, Media lists only the files you add, not the template's own files. Claude is told which files came with the template.
 - New project can start from a template.

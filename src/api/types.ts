@@ -137,7 +137,7 @@ export interface ClipInfo {
   counter?: { from: number; to: number; decimals?: number; separator?: boolean; ease?: Ease; length?: number };
   /** A shape clip (project pixels). See addShape. */
   shape?: { kind: ShapeKind; width: number; height: number; color: string; stroke: number; fill?: boolean; opacity?: number };
-  /** "Keep in template": Make template keeps this clip and its media. See setKeepInTemplate. */
+  /** In a template this clip stays the same (a logo, an intro). See setKeepInTemplate. */
   keep?: true;
 }
 
@@ -419,6 +419,23 @@ export interface SafeZonesInfo {
   platformZones: { platform: Platform; name: string; top: number; bottom: number; left: number; right: number; buttons: { width: number; top: number }; notes: string; sources: { url: string; checked: string; says: string }[] }[];
 }
 
+/** One place in a template for the person's own file (see fillSlots). */
+export interface SlotInfo {
+  /** 1 for the first on the timeline. */
+  n: number;
+  /** Its clip ids. Several: fast cuts in a row, filled together. */
+  clips: string[];
+  /** "talk": someone speaks; the slot takes the new speech's length and the video after it moves. "picture": the slot keeps its length. */
+  fit: 'talk' | 'picture';
+  /** What the template's example says there. */
+  says?: string;
+  /** Timeline frames. */
+  start: number;
+  length: number;
+  /** It still shows the template's example (media with fromTemplate), not the person's own footage. */
+  empty: boolean;
+}
+
 export interface ProjectInfo {
   /** Version token ("<project id>:<version>"): pass it to run_script as `version`. */
   version: string;
@@ -445,6 +462,8 @@ export interface ProjectInfo {
    * every edit here (hook length, caption look, how it ends). Follow them unless the person says otherwise.
    */
   template?: { template?: string; notes?: string };
+  /** The slots of the template this project was made from, in timeline order: where the person's own files go. See fillSlots. */
+  slots?: SlotInfo[];
   /** The export settings this project keeps (the Export dialog starts from them). */
   exportSettings?: ExportSettings;
   /** Set when the export would only upscale this timeline's footage. */
@@ -917,12 +936,12 @@ export interface CutroomApi {
   // ---------------- templates and presets ----------------
   /**
    * Templates: any project can become one (Make template saves a COPY: later edits to this project never
-   * change it). A template keeps the track layout, size and frame rate, export settings, the notes for
-   * Claude, the caption and text styles, the footage's color and crossfade (applied to new footage in
-   * projects made from it), and the clips kept with setKeepInTemplate (intro, outro, logo, CTA, music
-   * bed, with their media; a kept clip keeps its own edits, Remove background and a music bed's beats and
-   * drops too), with the markers on kept clips. It leaves out the other footage, the captions' words,
-   * comments and History. Templates are never listed as projects (list_projects).
+   * change it). A template is the whole video: text, shapes, animations, sounds and music stay as they are,
+   * and every camera clip and photo on a video track becomes a SLOT for the next video's own footage, with
+   * its place, look and length. The old footage stays in the slot as its example (a small copy). Camera
+   * clips that must stay the same (a logo, an intro) are set with setKeepInTemplate. The captions' words,
+   * comments and History are left out (the caption style is kept). Templates are never listed as projects
+   * (list_projects).
    */
   listTemplates(): Promise<{ id: string; name: string; updated: number }[]>;
   /**
@@ -933,7 +952,18 @@ export interface CutroomApi {
   makeTemplate(options?: { name?: string }): Promise<{ name: string; note: string }>;
   /** A new project from a template (by id or name), made in the save folder after the script; the person opens it. */
   newFromTemplate(template: string): Promise<{ template: string; note: string }>;
-  /** "Keep in template" on clips (a clip, a list or a track code), or off with false. Captions can't be kept (their style is). */
+  /**
+   * Puts the person's own files in slots of the template (read_project lists them under "slots").
+   * slots: a slot's number, a clip of it, or a list. media: one file or a list (at most one for each clip).
+   * The look, position, crop and transitions of the slot stay. A "talk" slot takes the length of the file
+   * (or of in to out, in the FILE's time) and everything after it moves; a "picture" slot keeps its length:
+   * a file that is too short plays slower (half speed at most), then its last frame holds; a time-lapse slot
+   * (4x or faster) plays all of the file, or of in to out, in its length. One file for
+   * several clips gives each clip the next part of it, spread over the whole file (or over in to out).
+   * A filled slot can be filled again. Its old captions go: make new ones with generateCaptions.
+   */
+  fillSlots(slots: number | ClipRef | (number | ClipRef)[], media: MediaRef | MediaRef[], options?: { in?: Time; out?: Time }): Promise<ClipInfo[]>;
+  /** Camera clips that stay the same in a template (a logo, an intro), in place of a slot (a clip, a list or a track code), or a slot again with false. Not for captions. */
   setKeepInTemplate(clips: ClipRef | ClipRef[] | TrackRef, keep?: boolean): Promise<ClipInfo[]>;
   /** The notes for Claude this project keeps (from its template): free text such as "hook in 2 s, karaoke captions, end on the CTA". */
   getTemplateNotes(): Promise<string>;

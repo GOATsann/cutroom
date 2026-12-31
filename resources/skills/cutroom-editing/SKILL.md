@@ -47,7 +47,8 @@ Two tiers. UNIVERSAL CRAFT is right for almost any edit. STYLE DEFAULTS depend o
 3. After an edit, render_preview the moments you changed and LOOK at the pictures: text over a face or a hand, text cut off, a black frame, a jump. Fix, then preview again.
 4. After you build or change a cut (a highlight, a tighter edit, reordered shots), look at EVERY cut before you say it is done: look_at_footage { cuts: true } shows the frames before and after each one and says where a sentence or loud sound is cut. Each cut needs a reason (the thought ends, the action carries over, the music turns): fix one that has none.
 5. Fix what "subjects", "safeZones" and "pacing" list, unless it is on purpose (the person asked, or a montage).
-6. Report what you changed (which clips, at what times), which style defaults you assumed, and anything you are unsure of.
+6. In a project made from a template, the person's footage goes in its slots (read_project "slots", cutroom.fillSlots), never on top of them.
+7. Report what you changed (which clips, at what times), which style defaults you assumed, and anything you are unsure of.
 
 # Part 2: Style defaults (they depend on the video)
 

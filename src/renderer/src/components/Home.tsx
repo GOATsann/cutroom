@@ -160,7 +160,7 @@ export function Home(p: Props) {
               void act(HOME.templateFailed, async () => {
                 const made = await templates.make(r.path);
                 const name = made.name ?? r.name;
-                p.toast(made.dropped ? TEMPLATES.madeLeftOut(name, made.dropped) : TEMPLATES.made(name));
+                p.toast(TEMPLATES.made(name, made.slots));
                 await refreshTemplates();
               }),
           },

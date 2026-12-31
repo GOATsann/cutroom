@@ -157,6 +157,8 @@ export const SHEET = {
   freezeNoFrame: 'Put the playhead on this clip to pick the frame to hold.',
   freezeInsert: 'Insert freeze frame',
   // Replace
+  replaceSlotTalk: 'This slot takes the length of your clip, and the rest of the video moves with it.',
+  replaceSlotPicture: 'Your clip gets the length of this slot.',
   replaceKeep: (sec: string) => `Keep this clip's length (${sec})`,
   replaceFull: "Use the new file's full length",
   replaceChoose: 'Choose a file…',
@@ -1096,26 +1098,52 @@ export const CHAT_CONTINUED = {
   newChatTip: 'Start a new chat for this project',
 } as const;
 
-/** Templates, Keep in template, the notes for Claude and saved presets. */
+/** The slots of a project made from a template (core/slots.ts). */
+export const SLOTS = {
+  bar: 'Template slots',
+  filled: (n: number, all: number) => `${n} of ${all} slots filled`,
+  start: 'Add your videos and photos to Media first',
+  next: (s: { n: number; group?: string; clipIds: readonly string[]; says?: string }) => `Next: ${slotName(s)}${s.says ? `, “${s.says.length > 40 ? `${s.says.slice(0, 40).trimEnd()}…` : s.says}”` : ''}`,
+  nextTip: 'Go to this slot',
+  make: 'Make the video',
+  makeTip: 'Claude puts your files in the slots, makes the captions and changes the text',
+  makeNoFiles: 'Add your videos and photos to Media first',
+  /** What the button sends: the same words a person types. */
+  ask: 'Make the video',
+  emptyTip: (says?: string) => `The template's example${says ? `: “${says}”` : ''}. Drop your own clip here.`,
+  /** The clip menu, on a slot. */
+  followTalk: 'Length follows the speech',
+  keepLength: 'Keep this length',
+  /** Export */
+  exportEmpty: (names: string[]) => `${names.length === 1 ? names[0] : `${names.length} slots`} still ${names.length === 1 ? 'shows' : 'show'} the example`,
+  exportAnyway: 'Export anyway',
+  exportShow: 'Show me',
+};
+/** "Slot 3", or "Slot 5 (10 cuts)". */
+export function slotName(s: { n: number; clipIds: readonly string[] }): string {
+  return `Slot ${s.n}${s.clipIds.length > 1 ? ` (${s.clipIds.length} cuts)` : ''}`;
+}
+
+/** Templates, the notes for Claude and saved presets. */
 export const TEMPLATES = {
   // Project menu
   make: 'Make template…',
   page: 'Templates…',
   notes: 'Notes for Claude…',
-  // Keep in template (clip menu, badge)
-  keep: 'Keep in template',
-  stopKeeping: "Don't keep in template",
-  keepTip: 'Kept in template',
+  // A camera clip in a template: a slot for the next video, or always the same (clip menu, badge)
+  keep: 'Stays the same in templates',
+  stopKeeping: 'Can be replaced in templates',
+  keepTip: 'Stays the same in templates',
   // Make template
-  made: (name: string) => `Saved the template "${name}".`,
-  madeLeftOut: (name: string, n: number) => `Saved the template "${name}". ${n === 1 ? '1 clip' : `${n} clips`} not kept in it ${n === 1 ? 'was' : 'were'} left out.`,
+  making: 'Making the template…',
+  made: (name: string, slots = 0) => `Saved the template "${name}"${slots ? ` with ${slots === 1 ? '1 slot' : `${slots} slots`} for new clips` : ''}.`,
   noFile: 'Make a change to this new project first, then make a template from it.',
   makeFailed: "Couldn't make the template",
   show: 'Show templates',
   // Templates page
   title: 'Templates',
   empty: 'No templates yet',
-  emptyHint: 'Open a project, mark its intro, outro and logo with Keep in template, then choose Make template in the project menu.',
+  emptyHint: 'Open a finished video and choose Make template in the project menu. Its camera clips become slots for the next video.',
   newProject: 'New project',
   newProjectTip: 'Start a new project from this template',
   edit: 'Edit',

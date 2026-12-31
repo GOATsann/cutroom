@@ -7,6 +7,7 @@
  * [start, start + (out - in)).
  */
 
+import type { Slot } from './slots';
 import type { ClipBackground, ClipCrop, ClipTransform } from './frame';
 import type { ClipAdjust } from './adjust';
 import type { ClipTransition } from './transition';
@@ -233,8 +234,10 @@ export interface Clip {
   counter?: Counter;
   /** A shape clip: drawn in place of text on a Text track (arrow, circle, rectangle, line, underline, highlight). */
   shape?: Shape;
-  /** "Keep in template": Make template keeps this clip (and its media), with its edits (core/templates.ts). */
+  /** "Stays the same": Make template keeps this clip as it is, so it is no slot (core/templates.ts). */
   keep?: boolean;
+  /** A template's slot: this camera clip is the example of what goes here, for the person's own file (core/slots.ts). */
+  slot?: Slot;
   /**
    * DERIVED, never saved or validated: the clip's transition looks per frame, put on by
    * withTransitionFx (core/transitionFx.ts) for the preview and the export only.

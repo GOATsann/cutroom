@@ -9,6 +9,7 @@ import { clipLength, clipTimes, formatTimecode } from './time';
 import type { ClipBackground, ClipCrop, ClipTransform } from './frame';
 import type { ClipAdjust } from './adjust';
 import type { ClipTransition } from './transition';
+import { SLOT_SAYS_MAX, type SlotFill } from './slots';
 import { cleanTextStyle } from './textStyle';
 import { MAX_SPEED, MIN_SPEED, clipProblem } from './clipRules';
 import { parseCurve } from './speedCurve';
@@ -233,7 +234,7 @@ function track(c: Check, v: unknown, at: string): Track {
 }
 
 /** Optional clip fields (sound, and more in later features): checked the same way in commands and files. */
-const CLIP_OPTIONAL = ['words', 'caption', 'hiddenCaptions', 'edits', 'rangeEdits', 'keyframes', 'muted', 'speedShift', 'curve', 'speedMuted', 'linkedTo', 'text', 'volume', 'fadeIn', 'fadeOut', 'audioDetached', 'length', 'speed', 'reverse', 'hold', 'transform', 'crop', 'fit', 'opacity', 'background', 'adjust', 'filter', 'transitionIn', 'transitionOut', 'style', 'audioKit', 'mask', 'frameStyle', 'chromaKey', 'removeBg', 'textAnim', 'counter', 'shape', 'keep'];
+const CLIP_OPTIONAL = ['words', 'caption', 'hiddenCaptions', 'edits', 'rangeEdits', 'keyframes', 'muted', 'speedShift', 'curve', 'speedMuted', 'linkedTo', 'text', 'volume', 'fadeIn', 'fadeOut', 'audioDetached', 'length', 'speed', 'reverse', 'hold', 'transform', 'crop', 'fit', 'opacity', 'background', 'adjust', 'filter', 'transitionIn', 'transitionOut', 'style', 'audioKit', 'mask', 'frameStyle', 'chromaKey', 'removeBg', 'textAnim', 'counter', 'shape', 'keep', 'slot'];
 
 function transitionShape(c: Check, v: unknown, at: string): ClipTransition {
   const o = c.obj(v, at, { required: ['kind', 'length'], optional: ['effect', 'direction', 'color'] });
@@ -493,6 +494,14 @@ function clipExtras(c: Check, o: Record<string, unknown>, at: string, clip: Omit
   if (o.shape !== undefined) clip.shape = cleanShape(o.shape, c.fail, `${at}.shape`);
   // "Keep in template" (core/templates.ts).
   if (o.keep !== undefined && c.bool(o.keep, `${at}.keep`)) clip.keep = true;
+  // A template's slot (core/slots.ts).
+  if (o.slot !== undefined) {
+    const s = c.obj(o.slot, `${at}.slot`, { required: ['fit'], optional: ['group', 'says', 'speed'] });
+    clip.slot = { fit: c.oneOf(s.fit, `${at}.slot.fit`, ['talk', 'picture'] as const) };
+    if (s.speed !== undefined) clip.slot.speed = c.num(s.speed, `${at}.slot.speed`, MIN_SPEED * 0.8, MAX_SPEED * 1.25);
+    if (s.group !== undefined) clip.slot.group = c.id(s.group, `${at}.slot.group`);
+    if (s.says !== undefined) clip.slot.says = cleanNotes(c.str(s.says, `${at}.slot.says`, SLOT_SAYS_MAX));
+  }
 }
 
 // ---------------------------------------------------------------- The project's kit
@@ -928,6 +937,21 @@ export function validateCommand(raw: unknown, depth = 0): CommandBody {
     case 'setKeep': {
       keys(['clipIds', 'keep']);
       return { type, clipIds: c.arr(o.clipIds, 'clipIds', LIMITS.maxBatch).map((v, i) => c.id(v, `clipIds[${i}]`)), keep: c.bool(o.keep, 'keep') };
+    }
+    case 'setSlotFit': {
+      keys(['clipIds', 'fit']);
+      return { type, clipIds: c.arr(o.clipIds, 'clipIds', LIMITS.maxBatch).map((v, i) => c.id(v, `clipIds[${i}]`)), fit: c.oneOf(o.fit, 'fit', ['talk', 'picture'] as const) };
+    }
+    case 'fillSlots': {
+      keys(['fills']);
+      const fills = c.arr(o.fills, 'fills', LIMITS.maxBatch).map((v, i): SlotFill => {
+        const f = c.obj(v, `fills[${i}]`, { required: ['clipId', 'mediaId', 'holdId'], optional: ['in', 'out'] });
+        const fill: SlotFill = { clipId: c.id(f.clipId, `fills[${i}].clipId`), mediaId: c.id(f.mediaId, `fills[${i}].mediaId`), holdId: c.id(f.holdId, `fills[${i}].holdId`) };
+        if (f.in !== undefined) fill.in = c.frame(f.in, `fills[${i}].in`);
+        if (f.out !== undefined) fill.out = c.frame(f.out, `fills[${i}].out`);
+        return fill;
+      });
+      return { type, fills };
     }
     case 'setKit': {
       keys([], ['notes', 'house', 'exportSettings']);

@@ -3,16 +3,16 @@
  * so editing the project later never changes the template; to change a template,
  * open the template itself and edit it.
  *
- * A template keeps the look and the frame of a video, and leaves out what changes from one video
- * to the next:
- * - KEPT: the track layout, the canvas size and frame rate, the export settings, the notes for
- *   Claude, the clips pinned with "Keep in template" (an intro, an outro, a logo, the follow CTA, a
- *   music bed: with their media copied into the template), and the house styles (below).
- * - LEFT OUT: unpinned footage and its edits, the words of the captions, comments and History.
- * - Markers (a named flag on the ruler, a tag rather than a to-do) on a kept clip are
- *   kept with it ("hook ends", "logo in"); markers on footage left out go with that footage. Beats and
- *   drops are part of a kept music clip (its audioKit) and come along with it. Remove background is a
- *   kept clip's own edit (its cut-out is made again for the new project); it is never a house style.
+ * A template is the whole video, as it is on the timeline shown:
+ * - Text, shapes, animations, sounds and music STAY THE SAME (with their media copied in).
+ * - Camera clips and photos on video tracks become SLOTS (core/slots.ts): the next video's own files go
+ *   there. The old footage stays in the slot as its example, as a small copy (src/main/templates.ts). A
+ *   camera clip with `keep` ("Stays the same": a logo, an intro) is no slot.
+ * - LEFT OUT: the captions (they are made again from the new speech, in the template's caption style),
+ *   comments, transcripts and History. Markers (a named flag on the ruler, a tag rather than a to-do)
+ *   stay with their clip, and so do a music clip's beats and drops (its audioKit).
+ *
+ * Templates made before slots keep only pinned clips; they open and work as they did (no slots).
  *
  * The house styles are taken from the project when the template is made (the caption style, the
  * text style and animation of titles, the filter and Adjust of the footage, the crossfade between
@@ -30,6 +30,7 @@ import type { CommandBody } from './commands';
 import { CommandError } from './commands';
 import { isPlaceholder } from './animation';
 import { activeTimelineId, bareTimeline } from './timelines';
+import { slotsFor, staysTheSame } from './slots';
 import { clipEnd } from './time';
 import { looseNote, noteClipIds } from './notes';
 import type { ExportRatio, ExportResolution } from './exportSize';
@@ -131,7 +132,7 @@ export function keepProblem(doc: Pick<Doc, 'tracks' | 'media'>, clip: Clip): str
   const kind = doc.tracks.find((t) => t.id === clip.trackId)?.kind;
   if (kind === 'captions') return "Captions aren't kept in a template: their words change with each video. Their style is kept.";
   const media = clip.mediaId ? doc.media.find((m) => m.id === clip.mediaId) : undefined;
-  if (isPlaceholder(media)) return 'This animation is still rendering. Keep it in the template once it has rendered.';
+  if (isPlaceholder(media)) return 'This animation is still rendering. Try again once it has rendered.';
   return null;
 }
 
@@ -182,7 +183,7 @@ export function describeTemplateCommand(doc: Doc, body: TemplateCommand, title: 
   if (body.type === 'setKeep') {
     const clips = doc.clips.filter((c) => body.clipIds.includes(c.id));
     const what = clips.length === 1 ? title(clips[0]) : `${body.clipIds.length} clips`;
-    return body.keep ? `Kept ${what} in the template` : `Stopped keeping ${what} in the template`;
+    return body.keep ? `${what} ${clips.length === 1 ? 'stays' : 'stay'} the same in a template` : `${what} can be replaced in a template`;
   }
   const parts: string[] = [];
   if (body.notes !== undefined) parts.push(body.notes ? 'Changed the notes for Claude' : 'Removed the notes for Claude');
@@ -266,17 +267,17 @@ export function houseText(doc: Pick<Doc, 'kit'>, kind: 'captions' | 'text'): { s
 export interface TemplateMade {
   /** The template's project file (media paths still those of the project: the main process copies them). */
   file: ProjectFile;
-  /** Clips left out. */
-  dropped: number;
-  /** Pinned clips left out because their animation was still rendering. */
+  /** The slots marked (a group of fast cuts counts once). */
+  slots: number;
+  /** Clips left out because their animation was still rendering. */
   rendering: number;
 }
 
 /**
- * The template made from a project (Make template): its shown timeline, with only the pinned clips
- * (and the separate audio of a pinned picture), every track, the size and rate, the kit (notes,
- * export settings), the house styles taken from the project, and the markers on kept clips. No
- * comments, transcripts or History.
+ * The template made from a project (Make template): its shown timeline, whole. Every camera clip
+ * becomes a slot, with its footage as the example (core/slots.ts); clips set to stay the same, text,
+ * shapes, animations and sound stay as they are. Left out: captions (their words are the old video's;
+ * their style is kept), comments, transcripts, other timelines and History.
  */
 export function templateFrom(source: ProjectFile, name: string): TemplateMade {
   const doc = bareTimeline(source.doc, activeTimelineId(source.doc));
@@ -285,20 +286,29 @@ export function templateFrom(source: ProjectFile, name: string): TemplateMade {
   let rendering = 0;
   const kept = new Set<string>();
   for (const c of doc.clips) {
-    if (!c.keep || kinds.get(c.trackId) === 'captions') continue;
+    if (kinds.get(c.trackId) === 'captions') continue;
     if (c.mediaId && isPlaceholder(media.get(c.mediaId))) {
       rendering += 1;
       continue;
     }
     kept.add(c.id);
   }
-  // The separate audio of a pinned picture goes with it (the picture's own audio is off).
-  for (const c of doc.clips) if (c.linkedTo && kept.has(c.linkedTo) && !(c.mediaId && isPlaceholder(media.get(c.mediaId)))) kept.add(c.id);
   const list = doc.clips.filter((c) => kept.has(c.id));
+  const slots = slotsFor(doc);
+  const same = staysTheSame(doc);
   const clips = list.map((c) => {
     const out: Clip = { ...c };
     delete out.hiddenCaptions;
     delete out.caption;
+    // (A project made from a template: its slots are worked out again, from what is in them now.)
+    const slot = slots.get(c.id);
+    if (slot) {
+      out.slot = slot;
+      delete out.keep;
+    } else {
+      delete out.slot;
+      if (out.mediaId && same(c)) out.keep = true;
+    }
     if (out.linkedTo && !kept.has(out.linkedTo)) delete out.linkedTo;
     // A crossfade from a clip that is left out has nothing to fade from.
     if (out.transitionIn?.kind === 'crossfade' && !list.some((b) => b.id !== c.id && b.trackId === c.trackId && clipEnd(b) === c.start)) {
@@ -328,18 +338,20 @@ export function templateFrom(source: ProjectFile, name: string): TemplateMade {
     archivedComments: [],
   };
   if (Object.keys(kit).length) out.kit = kit;
-  return { file: { schema: PROJECT_SCHEMA, version: 0, doc: out, history: [] }, dropped: doc.clips.length - clips.length, rendering };
+  return { file: { schema: PROJECT_SCHEMA, version: 0, doc: out, history: [] }, slots: new Set([...slots].map(([id, s]) => s.group ?? id)).size, rendering };
 }
 
 /** A new project from a template: the template's doc under its new name, marked with the template it came from. */
 export function projectFromTemplate(template: ProjectFile, name: string, templateName: string): ProjectFile {
   const doc = bareTimeline(template.doc, activeTimelineId(template.doc));
   const kit: ProjectKit = { ...(doc.kit ?? {}), template: templateName };
+  // Worked out again here: a camera clip can be added, or set to stay the same, in the template itself.
+  const slots = slotsFor(doc);
   const out: Doc = {
     settings: { name, fps: doc.settings.fps, width: doc.settings.width, height: doc.settings.height },
     media: doc.media.map((m) => ({ ...m, proxy: null, fromTemplate: true })),
     tracks: doc.tracks.map((t) => ({ ...t })),
-    clips: doc.clips.map((c) => ({ ...c })),
+    clips: doc.clips.map(({ slot: _s, ...c }) => ({ ...c, ...(slots.has(c.id) ? { slot: slots.get(c.id)! } : {}) })),
     // The template's markers come along (a template keeps no comments).
     comments: doc.comments.filter((c) => isMarker(c) && noteClipIds(c).every((id) => doc.clips.some((x) => x.id === id))).map((c) => ({ ...c })),
     archivedComments: [],

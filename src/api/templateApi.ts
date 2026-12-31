@@ -1,5 +1,5 @@
 /**
- * Templates and presets for agents (core/templates.ts). "Keep in template" and the notes for
+ * Templates and presets for agents (core/templates.ts). "Stays the same", filling slots and the notes for
  * Claude are core commands (validated, undoable, part of the script's one undo step); the templates
  * themselves and the saved presets live outside the project (the Templates folder, the app's
  * settings), so those calls go through the app's host and are refused where there is none (the
@@ -11,11 +11,14 @@ import {
   cleanTextAnimation,
   cleanTextStyle,
   keepProblem,
+  planFills,
+  projectSlots,
   validateKitExport,
   type Clip,
   type CommandBody,
   type Doc,
   type KitExport,
+  type MediaItem,
   type ProjectFile,
   type TextStyle,
 } from '../core';
@@ -38,8 +41,8 @@ export interface SavedPresets {
 /** What the Cutroom app does for these calls (the Templates folder, saved presets). */
 export interface TemplateHost {
   list(): Promise<{ id: string; name: string; updated: number }[]>;
-  /** Make a template from this project as the script had it (pinned clips and their media are copied). */
-  make(file: ProjectFile, name?: string): Promise<{ id: string; name: string; dropped: number; rendering: number }>;
+  /** Make a template from this project as the script had it (its media is copied; example footage as small copies). */
+  make(file: ProjectFile, name?: string): Promise<{ id: string; name: string; slots: number; rendering: number }>;
   /** A new project file from a template, in the save folder (not opened). */
   newProject(id: string): Promise<{ path: string; name: string }>;
   presets(): Promise<SavedPresets>;
@@ -55,6 +58,9 @@ export interface TemplateContext {
   clipsOf(ref: unknown): Clip[];
   run(body: CommandBody): void;
   clipOut(id: string): ClipInfo;
+  mediaById(ref: unknown): MediaItem;
+  t(value: unknown, what: string): number;
+  newId(): string;
   /**
    * Work that makes files outside the project (a template, a new project, a saved preset): it runs only
    * after the script's changes are committed, so a script that fails or is run again leaves nothing
@@ -92,12 +98,12 @@ export function templateHandlers(c: TemplateContext): Map<string, Handler> {
     for (const k of Object.keys(raw)) if (k !== 'name') fail(`makeTemplate has an unknown option "${k.slice(0, 40)}". Allowed: name.`);
     if (raw.name !== undefined && typeof raw.name !== 'string') fail('name must be text.');
     const t = host();
-    // The project as the script has it now (its pins and notes), saved once the script has committed.
+    // The project as the script has it now (what stays the same, and its notes), saved once the script has committed.
     const file = c.file();
     const name = (raw.name as string | undefined) ?? file.doc.settings.name;
     c.defer(async () => {
       const made = await t.make(file, name);
-      const left = [made.dropped ? `left out ${made.dropped} clip${made.dropped === 1 ? '' : 's'} not kept in it` : '', made.rendering ? `${made.rendering} kept animation${made.rendering === 1 ? ' was' : 's were'} still rendering` : ''].filter(Boolean);
+      const left = [`${made.slots} slot${made.slots === 1 ? '' : 's'} for the person's own clips`, made.rendering ? `left out ${made.rendering} animation${made.rendering === 1 ? '' : 's'} still rendering` : ''].filter(Boolean);
       return `Saved the template "${made.name}" (id "${made.id}")${left.length ? `; ${left.join('; ')}` : ''}.`;
     });
     return { name, note: `The template is saved after the script. ${LATER}` };
@@ -125,6 +131,28 @@ export function templateHandlers(c: TemplateContext): Map<string, Handler> {
     const ids = clips.filter((cl) => Boolean(cl.keep) !== on).map((cl) => cl.id);
     if (ids.length) c.run({ type: 'setKeep', clipIds: ids, keep: on });
     return clips.map((cl) => c.clipOut(cl.id));
+  });
+  h.set('fillSlots', (rawSlots, rawMedia, rawOptions) => {
+    const doc = c.doc();
+    const slots = projectSlots(doc);
+    if (!slots.length) fail('This project has no template slots (read_project lists them under "slots" in a project made from a template with slots). Use addClip or replaceMedia.');
+    const refs = Array.isArray(rawSlots) ? rawSlots : [rawSlots];
+    if (!refs.length) fail('Say which slot: its number in read_project\'s "slots", or a clip of it.');
+    const ids = refs.flatMap((r) => {
+      if (typeof r !== 'number') return [c.clipById(r).id];
+      return (slots.find((s) => s.n === r) ?? fail(`There is no slot ${r}. This project has slots 1 to ${slots.length}.`)).clipIds;
+    });
+    const clipIds = [...new Set(ids)];
+    const media = (Array.isArray(rawMedia) ? rawMedia : [rawMedia]).map((m) => c.mediaById(m).id);
+    if (!media.length) fail('Give the file (or files) for the slot.');
+    if (rawOptions !== undefined && rawOptions !== null && (typeof rawOptions !== 'object' || Array.isArray(rawOptions))) fail('fillSlots options are { in?, out? }.');
+    const o = (rawOptions ?? {}) as Record<string, unknown>;
+    for (const k of Object.keys(o)) if (k !== 'in' && k !== 'out') fail(`fillSlots has an unknown option "${k.slice(0, 40)}". Allowed: in, out.`);
+    if ((o.in !== undefined || o.out !== undefined) && media.length > 1) fail('in and out pick a part of one file: give one file.');
+    if (media.length > clipIds.length) fail(`${media.length} files for ${clipIds.length === 1 ? 'one clip' : `${clipIds.length} clips`}: give at most one file for each.`);
+    const part = { ...(o.in !== undefined ? { in: c.t(o.in, 'in') } : {}), ...(o.out !== undefined ? { out: c.t(o.out, 'out') } : {}) };
+    c.run({ type: 'fillSlots', fills: planFills(doc, clipIds, media, () => c.newId(), part) });
+    return clipIds.map((id) => c.clipOut(id));
   });
   h.set('getTemplateNotes', () => c.doc().kit?.notes ?? '');
   h.set('setTemplateNotes', (notes) => {
