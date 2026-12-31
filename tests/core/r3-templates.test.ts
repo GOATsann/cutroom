@@ -101,7 +101,7 @@ describe('Make template: what is kept and what is left out', () => {
     expect(d.clips.find((c) => c.id === 'outro')!.transitionIn).toEqual({ kind: 'crossfade', length: 10 });
     // The talk is what the next video replaces; the intro and the outro stay the same.
     expect(d.clips.filter((c) => c.slot).map((c) => c.id).sort()).toEqual(['talk1', 'talk2']);
-    expect(d.clips.filter((c) => c.keep).map((c) => c.id).sort()).toEqual(['bed', 'cta', 'intro', 'outro']);
+    expect(d.clips.filter((c) => c.keep).map((c) => c.id).sort()).toEqual(['intro', 'outro']);
     expect(d.media.map((m) => m.id).sort()).toEqual(['intro', 'music', 'outro', 'talk']);
     expect(d.comments).toEqual([]);
     expect(d.archivedComments).toEqual([]);

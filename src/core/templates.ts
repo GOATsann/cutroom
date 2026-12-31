@@ -30,7 +30,7 @@ import type { CommandBody } from './commands';
 import { CommandError } from './commands';
 import { isPlaceholder } from './animation';
 import { activeTimelineId, bareTimeline } from './timelines';
-import { slotsFor, staysTheSame } from './slots';
+import { canBeSlot, slotsFor, staysTheSame } from './slots';
 import { clipEnd } from './time';
 import { looseNote, noteClipIds } from './notes';
 import type { ExportRatio, ExportResolution } from './exportSize';
@@ -307,7 +307,9 @@ export function templateFrom(source: ProjectFile, name: string): TemplateMade {
       delete out.keep;
     } else {
       delete out.slot;
-      if (out.mediaId && same(c)) out.keep = true;
+      // Only camera clips have the choice (text, cards and sounds always stay): others need no pin.
+      if (!canBeSlot(c, kinds, media)) delete out.keep;
+      else if (same(c)) out.keep = true;
     }
     if (out.linkedTo && !kept.has(out.linkedTo)) delete out.linkedTo;
     // A crossfade from a clip that is left out has nothing to fade from.
