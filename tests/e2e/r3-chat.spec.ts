@@ -228,6 +228,28 @@ test('markers: M adds a flag on the ruler; comment and marker turn into each oth
   await expect(page.getByTestId('chat-do-comments')).toHaveText('Do open comments (2)');
   // The chip over the message field says the same number.
   await expect(page.locator('.ctx-chip', { hasText: 'open comment' })).toHaveText('2 open comments');
+  // The comment box makes a marker too: the switch, then Enter.
+  await clickRulerAt(page, 60);
+  await page.keyboard.press('c');
+  await page.getByTestId('composer-input').fill('The song starts here');
+  await page.getByTestId('note-kind-marker').click();
+  await expect(page.getByTestId('composer-input')).toBeFocused();
+  await expect(page.getByTestId('composer-submit')).toHaveText('Add marker');
+  await shot(page, 'r3-composer-marker');
+  // Closed and opened again: the text and the choice are still there.
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('comment-composer')).toHaveCount(0);
+  await page.keyboard.press('c');
+  await expect(page.getByTestId('note-kind-marker')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByTestId('composer-input')).toHaveValue('The song starts here');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('comment-composer')).toHaveCount(0);
+  await expect(flag).toHaveCount(2);
+  d = await doc(page);
+  expect(d.comments.find((c) => c.text === 'The song starts here')).toMatchObject({ kind: 'marker' });
+  await expect(page.getByTestId('chat-do-comments')).toHaveText('Do open comments (2)');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(flag).toHaveCount(1);
   // Comments panel: the Markers filter lists it; a color, then "Make a comment" and back.
   await page.keyboard.press('ControlOrMeta+Shift+c');
   // The filters are in the panel's Filter menu.

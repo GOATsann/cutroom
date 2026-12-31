@@ -1980,9 +1980,9 @@ export function App() {
 
   /** A range comment from the timeline's range tool (times are clip time). */
   const addRangeComment = useCallback(
-    (clipId: string, at: number, end: number | undefined, text: string, endClipId?: string) => {
+    (clipId: string, at: number, end: number | undefined, text: string, endClipId?: string, kind?: 'comment' | 'marker') => {
       const id = newId('comment');
-      const ok = dispatch({ type: 'addComment', comment: { id, clipId, at, ...(end !== undefined ? { end } : {}), ...(endClipId !== undefined ? { endClipId } : {}), text } });
+      const ok = dispatch({ type: 'addComment', comment: { id, clipId, at, ...(end !== undefined ? { end } : {}), ...(endClipId !== undefined ? { endClipId } : {}), text, ...(kind === 'marker' ? { kind } : {}) } });
       if (ok) setSelectedCommentId(id);
       return ok;
     },

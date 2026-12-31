@@ -12,6 +12,7 @@ The first public version.
 
 ### Added
 
+- The box where you write a comment can add a marker instead (Comment or Marker).
 - In a project made from a template, Media lists only the files you add, not the template's own files. Claude is told which files came with the template.
 - New project can start from a template.
 - The chat's "open comments" chip no longer counts markers.

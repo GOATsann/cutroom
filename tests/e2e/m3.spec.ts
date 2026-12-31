@@ -243,6 +243,7 @@ test('B. point comments open inline on the timeline (C), like range comments; th
   await expect(page.getByTestId('comment-marker')).toHaveCount(1);
   // Moving the playhead drops a draft.
   await page.keyboard.press('c');
+  await expect(page.getByTestId('composer-input')).toBeFocused();
   await page.keyboard.type('draft');
   await page.keyboard.press('Escape');
   await clickRulerAt(page, 40);

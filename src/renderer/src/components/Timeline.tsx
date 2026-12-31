@@ -17,6 +17,7 @@ import {
   Copy,
   CopyPlus,
   Crosshair,
+  Bookmark,
   Droplet,
   Ellipsis,
   Film,
@@ -106,7 +107,7 @@ import { ANIMATION, AUTO, HDR_PREVIEW, MARKERS, NOTE_EDIT, NOTE_RANGE, PART, TEM
 import { animationStatusText, type AnimationStatus } from './AnimationTools';
 import { usePlayheadValue, type PlayheadSource } from '../playhead';
 import { countRender } from '../renderCount';
-import { AgentChip, Avatar, Button, Kbd, Menu, Who, ago, useAutoGrow, useDismiss, useMenu, type Icon, type MenuItem } from './ui';
+import { AgentChip, Avatar, Button, Kbd, Menu, Segmented, Who, ago, useAutoGrow, useDismiss, useMenu, type Icon, type MenuItem } from './ui';
 import { KeyLane } from './KeyLane';
 import {
   HEAD_W,
@@ -303,7 +304,7 @@ interface Props {
    * Add a comment (clip time; a range when `end` is set; a range across clips has its end on
    * `endClipId`). Returns false if it was refused.
    */
-  onAddRangeComment(clipId: string, at: number, end: number | undefined, text: string, endClipId?: string): boolean;
+  onAddRangeComment(clipId: string, at: number, end: number | undefined, text: string, endClipId?: string, kind?: NoteKind): boolean;
   /** Show a short message to the user (for example why a drag was refused). */
   onNotice(text: string): void;
   /** A quiet message (not an error). */
@@ -496,7 +497,7 @@ export function Timeline(p: Props) {
   /** The inline comment composer: a ghost pin on the target clip, the composer above it. */
   const [composer, setComposer] = useState<ComposerState | null>(null);
   /** Text typed in a closed composer, kept until the playhead moves. */
-  const composerDraft = useRef<{ frame: number; text: string } | null>(null);
+  const composerDraft = useRef<{ frame: number; text: string; kind: NoteKind } | null>(null);
   const ghostRef = useRef<HTMLDivElement>(null);
   const [ghostRect, setGhostRect] = useState<DOMRect | null>(null);
   const scrollToStart = useRef(false);
@@ -1039,8 +1040,8 @@ export function Timeline(p: Props) {
       window.removeEventListener('resize', measure);
     };
   }, [composer, zoom]);
-  const closeComposer = (text: string) => {
-    composerDraft.current = text.trim() && composer ? { frame: composer.frame, text } : null;
+  const closeComposer = (text: string, kind: NoteKind) => {
+    composerDraft.current = text.trim() && composer ? { frame: composer.frame, text, kind } : null;
     setComposer(null);
   };
 
@@ -2961,9 +2962,9 @@ export function Timeline(p: Props) {
           fps={fps}
           anchor={range.target.anchor}
           onClose={() => setRange(null)}
-          onSubmit={(text) => {
+          onSubmit={(text, kind) => {
             const n = range.target!.note;
-            if (p.onAddRangeComment(n.clipId, n.at, n.end, text, n.endClipId)) setRange(null);
+            if (p.onAddRangeComment(n.clipId, n.at, n.end, text, n.endClipId, kind)) setRange(null);
           }}
         />
       )}
@@ -2982,11 +2983,12 @@ export function Timeline(p: Props) {
             fps={fps}
             anchor={ghostRect}
             initialText={composerDraft.current?.frame === composer.frame ? composerDraft.current.text : ''}
+            initialKind={composerDraft.current?.frame === composer.frame ? composerDraft.current.kind : 'comment'}
             onTarget={(id) => setComposer({ ...composer, clipId: id })}
             onClose={closeComposer}
-            onSubmit={(text) => {
+            onSubmit={(text, kind) => {
               const r = composer.range;
-              const ok = r ? p.onAddRangeComment(r.note.clipId, r.note.at, r.note.end, text, r.note.endClipId) : p.onAddRangeComment(target.id, toClipTime(target, composer.frame), undefined, text);
+              const ok = r ? p.onAddRangeComment(r.note.clipId, r.note.at, r.note.end, text, r.note.endClipId, kind) : p.onAddRangeComment(target.id, toClipTime(target, composer.frame), undefined, text, undefined, kind);
               if (ok) {
                 composerDraft.current = null;
                 setComposer(null);
@@ -3039,6 +3041,26 @@ function usePopoverPlacement(ref: React.RefObject<HTMLDivElement>, anchor: DOMRe
   return pos;
 }
 
+type NoteKind = 'comment' | 'marker';
+
+/** Comment or marker, in the box where you write one. Focus goes back to the text, so Enter posts. */
+function NoteKindSwitch({ kind, onChange, input }: { kind: NoteKind; onChange(kind: NoteKind): void; input: React.RefObject<HTMLTextAreaElement> }) {
+  return (
+    <Segmented
+      label={MARKERS.kind}
+      value={kind}
+      options={[
+        { value: 'comment', label: MARKERS.kindComment, title: MARKERS.kindCommentHint, testId: 'note-kind-comment' },
+        { value: 'marker', label: MARKERS.kindMarker, title: MARKERS.kindMarkerHint, testId: 'note-kind-marker' },
+      ]}
+      onChange={(k) => {
+        onChange(k);
+        input.current?.focus();
+      }}
+    />
+  );
+}
+
 /** The box that opens after picking a range: write the comment, Enter to post, Escape to drop it. */
 function RangeCommentBox({
   clipName,
@@ -3058,11 +3080,12 @@ function RangeCommentBox({
   fps: number;
   anchor: DOMRect;
   onClose(): void;
-  onSubmit(text: string): void;
+  onSubmit(text: string, kind: NoteKind): void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState('');
+  const [kind, setKind] = useState<NoteKind>('comment');
   const pos = usePopoverPlacement(ref, anchor, false);
   // The field grows with its text (up to four lines, then it scrolls); above the range, the box's
   // bottom stays put so it grows upward and never jumps off the ruler.
@@ -3070,7 +3093,7 @@ function RangeCommentBox({
   useDismiss(ref, onClose, { outsideClick: true });
   const caretLeft = Math.max(10, anchor.left + Math.min(anchor.width, 40) / 2 - pos.left - 5);
   const submit = () => {
-    if (text.trim()) onSubmit(text.trim());
+    if (text.trim()) onSubmit(text.trim(), kind);
   };
   return createPortal(
     <div
@@ -3082,8 +3105,8 @@ function RangeCommentBox({
       data-testid="range-comment-box"
     >
       <div className="pc-top">
-        <MessageSquareDashed size={14} strokeWidth={1.75} className="range-icon" aria-hidden />
-        <span className="ellipsis grow">Comment on {clipName}</span>
+        {kind === 'marker' ? <Bookmark size={14} strokeWidth={1.75} className="range-icon" aria-hidden /> : <MessageSquareDashed size={14} strokeWidth={1.75} className="range-icon" aria-hidden />}
+        <span className="ellipsis grow">{kind === 'marker' ? MARKERS.on(clipName) : `Comment on ${clipName}`}</span>
       </div>
       <div className="pc-range mono" data-testid="range-comment-label">
         {spanLabel({ start: from, end: to }, fps)}
@@ -3098,8 +3121,8 @@ function RangeCommentBox({
         className="input text-input"
         rows={1}
         autoFocus
-        placeholder="Comment on this range"
-        aria-label="Comment text"
+        placeholder={kind === 'marker' ? MARKERS.nameField : 'Comment on this range'}
+        aria-label={NOTE_EDIT.field(kind === 'marker')}
         data-testid="range-comment-input"
         value={text}
         onChange={(e) => setText(e.target.value)}
@@ -3111,11 +3134,13 @@ function RangeCommentBox({
         }}
       />
       <div className="pc-foot">
+        <NoteKindSwitch kind={kind} onChange={setKind} input={input} />
+        <span className="grow" />
         <Button size="sm" variant="secondary" onClick={onClose} testId="range-comment-cancel">
           Cancel
         </Button>
-        <Button size="sm" variant="primary" icon={MessageSquarePlus} onClick={submit} disabled={!text.trim()} testId="range-comment-submit">
-          Comment
+        <Button size="sm" variant="primary" icon={kind === 'marker' ? Bookmark : MessageSquarePlus} onClick={submit} disabled={!text.trim()} testId="range-comment-submit">
+          {kind === 'marker' ? MARKERS.addNamed : 'Comment'}
         </Button>
       </div>
     </div>,
@@ -3219,6 +3244,7 @@ function CommentComposer({
   fps,
   anchor,
   initialText,
+  initialKind,
   onTarget,
   onClose,
   onSubmit,
@@ -3231,24 +3257,28 @@ function CommentComposer({
   fps: number;
   anchor: DOMRect;
   initialText: string;
+  initialKind: NoteKind;
   onTarget(id: string): void;
-  onClose(text: string): void;
-  onSubmit(text: string): void;
+  onClose(text: string, kind: NoteKind): void;
+  onSubmit(text: string, kind: NoteKind): void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState(initialText);
+  const [kind, setKind] = useState<NoteKind>(initialKind);
   const textRef = useRef(text);
   textRef.current = text;
+  const kindRef = useRef(kind);
+  kindRef.current = kind;
   const chipMenu = useMenu();
-  useDismiss(ref, () => onClose(textRef.current), { outsideClick: false });
+  useDismiss(ref, () => onClose(textRef.current, kindRef.current), { outsideClick: false });
   // A click outside closes it (the draft is kept), but not one in its own target menu.
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   useEffect(() => {
     const down = (e: PointerEvent) => {
       const t = e.target as Element | null;
-      if (!ref.current?.contains(t) && !t?.closest?.('.menu')) closeRef.current(textRef.current);
+      if (!ref.current?.contains(t) && !t?.closest?.('.menu')) closeRef.current(textRef.current, kindRef.current);
     };
     window.addEventListener('pointerdown', down, true);
     return () => window.removeEventListener('pointerdown', down, true);
@@ -3271,7 +3301,7 @@ function CommentComposer({
   // is deleted. The composer's edge on the ruler's side stays put, so it never jumps.
   useAutoGrow(input, text);
   const submit = () => {
-    if (text.trim()) onSubmit(text.trim());
+    if (text.trim()) onSubmit(text.trim(), kind);
   };
   const KindIcon = target.mediaId ? (doc.media.find((m) => m.id === target.mediaId)?.kind === 'audio' ? AudioLines : Film) : Captions;
   return createPortal(
@@ -3284,7 +3314,8 @@ function CommentComposer({
       data-testid="comment-composer"
       data-mode={range ? 'range' : 'point'}
       onKeyDown={(e) => {
-        // Tab stays in the composer (target, text, Comment), never jumping to the titlebar.
+        // Tab stays in the composer (target, text, the switch, Comment), never jumping to the titlebar.
+        // (With several clips Tab in the text picks the next clip: Shift+Tab goes to the switch.)
         if (e.key !== 'Tab' || e.defaultPrevented) return;
         const items = Array.from(ref.current?.querySelectorAll<HTMLElement>('button:not(:disabled), textarea') ?? []);
         if (items.length === 0) return;
@@ -3294,7 +3325,7 @@ function CommentComposer({
       }}
     >
       <div className="pc-top">
-        {range ? <MessageSquareDashed size={14} strokeWidth={1.75} className="range-icon" aria-hidden /> : <MessageSquare size={14} strokeWidth={1.75} className="comment-icon" aria-hidden />}
+        {kind === 'marker' ? <Bookmark size={14} strokeWidth={1.75} className="comment-icon" aria-hidden /> : range ? <MessageSquareDashed size={14} strokeWidth={1.75} className="range-icon" aria-hidden /> : <MessageSquare size={14} strokeWidth={1.75} className="comment-icon" aria-hidden />}
         <button
           type="button"
           className="target-chip"
@@ -3325,8 +3356,8 @@ function CommentComposer({
           ref={input}
           className="input text-input"
           rows={1}
-          placeholder={range ? 'Comment on this range' : 'Comment at the playhead'}
-          aria-label="Comment text"
+          placeholder={kind === 'marker' ? MARKERS.nameField : range ? 'Comment on this range' : 'Comment at the playhead'}
+          aria-label={NOTE_EDIT.field(kind === 'marker')}
           data-testid="composer-input"
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -3342,8 +3373,12 @@ function CommentComposer({
             }
           }}
         />
-        <Button size="sm" variant="primary" onClick={submit} disabled={!text.trim()} testId="composer-submit" label="Post the comment" shortcut="Enter">
-          Comment
+      </div>
+      <div className="pc-foot">
+        <NoteKindSwitch kind={kind} onChange={setKind} input={input} />
+        <span className="grow" />
+        <Button size="sm" variant="primary" onClick={submit} disabled={!text.trim()} testId="composer-submit" label={kind === 'marker' ? MARKERS.addNamed : 'Post the comment'} shortcut="Enter">
+          {kind === 'marker' ? MARKERS.addNamed : 'Comment'}
         </Button>
       </div>
       {chipMenu.anchor && (
