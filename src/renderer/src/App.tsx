@@ -360,6 +360,8 @@ export function App() {
   const hiddenRight = useRef<{ chat: boolean; panel: PanelTab | null } | null>(null);
   /** Media files (by path) that can't be shown: missing on disk or not trusted. */
   const [mediaProblems, setMediaProblems] = useState<ReadonlyMap<string, MediaProblem>>(new Map());
+  const problemsRef = useRef(mediaProblems);
+  problemsRef.current = mediaProblems;
   const [errorDialog, setErrorDialog] = useState<{ title: string; text: string } | null>(null);
   /** Settings, and where it opens (a deep link names a section and a row; empty: the section open last). */
   const [settingsOpen, setSettingsOpen] = useState<SettingsTarget | null>(null);
@@ -601,12 +603,13 @@ export function App() {
   }, []);
 
   // A button clicked with the mouse lets go of focus afterwards, so Space and Enter
-  // go back to the editor (play, and so on). Keyboard focus (Tab) still presses buttons.
+  // go back to the editor (play, and so on). Keyboard focus (Tab) still presses buttons. A choice in a
+  // dialog keeps it: the editor's keys are off there, and the arrow keys and Enter go on from the choice.
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
       if (e.detail === 0) return; // keyboard-triggered click
       const btn = (e.target as Element | null)?.closest?.('button');
-      if (btn && document.activeElement === btn) btn.blur();
+      if (btn && document.activeElement === btn && !btn.matches('.dialog [role=radio]')) btn.blur();
     };
     document.addEventListener('click', onClick);
     return () => document.removeEventListener('click', onClick);
@@ -976,7 +979,8 @@ export function App() {
         if (r.stamp) stampsRef.current.set(r.path, r.stamp);
         // Importing a file the project already has (for example one marked missing
         // or not trusted) makes it available again instead of adding a second row.
-        if (ed.doc.media.some((m) => m.path === r.path)) {
+        // (A template's own file is not listed in Media: one you import is added, so you see it there.)
+        if (ed.doc.media.some((m) => m.path === r.path && (!m.fromTemplate || problemsRef.current.has(r.path)))) {
           again.push(r.name ?? basename(r.path));
           continue;
         }
@@ -2918,7 +2922,9 @@ export function App() {
     // The marked part goes with the message too: "this part" means it.
     if (markedRange) chips.push(`Range ${shortRange(markedRange.from, markedRange.to, doc.settings.fps)}`);
     if (selection.length) chips.push(selection.length === 1 ? '1 selected clip' : `${selection.length} selected clips`);
-    if (doc.comments.length) chips.push(doc.comments.length === 1 ? '1 open comment' : `${doc.comments.length} open comments`);
+    // As the message itself says it (turnContext): markers and agents' notes are not to-dos.
+    const todo = personComments(doc.comments).length;
+    if (todo) chips.push(todo === 1 ? '1 open comment' : `${todo} open comments`);
     return chips;
   }, [doc, selection, markedRange]);
 
@@ -3373,7 +3379,7 @@ export function App() {
   const replaceCandidates = useMemo(() => {
     if (!selectedClip?.mediaId) return [];
     const track = doc.tracks.find((t) => t.id === selectedClip.trackId);
-    return track ? doc.media.filter((m) => m.id !== selectedClip.mediaId && acceptsMedia(track, m.kind)) : [];
+    return track ? doc.media.filter((m) => m.id !== selectedClip.mediaId && !m.fromTemplate && acceptsMedia(track, m.kind)) : [];
   }, [doc, selectedClip]);
   /** Say what a replace did when the history line has news (a gap left, or the clips after it moved). */
   const reportReplace = useCallback(() => {
@@ -4261,6 +4267,10 @@ export function App() {
           onCreate={(size) => {
             setNewDialog(false);
             newProjectAt(size);
+          }}
+          onTemplate={(id) => {
+            setNewDialog(false);
+            void newFromTemplate(id);
           }}
         />
       )}

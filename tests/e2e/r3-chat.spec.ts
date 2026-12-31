@@ -226,6 +226,8 @@ test('markers: M adds a flag on the ruler; comment and marker turn into each oth
   expect(d.comments.find((c) => c.kind === 'marker')).toMatchObject({ text: 'Marker 1', clipId: 'c1' });
   // Markers do not count as open comments.
   await expect(page.getByTestId('chat-do-comments')).toHaveText('Do open comments (2)');
+  // The chip over the message field says the same number.
+  await expect(page.locator('.ctx-chip', { hasText: 'open comment' })).toHaveText('2 open comments');
   // Comments panel: the Markers filter lists it; a color, then "Make a comment" and back.
   await page.keyboard.press('ControlOrMeta+Shift+c');
   // The filters are in the panel's Filter menu.

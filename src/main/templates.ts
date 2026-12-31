@@ -15,7 +15,7 @@
 import { constants } from 'node:fs';
 import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, unlink } from 'node:fs/promises';
 import { basename, dirname, extname, join, sep } from 'node:path';
-import { alphaMasterPath, framesToSeconds, isPlaceholder, mediaFiles, projectFromTemplate, safeProjectName, templateFrom, validateProjectFile, type MediaItem, type ProjectFile } from '../core';
+import { alphaMasterPath, framesToSeconds, isPlaceholder, markTemplateMedia, mediaFiles, projectFromTemplate, safeProjectName, templateFrom, validateProjectFile, type MediaItem, type ProjectFile } from '../core';
 import { resolveAssets, type AssetRule } from './animation/assets';
 import { projectNameFromPath } from '../shared/api';
 import { MEDIA_FOLDER_NAME, PROJECT_EXT, parseProject, readProject, writeProject } from './projectFiles';
@@ -319,6 +319,22 @@ export class TemplateStore {
       throw e;
     }
     return place;
+  }
+
+  /** A project made before the template's files were marked: marks them (core markTemplateMedia). Its template gone or changed: left as it is. */
+  async markMedia(file: ProjectFile): Promise<ProjectFile> {
+    const name = file.doc.kit?.template;
+    if (!name || file.doc.media.some((m) => m.fromTemplate)) return file;
+    try {
+      const path = await this.fileOf(name);
+      // A template made after the project's first edit only has the same name: it can hold files the person added.
+      const first = file.history[0];
+      if (first && !(Date.parse(first.timestamp) >= (await stat(dirname(path))).birthtimeMs)) return file;
+      const doc = markTemplateMedia(file.doc, (await readProject(path)).file.doc);
+      return doc === file.doc ? file : { ...file, doc };
+    } catch {
+      return file;
+    }
   }
 
   /** Rename a template (its folder and file). */

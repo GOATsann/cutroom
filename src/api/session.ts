@@ -444,6 +444,7 @@ export function mediaInfo(doc: Doc, m: MediaItem): MediaInfo {
   if (m.probe.width) info.width = m.probe.width;
   if (m.probe.height) info.height = m.probe.height;
   if (m.probe.fps) info.fps = m.probe.fps;
+  if (m.fromTemplate) info.fromTemplate = true;
   return info;
 }
 

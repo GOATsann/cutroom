@@ -654,6 +654,9 @@ House styles apply only to footage that is added new (`addClip`, an import or a 
 duplicates, layer copies or pastes. A shared template's notes are kept only when the person says yes on
 import.
 
+In a project made from a template, the template's own media (slot placeholders, cards, sounds) has
+`fromTemplate: true`; media without it is what the person or an agent added. The Media panel lists only the latter.
+
 `read_project` has `template: { template, notes }` in a project made from a template (or with notes), and
 `exportSettings` when the project keeps them. **The built-in chat gets the notes in its system prompt in
 every turn** (a `<template-notes>` block): follow them for every edit unless the person asks otherwise;

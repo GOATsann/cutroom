@@ -197,7 +197,9 @@ export function MediaBin({ doc, mediaProblems, onImport, onAddToTimeline, onPrev
     };
   }, [mediaKey]);
   // An animation still rendering has no file to show yet (its clip shows the progress).
-  const listed = doc.media.filter((m) => !m.animation?.placeholder);
+  // A template's own files (its slots, cards and sounds) are not listed: Media shows what you add. One
+  // that is missing is: that is where it is found again.
+  const listed = doc.media.filter((m) => !m.animation?.placeholder && (!m.fromTemplate || mediaProblems.has(m.path)));
   const orderKey = listed.map((m) => m.id).join('\n');
   const order = useMemo(() => (orderKey ? orderKey.split('\n') : []), [orderKey]);
   const sdrLine = sdrSummary ? sdrPreviewLine(sdrSummary) : '';

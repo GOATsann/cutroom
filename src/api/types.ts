@@ -291,6 +291,8 @@ export interface MediaInfo {
   hasAudio: boolean;
   /** Clip ids that use it. */
   usedBy: string[];
+  /** true: it came with the project's template (a slot's placeholder, a card, a sound), not from the person. */
+  fromTemplate?: boolean;
 }
 
 export interface CommentInfo {

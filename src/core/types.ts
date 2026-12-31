@@ -89,6 +89,8 @@ export interface MediaItem {
   proxy: ProxyInfo | null;
   /** An animation clip's media: its recipe, and whether it is still a placeholder (core/animation.ts). */
   animation?: MediaAnimation;
+  /** It came with the project's template (projectFromTemplate): the Media panel lists only the files a person or an agent added. */
+  fromTemplate?: boolean;
 }
 
 export interface Track {

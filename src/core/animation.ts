@@ -319,7 +319,8 @@ export function applySwapAnimation(doc: Doc, fromMediaId: string, media: MediaIt
   }
   const index = doc.media.findIndex((m) => m.id === from.id);
   const mediaList = [...doc.media];
-  mediaList.splice(index, 1, media);
+  // A template's card stays the template's when its words change.
+  mediaList.splice(index, 1, from.fromTemplate ? { ...media, fromTemplate: true } : media);
   return {
     ...doc,
     media: mediaList,

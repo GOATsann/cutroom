@@ -2014,8 +2014,10 @@ export function Timeline(p: Props) {
       { label: 'Add comment here', icon: MessageSquarePlus, shortcut: 'C', testId: 'clip-menu-comment', onSelect: () => p.onClipAction('comment', clip.id, at) },
       { label: `Copy timecode ${formatTimecode(at, fps)}`, icon: Copy, testId: 'clip-menu-copy-timecode', onSelect: () => p.onClipAction('copyTimecode', clip.id, at) },
     ];
+    const media = clip.mediaId ? doc.media.find((m) => m.id === clip.mediaId) : undefined;
     if (clip.mediaId) {
-      items.push({ label: TIMELINE.showInMedia, icon: LocateFixed, testId: 'clip-menu-reveal', onSelect: () => p.onClipAction('reveal', clip.id, at) });
+      // A template's own file is not in Media (MediaBin), so there is nothing to show.
+      if (!media?.fromTemplate || p.mediaProblems.has(media.path)) items.push({ label: TIMELINE.showInMedia, icon: LocateFixed, testId: 'clip-menu-reveal', onSelect: () => p.onClipAction('reveal', clip.id, at) });
     } else {
       items.push({ label: 'Edit text', icon: Type, shortcut: 'Enter', testId: 'clip-menu-edit-text', onSelect: () => p.onClipAction('editText', clip.id, at) });
     }
