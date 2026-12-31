@@ -194,3 +194,30 @@ describe('background commands when Claude is done', () => {
     expect(await turn([{ task_id: 'web', task_type: 'local_bash' }, { task_id: 'h', task_type: 'local_agent' }], 250)).toEqual([]);
   });
 });
+
+describe('the step limit', () => {
+  it('leaves room for a whole video, and is said once (Claude Code reports it twice)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cutroom-steps-'));
+    const events: { type: string; message?: string }[] = [];
+    let steps = 0;
+    async function* messages(): AsyncGenerator<SdkMessage> {
+      yield { type: 'result', subtype: 'error_max_turns', is_error: true, session_id: 's1' } as SdkMessage;
+      throw new Error('Claude Code returned an error result: Reached maximum number of turns');
+    }
+    const query = (q: { options: { maxTurns: number } }) => ((steps = q.options.maxTurns), messages());
+    const host = new EditorHost(setup().ed);
+    const chat = new ChatManager({
+      dataDir: dir,
+      settings: () => ({ model: 'default', access: 'web', defaultMode: 'default' }),
+      snapshot: () => host.snapshot(),
+      emit: (e: { type: string }) => events.push(e),
+      loadSdk: async () => ({ query, createSdkMcpServer: () => ({}), tool: () => ({}) }) as unknown as AgentSdk,
+      toolEnv: (author: () => typeof AGENT) => ({ service: new AgentService(host, { workerPath }), author, fps: async () => 30, preview: async () => Promise.reject(new Error('no')) }),
+    } as never);
+    await chat.send('go');
+    rmSync(dir, { recursive: true, force: true });
+    expect(steps).toBeGreaterThanOrEqual(200);
+    expect(events.filter((e) => e.type === 'error').map((e) => e.message)).toEqual([expect.stringContaining('step limit')]);
+    expect(events.filter((e) => e.type === 'done')).toHaveLength(1);
+  });
+});

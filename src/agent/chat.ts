@@ -182,6 +182,9 @@ export function helperCount(tasks: SdkMessage['tasks']): number {
   return Array.isArray(tasks) ? tasks.filter((t) => t?.task_type === 'local_agent' && t.ambient !== true).length : 0;
 }
 
+/** A whole video from one message takes 50 steps and more. This only ends a chat that runs in circles; Stop is always there. */
+export const MAX_STEPS = 250;
+
 /** Claude Code's result codes in plain words; other text passes through, shortened. */
 export function resultErrorText(r: string): string {
   const known: Record<string, string> = {
@@ -214,7 +217,7 @@ export const SLOTS_PROMPT = `This project was made from a template and still has
 2. Decide which file goes in which slot: a person who talks goes in a talk slot, by what is said and the order of the story; a picture slot gets the footage that shows what its example shows in this video's subject. Never put a file somewhere only to fill a slot. One long file can fill several slots (a different part each, with in and out).
 3. Fill them with cutroom.fillSlots, in one script. For fast cuts (a slot with several clips), one file is spread over all the cuts by itself; several files are shared out in the order you give them.
 4. Talk slots: run cutroom.generateCaptions with source = that slot's clip (never a whole track while examples are on it). Then read the words: cut the silence and the failed takes at the start and the end by calling fillSlots again with in and out on the file, and make the captions again. The captions take the template's style by themselves: give no style.
-5. Change the words of the text cards, titles and labels that were about the old video, so they are true for this one; keep their style, place and about their length (animation cards: change their props with cutroom.editAnimation). Keep what is about the series or the account. Use only facts from the footage, the speech, the file names and the person: never make one up.
+5. Change the words of the text cards, titles and labels that were about the old video, so they are true for this one; keep their style, place and about their length (animation cards: change their props with cutroom.editAnimation; a card that covered its whole slot gets the slot's new length with duration). Keep what is about the series or the account. Use only facts from the footage, the speech, the file names and the person: never make one up.
 6. Check: read_project (slots, safeZones, pacing), then look at every slot you filled (render_preview or look_at_footage with cuts: true) and fix what is wrong. Text cards made longer or shorter by a talk slot still fit what is said.
 7. A slot with no fitting file keeps its example: do not delete it and do not hide it. At the end say, in a few short lines, what went where, and for each slot that is still empty its number, its time and what to film for it.`;
 
@@ -475,7 +478,7 @@ export class ChatManager {
   private cwd: string | null = null;
   /** The chat's own empty folder (the working folder in Project and Cutroom tools). */
   private chatDir: string | null = null;
-  private running: { abort: AbortController; q: { interrupt?(): Promise<void> } | null } | null = null;
+  private running: { abort: AbortController; q: { interrupt?(): Promise<void> } | null; ended?: boolean } | null = null;
   private counter = 0;
   /** The permission mode (the SDK's own), saved with each chat. A new chat starts in Settings' default mode. */
   private mode: ChatMode;
@@ -878,7 +881,7 @@ export class ChatManager {
           hooks: { PreToolUse: [{ hooks: [preToolUse] }] },
           settingSources: opts.settingSources,
           includePartialMessages: true,
-          maxTurns: 40,
+          maxTurns: MAX_STEPS,
           abortController: abort,
           ...(this.sessionId ? { resume: this.sessionId } : {}),
           // Claude can end its message while helper agents still work; their results wake it again. Claude
@@ -894,7 +897,7 @@ export class ChatManager {
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       if (abort.signal.aborted) emit({ type: 'done', sessionId: this.sessionId, stopped: true });
-      else {
+      else if (!this.running?.ended) {
         const login = looksLikeLogin(msg) ? errorHelp('authentication_failed', { keySaved: this.deps.apiKeySaved?.() }) : null;
         emit({ type: 'error', message: login?.message ?? `The chat stopped: ${msg.slice(0, 500)}`, ...(login ? { login: true } : {}) });
         emit({ type: 'done', sessionId: this.sessionId });
@@ -1013,6 +1016,8 @@ export class ChatManager {
           const login = looksLikeLogin(r) ? errorHelp('authentication_failed', { keySaved: this.deps.apiKeySaved?.() }) : null;
           emit({ type: 'error', message: login?.message ?? resultErrorText(r), ...(login ? { login: true } : {}) });
         }
+        // Claude Code can end with the same error once more, as an exception: it was said here already.
+        if (this.running) this.running.ended = m.is_error === true;
         stopShown ||= stoppedByPerson;
         emit({ type: 'done', sessionId: this.sessionId, ...(stoppedByPerson ? { stopped: true } : {}), ...(typeof m.total_cost_usd === 'number' ? { costUsd: m.total_cost_usd } : {}) });
       }
