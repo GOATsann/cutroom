@@ -7,6 +7,7 @@ import {
   Editor,
   clipEnd,
   clipLength,
+  clipSpeed,
   exampleParts,
   linkOffset,
   noteFrame,
@@ -200,6 +201,10 @@ describe('slots with more on them', () => {
     valid(p);
     run({ type: 'fillSlots', fills: planFills(p.doc, ['face'], ['short'], id) });
     for (const x of ['face', 'demo', 'song']) expect(clipEnd(clip(x)), x).toBe(180);
+    // At its own speed again, also when a length in between was longer still.
+    expect(clipSpeed(clip('demo'))).toBe(1);
+    run({ type: 'fillSlots', fills: planFills(p.doc, ['face'], ['long'], id, { out: 150 }) });
+    expect([clipEnd(clip('demo')), clipSpeed(clip('demo'))]).toEqual([240, 1]);
     valid(p);
   });
 

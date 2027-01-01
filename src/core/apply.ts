@@ -2818,7 +2818,8 @@ function sameShape(settings: Doc['settings'], media: MediaItem): boolean {
  */
 function followSlot(doc: Doc, slotId: string, start: number, oldEnd: number, newEnd: number, ctx: ApplyContext): Doc {
   const by = newEnd - oldEnd;
-  const track = doc.clips.find((c) => c.id === slotId)!.trackId;
+  const { trackId: track, slot: info } = doc.clips.find((c) => c.id === slotId)!;
+  const slowed: Record<string, number> = {};
   const ids = new Set(doc.clips.map((c) => c.id));
   const follows = (c: Clip) => c.linkedTo !== undefined && ids.has(c.linkedTo);
   const media = new Map(doc.media.map((m) => [m.id, m]));
@@ -2848,17 +2849,26 @@ function followSlot(doc: Doc, slotId: string, start: number, oldEnd: number, new
     const file = c.mediaId ? media.get(c.mediaId) : undefined;
     const sound = file?.kind === 'audio';
     if (c.start <= start && end >= oldEnd) {
-      if (by <= 0 || !file || file.kind === 'image' || c.hold) return resized(c, c.start, own + by);
-      const spare = c.curve ? 0 : Math.floor((c.reverse ? c.in : mediaFrames(file.probe.durationSec, doc.settings.fps) - c.out) / (clipSpeed(c) || 1));
-      const longer = resized(c, c.start, own + Math.min(by, Math.max(0, spare)));
-      const left = own + by - clipLength(longer);
+      const long = own + by;
+      // At its own speed again first, when an earlier fill slowed it down.
+      const speed = info?.slowed?.[c.id];
+      const frames0 = c.out - c.in;
+      const b = speed && !c.curve && !c.hold ? { ...c, length: Math.max(1, Math.round(frames0 / speed)), speed } : c;
+      if (long <= clipLength(b) || !file || file.kind === 'image' || c.hold) {
+        const r = resized(b, c.start, long);
+        return b === c ? r : remapKeyframes(c, remapRanges(c, fitFades(normalizeTiming({ ...r, editedBy: ctx.author }))));
+      }
+      const spare = c.curve ? 0 : Math.floor((c.reverse ? c.in : mediaFrames(file.probe.durationSec, doc.settings.fps) - c.out) / (clipSpeed(b) || 1));
+      const longer = resized(b, c.start, clipLength(b) + Math.min(long - clipLength(b), Math.max(0, spare)));
+      const left = long - clipLength(longer);
       if (left <= 0 || sound || c.curve) return longer;
       const frames = longer.out - longer.in;
-      const length = Math.min(own + by, Math.floor(frames / Math.min(clipSpeed(longer), SLOT_SLOWEST)));
+      const length = Math.min(long, Math.floor(frames / Math.min(clipSpeed(longer), SLOT_SLOWEST)));
       if (length <= clipLength(longer)) return longer;
+      slowed[c.id] = speed ?? clipSpeed(c);
       const slower: Clip = { ...longer, length, speed: frames / length, editedBy: ctx.author };
-      if (c.slot) slower.slot = { ...c.slot, speed: c.slot.speed ?? clipSpeed(c) };
-      return remapKeyframes(longer, remapRanges(longer, fitFades(normalizeTiming(slower))));
+      if (c.slot) slower.slot = { ...c.slot, speed: c.slot.speed ?? clipSpeed(b) };
+      return remapKeyframes(c, remapRanges(c, fitFades(normalizeTiming(slower))));
     }
     if (c.start < start) return sound || end <= newEnd ? c : resized(c, c.start, newEnd - c.start);
     if (end > oldEnd) return resized(c, Math.max(sound ? start : at(c.start), c.start + by), own);
@@ -2892,7 +2902,12 @@ function followSlot(doc: Doc, slotId: string, start: number, oldEnd: number, new
       cut.set(list[i].id, fitFades(normalizeTiming(trimmed(list[i], 'end', -over, ctx))));
     }
   }
-  return { ...doc, clips: moved.map((c) => cut.get(c.id) ?? c) };
+  const marked = (c: Clip): Clip => {
+    if (c.id !== slotId || !c.slot || (!c.slot.slowed && !Object.keys(slowed).length)) return c;
+    const { slowed: _old, ...rest } = c.slot;
+    return { ...c, slot: { ...rest, ...(Object.keys(slowed).length ? { slowed } : {}) } };
+  };
+  return { ...doc, clips: moved.map((c) => marked(cut.get(c.id) ?? c)) };
 }
 
 /**

@@ -29,6 +29,8 @@ export interface Slot {
   still?: string;
   /** The template's freeze frame after this clip, while it shows a photo (a photo has no frames to freeze). */
   freeze?: string;
+  /** What had to play slower to cover this slot (a card, the picture under a talk), with its own speed: the next length starts from that. By clip id. */
+  slowed?: Record<string, number>;
   /** Settings a photo or a silent file can't have, kept for the next file. */
   was?: Pick<Clip, 'muted' | 'volume' | 'reverse' | 'curve'>;
 }
@@ -206,7 +208,7 @@ export function slotsFor(doc: Doc): Map<string, Slot> {
     // (A slot that got another file has other words, or none: never the old ones.)
     const says = said ? shorten(said) : media.get(c.mediaId!)?.fromTemplate || !doc.kit?.template ? c.slot?.says : undefined;
     const fit = c.slot && !c.slot.group ? c.slot.fit : says ? 'talk' : 'picture';
-    out.set(c.id, { fit, ...(says ? { says } : {}), ...(c.slot?.still && stills.has(c.slot.still) ? { still: c.slot.still } : {}), ...(c.slot?.freeze && stills.has(c.slot.freeze) ? { freeze: c.slot.freeze } : {}) });
+    out.set(c.id, { fit, ...(says ? { says } : {}), ...(c.slot?.still && stills.has(c.slot.still) ? { still: c.slot.still } : {}), ...(c.slot?.freeze && stills.has(c.slot.freeze) ? { freeze: c.slot.freeze } : {}), ...(c.slot?.slowed ? { slowed: c.slot.slowed } : {}) });
   }
   return out;
 }

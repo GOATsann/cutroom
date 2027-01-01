@@ -496,12 +496,17 @@ function clipExtras(c: Check, o: Record<string, unknown>, at: string, clip: Omit
   if (o.keep !== undefined && c.bool(o.keep, `${at}.keep`)) clip.keep = true;
   // A template's slot (core/slots.ts).
   if (o.slot !== undefined) {
-    const s = c.obj(o.slot, `${at}.slot`, { required: ['fit'], optional: ['group', 'says', 'speed', 'still', 'freeze', 'was'] });
+    const s = c.obj(o.slot, `${at}.slot`, { required: ['fit'], optional: ['group', 'says', 'speed', 'still', 'freeze', 'slowed', 'was'] });
     clip.slot = { fit: c.oneOf(s.fit, `${at}.slot.fit`, ['talk', 'picture'] as const) };
     if (s.speed !== undefined) clip.slot.speed = c.num(s.speed, `${at}.slot.speed`, MIN_SPEED * 0.8, MAX_SPEED * 1.25);
     if (s.group !== undefined) clip.slot.group = c.id(s.group, `${at}.slot.group`);
     if (s.still !== undefined) clip.slot.still = c.id(s.still, `${at}.slot.still`);
     if (s.freeze !== undefined) clip.slot.freeze = c.id(s.freeze, `${at}.slot.freeze`);
+    if (s.slowed !== undefined) {
+      const list = Object.entries(s.slowed && typeof s.slowed === 'object' && !Array.isArray(s.slowed) ? s.slowed : c.fail(`${at}.slot.slowed must be an object.`));
+      if (list.length > 200) c.fail(`${at}.slot.slowed has too many clips.`);
+      clip.slot.slowed = Object.fromEntries(list.map(([id, v]) => [c.id(id, `${at}.slot.slowed`), c.num(v, `${at}.slot.slowed`, MIN_SPEED * 0.8, MAX_SPEED * 1.25)]));
+    }
     if (s.was !== undefined) {
       const w = c.obj(s.was, `${at}.slot.was`, { required: [], optional: ['muted', 'volume', 'reverse', 'curve'] });
       clip.slot.was = {};
