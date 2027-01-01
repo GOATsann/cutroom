@@ -138,6 +138,12 @@ export interface PlanInputs {
    */
   sdrPieces?: ReadonlyMap<string, readonly SdrPiece[]>;
   /**
+   * The same, for a clip that plays much faster than its footage (sparseFrames), by clip id: a copy
+   * of only the frames it shows, at the clip's speed: its frame k is clip frame k. Its size and its
+   * colour reading are the other copies' of that file (`sdr:<media id>`).
+   */
+  sdrClips?: ReadonlyMap<string, string>;
+  /**
    * The size of a video's picture as the graph gets it, when that is not the file's own size: an
    * SDR copy made smaller because the timeline never shows the clip larger (`sdr:<media id>`), or
    * a tone map that writes a smaller picture (the media id). Placement is by fractions of the
@@ -429,6 +435,30 @@ export function reversedFrames(clip: Clip): number[] | null {
   for (let k = 0; k < count; k += 1) {
     const f = clip.out - 1 - sourceOffsetAt(clip, k);
     if (f < clip.in || (k > 0 && f >= frames[k - 1])) return null;
+    frames.push(f);
+  }
+  return frames;
+}
+
+/**
+ * From this many source frames per frame shown, an HDR clip's SDR copy holds only the frames shown:
+ * Apple's engine takes about four times as long for a frame on its own as for one in a row.
+ */
+const SPARSE_FROM = 6;
+
+/**
+ * The source frames a forward clip shows, one per clip frame, when its SDR copy is made from just
+ * those: it plays much faster than its footage, no frame shows twice, nothing crossfades into it
+ * (that reads frames before its first), and its background stays (a matte is read by source frames).
+ */
+export function sparseFrames(clip: Clip): number[] | null {
+  if (clip.reverse || clip.hold || clip.removeBg || crossfadeLead(clip) > 0) return null;
+  const count = clipEnd(clip) - clip.start;
+  if (!(count > 0) || clip.out - clip.in < count * SPARSE_FROM) return null;
+  const frames: number[] = [];
+  for (let k = 0; k < count; k += 1) {
+    const f = clip.in + sourceOffsetAt(clip, k);
+    if (f >= clip.out || (k > 0 && f <= frames[k - 1])) return null;
     frames.push(f);
   }
   return frames;
@@ -980,7 +1010,7 @@ export function buildExportPlan(project: Doc, options: ExportOptions, inputs: Pl
   const texts = new Map(inputs.texts.map((t) => [t.clipId, t]));
   const trackOrder = [...doc.tracks].reverse();
   /** A clip reads its HDR file's SDR copy (not a reversed clip: that reads its own reversed copy). */
-  const readsCopy = (clip: Clip, m: MediaItem) => !hdr && m.kind === 'video' && !(clip.reverse && !clip.hold) && Boolean(inputs.sdrCopies?.has(m.id) || inputs.sdrPieces?.has(m.id));
+  const readsCopy = (clip: Clip, m: MediaItem) => !hdr && m.kind === 'video' && !(clip.reverse && !clip.hold) && Boolean(inputs.sdrClips?.has(clip.id) || inputs.sdrCopies?.has(m.id) || inputs.sdrPieces?.has(m.id));
   /** The media as a clip's picture gets it: at the size of the copy or tone map it is read through (PlanInputs.pictureSizes). */
   const pictureMedia = (clip: Clip, m: MediaItem | undefined): MediaItem | undefined => {
     if (!m || hdr || m.kind !== 'video') return m;
@@ -1213,8 +1243,10 @@ export function buildExportPlan(project: Doc, options: ExportOptions, inputs: Pl
       } else {
         const reversed = clip.reverse ? inputs.reversed.get(clip.id) : undefined;
         if (clip.reverse && !reversed) throw new Error('A reversed clip has no reversed copy.');
-        const atSpeed = reversed !== undefined && Boolean(inputs.reversedAtSpeed?.has(clip.id));
-        const base0 = reversed ? 0 : clip.in;
+        // (A copy of only the frames shown, in the order shown.)
+        const shownCopy = copies ? inputs.sdrClips?.get(clip.id) : undefined;
+        const atSpeed = shownCopy !== undefined || (reversed !== undefined && Boolean(inputs.reversedAtSpeed?.has(clip.id)));
+        const base0 = reversed || shownCopy ? 0 : clip.in;
         const O = atSpeed ? kFrom : sourceOffset(clip, kFrom);
         // A speed curve: a per-frame lookup from the core's time map (export/curve.ts).
         const curved = clip.curve && !atSpeed ? curvePicture(clip, kFrom, kTo, FR) : null;
@@ -1222,7 +1254,7 @@ export function buildExportPlan(project: Doc, options: ExportOptions, inputs: Pl
         const to = base0 + (curved ? curved.to : atSpeed ? kTo : sourceOffset(clip, kTo - 1) + 1);
         // Source frames [from, to), each the picture the preview shows for it (export/frames.ts).
         const read = readFrames(from, to, fps);
-        sdrCopy = reversed ? undefined : copyOf(from, to);
+        sdrCopy = reversed ? undefined : (shownCopy ?? copyOf(from, to));
         idx = sdrCopy ? addInput(sdrCopy, [...COPY_TIMES, ...read.input], read.end) : addInput(reversed ?? m.path, read.input, read.end);
         chain.push(...read.filters);
         const after: string[] = [];

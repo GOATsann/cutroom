@@ -16,8 +16,12 @@ import { exportFrameSize, type ExportOptions } from '../../shared/export';
  * - pieces are kept in a cache folder, so the next export of the same timeline, and the other
  *   timelines of the project that use the same footage, find them made.
  *
+ * - a clip that plays much faster than its footage gets a copy of only the frames it shows
+ *   (plan.ts sparseFrames), not of all the footage it runs over.
+ *
  * A cache file's name holds hashes and numbers only: of the file's path, of its identity (size
- * and change time) with the engine's version, the short side, and the seconds it covers. Nothing
+ * and change time) with the engine's version, the short side, and the seconds it covers
+ * (or a hash of the frames it holds). Nothing
  * in the folder says which file a copy came from, and nothing of it leaves the computer.
  */
 
@@ -154,15 +158,20 @@ export interface CopyRequest {
   shortSide: number | null;
   fromSec: number;
   toSec: number;
+  /** Only these source frames at `fps`, in this order (a clip's sparseFrames): such a copy serves the same frames only. */
+  only?: { frames: readonly number[]; fps: number };
 }
 
 const hash = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 20);
 const NAME = /^([0-9a-f]{20})-([0-9a-f]{20})-(full|\d+)-(\d+)-(\d+)\.mp4$/;
+/** A copy of chosen frames: the hash of the frames in place of the seconds. */
+const FRAMES_NAME = /^([0-9a-f]{20})-([0-9a-f]{20})-(?:full|\d+)-frames-[0-9a-f]{20}\.mp4$/;
 const PART = /\.part\.mp4$/;
 
 /** The parts of a cache file's name (the cache keys): hashes of the path and of the identity with the engine, the size, the seconds. */
 export function copyName(r: CopyRequest): string {
-  return `${hash(r.source.path)}-${hash(`${r.source.stamp}|${r.source.engine}`)}-${r.shortSide ?? 'full'}-${Math.round(r.fromSec)}-${Math.round(r.toSec)}.mp4`;
+  const what = r.only ? `frames-${hash(JSON.stringify([r.only.fps, r.only.frames]))}` : `${Math.round(r.fromSec)}-${Math.round(r.toSec)}`;
+  return `${hash(r.source.path)}-${hash(`${r.source.stamp}|${r.source.engine}`)}-${r.shortSide ?? 'full'}-${what}.mp4`;
 }
 
 interface Entry {
@@ -181,6 +190,7 @@ function parse(name: string): Entry | null {
 
 /** Of these cache file names, one that holds all of what `r` asks for (the smallest such). */
 export function coveringCopy(names: readonly string[], r: CopyRequest): string | null {
+  if (r.only) return names.find((n) => n === copyName(r)) ?? null;
   const want = parse(copyName(r));
   if (!want) return null;
   const fits = names
@@ -194,8 +204,8 @@ export function coveringCopy(names: readonly string[], r: CopyRequest): string |
 export function staleCopies(names: readonly string[], source: CopySource): string[] {
   const want = parse(copyName({ source, shortSide: null, fromSec: 0, toSec: 1 }))!;
   return names.filter((n) => {
-    const e = parse(n);
-    return e !== null && e.pathKey === want.pathKey && e.identKey !== want.identKey;
+    const m = NAME.exec(n) ?? FRAMES_NAME.exec(n);
+    return m !== null && m[1] === want.pathKey && m[2] !== want.identKey;
   });
 }
 
@@ -260,7 +270,7 @@ export class HdrCopyCache {
       if ((await stat(path).catch(() => null))?.isFile()) {
         const now = new Date();
         await utimes(path, now, now).catch(() => undefined);
-        const e = parse(found)!;
+        const e = parse(found) ?? r;
         return { path, fromSec: e.fromSec, toSec: e.toSec, made: false };
       }
       this.drop(path);
@@ -335,7 +345,7 @@ export async function trimCopies(dir: string, maxBytes = HDR_COPY_CACHE_BYTES): 
     for (const name of await readdir(dir).catch(() => [] as string[])) {
       const st = await stat(join(dir, name)).catch(() => null);
       if (!st?.isFile()) continue;
-      if (NAME.test(name)) files.push({ name, bytes: st.size, usedMs: st.mtimeMs });
+      if (NAME.test(name) || FRAMES_NAME.test(name)) files.push({ name, bytes: st.size, usedMs: st.mtimeMs });
       // A conversion that a crash left half written (one that is running touches its file all the time).
       else if (PART.test(name) && Date.now() - st.mtimeMs > 3600_000) await rm(join(dir, name), { force: true }).catch(() => undefined);
     }
