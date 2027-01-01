@@ -25,6 +25,8 @@ const PROXY_HEIGHT = 540;
 /** Longest source range we reverse (30 minutes), and the time limit for one proxy. */
 export const MAX_REVERSE_SECONDS = 30 * 60;
 const TIMEOUT_MS = 10 * 60_000;
+/** More time per second of footage: a long 4K recording takes a slow computer longer than the base limit. */
+const TIMEOUT_PER_SECOND_MS = 15_000;
 
 export interface ReverseRequest {
   /** "master": full size and quality, for the export. Default: preview quality. */
@@ -65,7 +67,10 @@ export function reverseChunkArgs(path: string, a: number, b: number, fps: number
     : master
       ? ['-c:v', 'libx264', '-preset', 'fast', '-crf', '14', '-g', gop, '-pix_fmt', 'yuv420p10le']
       : [...hdr.encoder.codec('high', Math.round((PROXY_HEIGHT * 16) / 9), PROXY_HEIGHT, fps), '-g', gop, '-tag:v', 'hvc1'];
-  const filters = [...read.filters, 'reverse', ...(master ? [] : sdr ? sdr : [`scale=-2:'min(${PROXY_HEIGHT},ih)'`, ...(hdr ? hdr.encoder.filters : [])])];
+  // Small first, then backwards: `reverse` holds every frame of the chunk in memory, and ten seconds
+  // of 4K HDR at full size are 7 GB (the copy failed on such clips). The master copy keeps its size.
+  const small = master ? [] : sdr ? [...sdr, 'format=yuv420p'] : [`scale=-2:'min(${PROXY_HEIGHT},ih)'`];
+  const filters = [...read.filters, ...small, 'reverse', ...(!master && !sdr && hdr ? hdr.encoder.filters : [])];
   return [
     '-v', 'error',
     '-nostdin',
@@ -126,7 +131,7 @@ export async function makeReverseProxy(r: ReverseRequest, dir: string, chunkSeco
   const work = `${target}.parts`;
   rmSync(work, { recursive: true, force: true });
   mkdirSync(work, { recursive: true });
-  const deadline = Date.now() + TIMEOUT_MS;
+  const deadline = Date.now() + TIMEOUT_MS + ((r.out - r.in) / r.fps) * TIMEOUT_PER_SECOND_MS;
   try {
     const chunk = Math.max(1, Math.round(chunkSeconds * r.fps));
     const parts: string[] = [];

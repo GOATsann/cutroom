@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { PresetActions } from './Presets';
-import { Check, ChevronLeft, ChevronRight, FolderOpen, RotateCcw, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, FolderOpen, RotateCcw, Search, X } from 'lucide-react';
 import {
   CAPTION_PRESETS,
   DEFAULT_CAPTION_STYLE,
@@ -593,8 +593,8 @@ export function ReplaceSheet({
         <p className="sheet-line">{SHEET.replaceNone}</p>
       ) : (
         <SubPage id="from-media" title={SHEET.replaceFromMedia} value={SHEET.replaceFromMediaCount(candidates.length)} testId="replace-from-media">
-          <div className="replace-list">
-            {candidates.map((m) => {
+          <ReplaceSearch items={candidates}>
+            {(m) => {
               const frames = m.kind === 'image' ? Infinity : mediaFrames(m.probe.durationSec, c.fps);
               const shorter = !slot && mode === 'clip' && frames < len;
               return (
@@ -604,11 +604,71 @@ export function ReplaceSheet({
                   {shorter && <span className="fg3 replace-gap">{SHEET.replaceShorter}</span>}
                 </button>
               );
-            })}
-          </div>
+            }}
+          </ReplaceSearch>
         </SubPage>
       )}
     </div>
+  );
+}
+
+/** The files of the Replace page with a search field over them: Enter takes the first match, the arrow keys move through the rows. */
+function ReplaceSearch({ items, children }: { items: MediaItem[]; children(m: MediaItem): ReactNode }) {
+  const [query, setQuery] = useState('');
+  const field = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = items.filter((m) => words.every((w) => m.name.toLowerCase().includes(w)));
+  // (The page puts focus on its back arrow in a layout effect; the field takes it right after.)
+  useEffect(() => field.current?.focus({ preventScroll: true }), []);
+  const rows = () => [...(list.current?.querySelectorAll<HTMLElement>('.replace-row') ?? [])];
+  return (
+    <>
+      <div className="settings-search replace-search">
+        <Search size={14} strokeWidth={1.75} aria-hidden />
+        <input
+          ref={field}
+          className="input"
+          type="search"
+          placeholder={SHEET.replaceSearch}
+          aria-label={SHEET.replaceSearch}
+          value={query}
+          data-testid="replace-search"
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && query) {
+              // The first Escape empties the field; the next one goes back a page.
+              e.preventDefault();
+              e.stopPropagation();
+              setQuery('');
+            } else if (e.key === 'Enter' && words.length && shown.length) {
+              e.preventDefault();
+              rows()[0]?.click();
+            } else if (e.key === 'ArrowDown' && shown.length) {
+              e.preventDefault();
+              e.stopPropagation();
+              rows()[0]?.focus();
+            }
+          }}
+        />
+      </div>
+      <div
+        className="replace-list"
+        ref={list}
+        onKeyDown={(e) => {
+          if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+          e.preventDefault();
+          e.stopPropagation();
+          const all = rows();
+          const at = all.indexOf(document.activeElement as HTMLElement);
+          if (e.key === 'ArrowUp' && at <= 0) field.current?.focus();
+          else all[Math.min(all.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1))]?.focus();
+        }}
+      >
+        {shown.map(children)}
+      </div>
+      {shown.length === 0 && <p className="sheet-line" role="status" data-testid="replace-no-match">{SHEET.replaceNoMatch}</p>}
+    </>
   );
 }
 

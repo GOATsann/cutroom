@@ -163,6 +163,8 @@ export const SHEET = {
   replaceFull: "Use the new file's full length",
   replaceChoose: 'Choose a file…',
   replaceFromMedia: 'From Media',
+  replaceSearch: 'Search files',
+  replaceNoMatch: 'No file with that name.',
   replaceNone: 'Nothing else in Media fits this clip. Choose a file instead.',
   replaceImage: 'Image',
   replaceShorter: 'Shorter than this clip',
