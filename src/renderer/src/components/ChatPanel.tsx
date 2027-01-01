@@ -47,7 +47,7 @@ import { formatTimecode } from '../../../core';
 import { usePlayheadValue, type PlayheadSource } from '../playhead';
 import { DEFAULT_CHAT_MODEL, type ChatModel, type ChatModelOption } from '../../../shared/settings';
 import { modelName, modelOptions, splitModels, useChatModels } from '../chatModels';
-import { CHAT_ACCESS, CHAT_CONTINUED, CHAT_HELPERS, CHAT_NAME, CHAT_QUEUE, CHAT_SKILL, CHAT_STOPPED, CLAUDE_KEY } from '../strings';
+import { CHAT_ACCESS, CHAT_CONTINUED, CHAT_BUSY_LINE, CHAT_HELPERS, CHAT_NAME, CHAT_QUEUE, CHAT_SKILL, CHAT_STOPPED, CLAUDE_KEY } from '../strings';
 import { SetupLinks, useChatSetup } from './ApiKeyField';
 
 
@@ -1098,6 +1098,17 @@ export function ChatPanel(p: PanelProps) {
             if (item.name === 'write_feedback') return <FeedbackCard key={item.id} id={item.id} state={item.state} result={item.result} onNotice={card.onNotice} />;
             return <ToolCard key={item.id} item={item} {...card} />;
           })}
+          {/* Busy, right under the newest message (the header's mark is far from where you look). Screen readers hear the header's status. */}
+          {working && (
+            <div className={`chat-busy${waitingId ? ' waiting' : ''}`} data-testid="chat-busy" aria-hidden>
+              <span className={`av agent chat-av${waitingId ? '' : ' thinking'}`}>
+                <Sparkle size={11} fill="currentColor" strokeWidth={0} />
+              </span>
+              <span className="chat-busy-text">
+                {waitingId ? CHAT_BUSY_LINE.waiting : p.chat.helpers ? CHAT_HELPERS(p.chat.helpers) : p.chat.items.some((x) => x.kind === 'tool' && x.state === 'running') ? CHAT_BUSY_LINE.working : CHAT_BUSY_LINE.thinking}
+              </span>
+            </div>
+          )}
           {queued.map((m) => (
             <div key={m.id} className="msg-user queued" data-testid="chat-queued" title={p.chat.helpers ? CHAT_QUEUE.helpersTip : CHAT_QUEUE.tip}>
               <Markdown className="bubble" text={m.text} onLink={openLink} />
