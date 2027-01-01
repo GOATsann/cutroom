@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, rmSync, statSync } from 'node:fs';
-import { chmod, mkdir, rename, rm, writeFile } from 'node:fs/promises';
+import { appendFile, chmod, mkdir, readFile, rename, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { exactFps, fpsArg } from '../core';
@@ -498,7 +498,17 @@ export interface AppleFramesCopyJob {
 }
 
 /** So many frames are converted at once (most of each is decoding up to the frame wanted). */
-const FRAMES_AT_ONCE = 3;
+const FRAMES_AT_ONCE = 4;
+
+/**
+ * Run a tool for one frame (a fraction of a second, so without the watchdog, which would take as long
+ * again to start): the lines it said, or null when it failed, took a minute, or was stopped.
+ */
+function quick(tool: string, args: string[], signal: AbortSignal): Promise<string[] | null> {
+  return new Promise((resolve) => {
+    execFile(tool, args, { timeout: 60_000, killSignal: 'SIGKILL', signal }, (error, stdout) => resolve(error ? null : String(stdout).split(/\r?\n/)));
+  });
+}
 
 /**
  * For each source frame (counted at `fps`), which of the file's pictures shows then: the last that
@@ -547,6 +557,7 @@ export async function makeAppleFramesCopy(job: AppleFramesCopyJob): Promise<'ok'
     const shrink = job.shortSide ? Math.min(1, job.shortSide / Math.max(1, Math.min(job.width, job.height))) : 1;
     const size = [String(job.shortSide ?? 1000000), String(appleExportBitrate(job.width * job.height * shrink * shrink))];
     const file = (i: number) => join(job.workDir, `frame-${i}.mp4`);
+    const raw = (i: number) => join(job.workDir, `frame-${i}.h264`);
     const todo = [...new Set(shown)];
     let next = 0;
     let made = 0;
@@ -557,12 +568,20 @@ export async function makeAppleFramesCopy(job: AppleFramesCopyJob): Promise<'ok'
         next += 1;
         // (The last picture: one frame's length past it.)
         const end = pts[i + 1] ?? pts[i] + Math.max(1, i > 0 ? pts[i] - pts[i - 1] : 1);
-        const read = await guarded(job.helper.path, [job.path, file(i), ...size, 'range', String(pts[i]), String(end), scale], `${file(i)}.pid`, ac.signal, () => undefined);
-        // The one picture, at its own time in the file, or no copy.
-        const got = read ? await frameTimes(file(i)) : null;
+        const said = await quick(job.helper.path, [job.path, file(i), ...size, 'range', String(pts[i]), String(end), scale], ac.signal);
         if (ac.signal.aborted) return;
-        if (!sameFrameTimes({ timeBase: original.timeBase, pts: [pts[i]] }, got)) {
-          failed = read ? "one of its frames came back at another time" : 'the helper could not convert one of its frames';
+        // The one picture, at its own time in the file (the helper says it to the millisecond), or no copy.
+        const at = said?.map(appleProgressSeconds).find((v) => v !== null);
+        const one = said?.some((l) => l.startsWith('done frames 1 ')) && typeof at === 'number';
+        if (!one || Math.abs(at - pts[i] / Number(scale)) > 0.0011) {
+          failed = one ? 'one of its frames came back at another time' : 'the helper could not convert one of its frames';
+          ac.abort();
+          return;
+        }
+        // Without its own time, for the join (here, side by side: one ffmpeg that opens all the files
+        // takes as long as the conversion, because it decodes a picture of each).
+        if (!(await quick(ffmpeg, rawFrameArgs(file(i), raw(i)), ac.signal))) {
+          failed ??= 'one of its frames could not be read back';
           ac.abort();
           return;
         }
@@ -572,10 +591,9 @@ export async function makeAppleFramesCopy(job: AppleFramesCopyJob): Promise<'ok'
     await Promise.all(Array.from({ length: FRAMES_AT_ONCE }, worker));
     if (job.signal?.aborted) return 'stopped';
     if (failed) return { failed };
-    const list = join(job.workDir, 'list.txt');
-    await writeFile(list, shown.map((i) => `file 'frame-${i}.mp4'`).join('\n'));
-    let joined = true;
-    for (const args of appleJoinArgs(list, join(job.workDir, 'joined.h264'), job.out, job.fps)) joined = joined && (await guarded(ffmpeg, args, `${job.out}.pid`, ac.signal, () => undefined));
+    const all = join(job.workDir, 'joined.h264');
+    for (const i of shown) await appendFile(all, await readFile(raw(i)));
+    const joined = await guarded(ffmpeg, appleJoinArgs(all, job.out, job.fps), `${job.out}.pid`, ac.signal, () => undefined);
     if (job.signal?.aborted) return 'stopped';
     const copy = joined ? await frameTimes(job.out) : null;
     if (!copy || copy.pts.length !== shown.length) return { failed: `its frames could not be joined (${copy?.pts.length ?? 0} of ${shown.length})` };
@@ -588,15 +606,16 @@ export async function makeAppleFramesCopy(job: AppleFramesCopyJob): Promise<'ok'
   }
 }
 
+/** One converted frame as a raw H.264 stream (no re-encode). */
+function rawFrameArgs(file: string, raw: string): string[] {
+  return ['-v', 'error', '-nostdin', '-y', '-protocol_whitelist', 'file', '-i', `file:${file}`, '-map', '0:v:0', '-c', 'copy', '-f', 'h264', `file:${raw}`];
+}
+
 /**
- * Join single-frame files (the same encoder and settings) into one video with frame k at k / fps, in
- * two steps and without re-encoding. Their own times go with the first: a raw stream has none, and
- * its fine time base then holds any frame rate, whatever the file's own time base was.
+ * The raw frames, one after the other (the same encoder and settings), as a video with frame k at
+ * k / fps, without re-encoding. A raw stream has no times of its own and a fine time base, which holds
+ * any frame rate exactly enough, whatever the file's own time base was.
  */
-export function appleJoinArgs(list: string, raw: string, out: string, fps: number): string[][] {
-  const tool = ['-v', 'error', '-nostdin', '-y'];
-  return [
-    [...tool, '-f', 'concat', '-safe', '0', '-protocol_whitelist', 'file', '-i', `file:${list}`, '-map', '0:v:0', '-c', 'copy', '-f', 'h264', `file:${raw}`],
-    [...tool, '-framerate', fpsArg(fps), '-f', 'h264', '-protocol_whitelist', 'file', '-i', `file:${raw}`, '-c', 'copy', '-bsf:v', `setts=ts=round(N/((${fpsArg(fps)})*TB))`, '-f', 'mp4', `file:${out}`],
-  ];
+function appleJoinArgs(raw: string, out: string, fps: number): string[] {
+  return ['-v', 'error', '-nostdin', '-y', '-framerate', fpsArg(fps), '-f', 'h264', '-protocol_whitelist', 'file', '-i', `file:${raw}`, '-c', 'copy', '-bsf:v', `setts=ts=round(N/((${fpsArg(fps)})*TB))`, '-f', 'mp4', `file:${out}`];
 }
