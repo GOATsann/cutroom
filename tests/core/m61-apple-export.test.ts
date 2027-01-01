@@ -1,15 +1,15 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Editor, type Author, type Doc } from '../../src/core';
-import { appleExportBitrate, appleHelperRoot, buildAppleHelper, exportCopyRange, frameTimes, makeAppleExportCopy, type AppleHelper } from '../../src/main/appleCopy';
+import { appleExportBitrate, appleHelperRoot, buildAppleHelper, exportCopyRange, frameTimes, makeAppleExportCopy, makeAppleFramesCopy, shownPictures, type AppleHelper } from '../../src/main/appleCopy';
 import { findTool } from '../../src/main/ffprobe';
 import { readFrames } from '../../src/main/export/frames';
 import { runExport } from '../../src/main/export/job';
-import { usedSourceRanges } from '../../src/main/export/hdrCopies';
-import { COPY_TIMES, buildExportPlan, planRuns } from '../../src/main/export/plan';
+import { copyName, coveringCopy, staleCopies, usedSourceRanges } from '../../src/main/export/hdrCopies';
+import { COPY_TIMES, buildExportPlan, planRuns, sparseFrames } from '../../src/main/export/plan';
 import { LocalFfmpegTarget } from '../../src/main/export/target';
 import { colorReading } from '../../src/shared/colorMatrix';
 import { makeHdrClip } from './hdrClips';
@@ -107,6 +107,40 @@ describe('the pieces of an SDR export through Apple\'s engine', () => {
     // An HDR export never reads a copy.
     const hdrPlan = () => buildExportPlan(doc, { ...options, dynamicRange: 'hdr' }, { texts: [], reversed: new Map(), sdrCopies: new Map([['a', '/work/sdr/copy-0.mp4']]), colorIn, workDir: '/work' }, '/out/x.mp4');
     expect(hdrPlan).toThrow(/HDR export needs/);
+  });
+});
+
+describe('a clip that plays much faster than its footage', () => {
+  const fast = (length: number, more: object = {}) => ({ ...timeline('/m/a.mov', '/m/b.mov').clips[0], in: 10, out: 170, length, ...more });
+
+  it('has a copy of only the frames it shows, one per clip frame; slower clips, freeze frames, crossfades and cut-outs do not', () => {
+    expect(sparseFrames(fast(8))).toEqual([10, 30, 50, 70, 90, 110, 130, 150]);
+    expect(sparseFrames(fast(26))).toHaveLength(26);
+    expect(sparseFrames(fast(27))).toBeNull();
+    for (const more of [{ hold: true }, { reverse: true }, { removeBg: {} }, { transitionIn: { kind: 'crossfade', length: 3 } }]) expect(sparseFrames(fast(8, more) as never)).toBeNull();
+  });
+
+  it('each frame is the picture that shows at its middle, as in the preview', () => {
+    // 60 a second, read at 30: every other picture, the one that starts on the middle.
+    expect(shownPictures({ timeBase: '1/600', pts: Array.from({ length: 120 }, (_, i) => i * 10) }, [0, 1, 30], 30)).toEqual([1, 3, 61]);
+    // Nothing new for a long time: the last picture before it. Before the first picture: the first. Past the end: the last.
+    expect(shownPictures({ timeBase: '1/600', pts: [0, 20, 900] }, [1, 40, 60], 30)).toEqual([1, 1, 2]);
+    expect(shownPictures({ timeBase: '1/30000', pts: Array.from({ length: 60 }, (_, i) => i * 1001) }, [0, 17, 59], 29.97)).toEqual([0, 17, 59]);
+    expect(shownPictures({ timeBase: '1001/30000', pts: [0, 1] }, [0], 30)).toBeNull();
+  });
+
+  it('its cached copy serves the same frames of the same file only, never a part of the footage, and goes stale with the file', () => {
+    const source = { path: '/m/a.mov', stamp: 's1', engine: 'e' };
+    const r = { source, shortSide: null, fromSec: 0, toSec: 6, only: { frames: [10, 30, 50], fps: 30 } };
+    const name = copyName(r);
+    expect(name).not.toContain('a.mov');
+    const names = [name, copyName({ source, shortSide: null, fromSec: 0, toSec: 6 })];
+    expect(coveringCopy(names, r)).toBe(name);
+    expect(coveringCopy(names, { ...r, only: { frames: [10, 30, 51], fps: 30 } })).toBeNull();
+    expect(coveringCopy(names, { ...r, only: { frames: [10, 30, 50], fps: 60 } })).toBeNull();
+    expect(coveringCopy([name], { source, shortSide: null, fromSec: 1, toSec: 2 })).toBeNull();
+    expect(staleCopies(names, source)).toEqual([]);
+    expect(staleCopies(names, { ...source, stamp: 's2' })).toEqual(names);
   });
 });
 
@@ -237,6 +271,60 @@ describe.skipIf(!hasSwift || !ffmpeg || !ffprobe)('an SDR export through Apple\'
     expect(stream(join(dir, 'big-apple.mp4'))).toMatchObject({ codec_name: 'h264', width: 1920, height: 1080, nb_frames: '120' });
     expect(apple).toBeLessThan(placebo * 4 + 20);
   }, 600_000);
+
+  it('a clip that plays much faster than its footage: every frame of the export is the picture of its own source frame, from a copy of only those; the next export reads the kept copy', async () => {
+    const ed = new Editor();
+    const exec = (body: Parameters<Editor['apply']>[0]) => ed.apply(body, { author: USER, baseVersion: ed.version });
+    const v = ed.doc.tracks.find((t) => t.kind === 'video')!.id;
+    exec({ type: 'setSettings', settings: { width: W, height: H, fps: 30 } });
+    exec({ type: 'addMedia', media: { id: 'a', path: a, name: 'a.mov', kind: 'video', probe: probe(6), proxy: null } });
+    exec({ type: 'addMedia', media: { id: 'b', path: b, name: 'b.mov', kind: 'video', probe: probe(1), proxy: null } });
+    exec({ type: 'addClip', clip: { id: 'c1', trackId: v, mediaId: 'a', start: 0, in: 4, out: 172, length: 12 } });
+    exec({ type: 'addClip', clip: { id: 'c2', trackId: v, mediaId: 'b', start: 12, in: 2, out: 30, length: 4 } });
+    exec({ type: 'addClip', clip: { id: 'c3', trackId: v, mediaId: 'a', start: 16, in: 100, out: 110 } });
+    const shown = ed.doc.clips.map((c) => sparseFrames(c));
+    expect(shown.map((f) => f?.length ?? null)).toEqual([12, 4, null]);
+    const hdrCopyDir = join(dir, 'kept');
+    const lines: string[] = [];
+    const go = async (name: string) => {
+      const steps: [string, number, number, string?][] = [];
+      const out = join(dir, `${name}.mp4`);
+      const notes = await runExport({ doc: ed.doc, options: { ratio: 'project', resolution: 'project', fps: 30, quality: 'high', dynamicRange: 'sdr', captions: 'video' }, texts: [], outFile: out, workDir: join(dir, `work-${name}`), stamps: new Map(), apple: helper, hdrCopyDir, log: (l) => lines.push(l) }, new LocalFfmpegTarget({ timeoutMs: 170_000, stallMs: 120_000 }), { progress: (...s) => steps.push(s) }, new AbortController().signal);
+      expect(notes).toEqual([]);
+      return { out, converting: steps.filter((s) => s[3] === 'hdr') };
+    };
+    const first = await go('fast');
+    expect(lines).toEqual([]);
+    // (12 + 4 frames, and the normal clip's part of the file.)
+    const meter = first.converting.map((s) => s[1]);
+    expect(meter).toEqual([...meter].sort((x, y) => x - y));
+    expect(first.converting[0][2]).toBeLessThan(7);
+    const sources: [number, string, number][] = [...shown[0]!.map((n, k): [number, string, number] => [k, wholeA, n]), ...shown[1]!.map((n, k): [number, string, number] => [12 + k, wholeB, n]), [16, wholeA, 100], [25, wholeA, 109]];
+    for (const [k, whole, n] of sources) {
+      const got = rgb(first.out, null, k);
+      const same = diff(got, rgb(whole, n));
+      expect(same, `export frame ${k}`).toBeLessThan(3);
+      if (n > 0 && whole === wholeA) expect(same, `export frame ${k} against its neighbours`).toBeLessThan(Math.min(diff(got, rgb(whole, n - 1)), diff(got, rgb(whole, n + 1))));
+    }
+    const kept = readdirSync(hdrCopyDir).sort();
+    expect(kept.filter((n) => n.includes('-frames-'))).toHaveLength(2);
+    expect(kept).toHaveLength(3);
+    const second = await go('fast-again');
+    expect(second.converting).toEqual([]);
+    expect(readdirSync(hdrCopyDir).sort()).toEqual(kept);
+    expect(diff(rgb(second.out, null, 7), rgb(first.out, null, 7))).toBeLessThan(0.01);
+  }, 300_000);
+
+  it('a copy of chosen frames that is canceled, or that the helper cannot make, leaves nothing', async () => {
+    const job = { path: a, out: join(dir, 'none.mp4'), frames: [4, 60, 120, 170], fps: 30, width: W, height: H };
+    const ac = new AbortController();
+    expect(await makeAppleFramesCopy({ ...job, helper, workDir: join(dir, 'n1'), signal: ac.signal, progress: () => ac.abort() })).toBe('stopped');
+    const broken = join(dir, 'broken-frames.sh');
+    writeFileSync(broken, '#!/bin/sh\nexit 3\n');
+    chmodSync(broken, 0o700);
+    expect(await makeAppleFramesCopy({ ...job, helper: { path: broken, key: 'x' }, workDir: join(dir, 'n2') })).toMatchObject({ failed: expect.stringContaining('could not convert') });
+    expect(existsSync(job.out)).toBe(false);
+  }, 120_000);
 
   it('a helper that fails is not used: libplacebo converts that clip, a line says why, and the export is made', async () => {
     const failing = join(dir, 'failing-helper');
