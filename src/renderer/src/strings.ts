@@ -1112,10 +1112,11 @@ export const SLOTS = {
   ask: 'Make the video',
   emptyTip: (says?: string) => `The template's example${says ? `: “${says}”` : ''}. Drop your own clip here.`,
   /** The clip menu, on a slot. */
-  followTalk: 'Length follows the speech',
+  followTalk: 'Make its length follow the speech',
   keepLength: 'Keep this length',
   /** Export */
-  exportEmpty: (names: string[]) => `${names.length === 1 ? names[0] : `${names.length} slots`} still ${names.length === 1 ? 'shows' : 'show'} the example`,
+  /** `on`: the timeline's name, when the project has several. */
+  exportEmpty: (names: string[], on?: string) => `${names.length === 1 ? names[0] : `${names.length} slots`}${on ? ` on ${on}` : ''} still ${names.length === 1 ? 'shows' : 'show'} the example`,
   exportAnyway: 'Export anyway',
   exportShow: 'Show me',
 };

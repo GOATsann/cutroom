@@ -103,7 +103,7 @@ import { Timeline, type ClipAction, type Strip } from './components/Timeline';
 import { ProposalBar, TimelineTabs } from './components/Timelines';
 import { SlotsBar } from './components/SlotsBar';
 import { MARKERS, MEDIA, SLOTS, TIMELINES } from './strings';
-import { allTimelines, canBeSlot, copyName, isSlot, planFills, projectSlots, type SlotInfo, defaultTracks, openPersonComments, personComments, noteSpot, notePlace, nextMarkerName, newTimelineName, timelineData, timelineList, uniqueTimelineName, viewOf } from '../../core';
+import { allTimelines, canBeSlot, copyName, isSlot, planFills, projectSlots, slotOwner, type SlotInfo, defaultTracks, openPersonComments, personComments, noteSpot, notePlace, nextMarkerName, newTimelineName, timelineData, timelineList, uniqueTimelineName, viewOf } from '../../core';
 import { ClipBar, TOOL_ICON, type AddAction } from './components/ClipBar';
 import { RightRail, type PanelTab } from './components/RightRail';
 import { AgentsPage } from './components/AgentsPage';
@@ -1912,7 +1912,7 @@ export function App() {
           break;
         case 'replace':
           // Replace...: the clip bar's Edit > Replace sheet (a file from disk, or from Media).
-          selectClip(clipId);
+          selectClip(slotOwner(d, clipId));
           setSheet({ tool: 'replace' });
           break;
         case 'crossfade':
@@ -3415,9 +3415,10 @@ export function App() {
   const replaceWith = useCallback(
     (mediaId: string, length: 'clip' | 'media') => {
       if (!selectedClipId) return;
-      const slot = editorRef.current.doc.clips.find((c) => c.id === selectedClipId);
+      const slotId = slotOwner(editorRef.current.doc, selectedClipId);
+      const slot = editorRef.current.doc.clips.find((c) => c.id === slotId);
       if (slot && isSlot(slot) && editorRef.current.doc.kit?.template) {
-        if (fillSlots([selectedClipId], [mediaId])) setSheet(null);
+        if (fillSlots([slotId], [mediaId])) setSheet(null);
         return;
       }
       if (dispatch({ type: 'replaceClipMedia', clipId: selectedClipId, mediaId, length })) {
@@ -3430,7 +3431,7 @@ export function App() {
   /** Replace with a file from disk: it is imported and swapped in as one undo step. */
   const replaceFromFile = useCallback(
     async (length: 'clip' | 'media') => {
-      const clipId = selectedClipId;
+      const clipId = selectedClipId && slotOwner(editorRef.current.doc, selectedClipId);
       if (!clipId) return;
       const results = await window.cutroom.importViaDialog();
       const r = results.find((x) => x.ok && x.kind && x.probe);

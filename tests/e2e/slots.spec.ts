@@ -82,7 +82,7 @@ test('make a template from a finished video, fill its slots by hand, and Make th
 
   // A slot whose length follows the speech: the rest of the video moves with the new clip (8 s in place of 3 s).
   await clip(page, 'c1').click({ button: 'right' });
-  await expect(page.getByTestId('clip-menu-slot-fit')).toHaveText('Length follows the speech');
+  await expect(page.getByTestId('clip-menu-slot-fit')).toHaveText('Make its length follow the speech');
   await shot(page, 'slots-3-menu');
   await page.getByTestId('clip-menu-slot-fit').click();
   await clip(page, 'c1').click({ button: 'right' });

@@ -496,11 +496,20 @@ function clipExtras(c: Check, o: Record<string, unknown>, at: string, clip: Omit
   if (o.keep !== undefined && c.bool(o.keep, `${at}.keep`)) clip.keep = true;
   // A template's slot (core/slots.ts).
   if (o.slot !== undefined) {
-    const s = c.obj(o.slot, `${at}.slot`, { required: ['fit'], optional: ['group', 'says', 'speed', 'still'] });
+    const s = c.obj(o.slot, `${at}.slot`, { required: ['fit'], optional: ['group', 'says', 'speed', 'still', 'freeze', 'was'] });
     clip.slot = { fit: c.oneOf(s.fit, `${at}.slot.fit`, ['talk', 'picture'] as const) };
     if (s.speed !== undefined) clip.slot.speed = c.num(s.speed, `${at}.slot.speed`, MIN_SPEED * 0.8, MAX_SPEED * 1.25);
     if (s.group !== undefined) clip.slot.group = c.id(s.group, `${at}.slot.group`);
     if (s.still !== undefined) clip.slot.still = c.id(s.still, `${at}.slot.still`);
+    if (s.freeze !== undefined) clip.slot.freeze = c.id(s.freeze, `${at}.slot.freeze`);
+    if (s.was !== undefined) {
+      const w = c.obj(s.was, `${at}.slot.was`, { required: [], optional: ['muted', 'volume', 'reverse', 'curve'] });
+      clip.slot.was = {};
+      if (w.muted !== undefined && c.bool(w.muted, `${at}.slot.was.muted`)) clip.slot.was.muted = true;
+      if (w.volume !== undefined) clip.slot.was.volume = c.num(w.volume, `${at}.slot.was.volume`, 0, 2);
+      if (w.reverse !== undefined) clip.slot.was.reverse = c.bool(w.reverse, `${at}.slot.was.reverse`);
+      if (w.curve !== undefined) clip.slot.was.curve = parseCurve(w.curve, (m) => c.fail(m), `${at}.slot.was.curve`);
+    }
     if (s.says !== undefined) clip.slot.says = cleanNotes(c.str(s.says, `${at}.slot.says`, SLOT_SAYS_MAX));
   }
 }

@@ -954,12 +954,17 @@ export interface CutroomApi {
   newFromTemplate(template: string): Promise<{ template: string; note: string }>;
   /**
    * Puts the person's own files in slots of the template (read_project lists them under "slots").
-   * slots: a slot's number, a clip of it, or a list. media: one file or a list (at most one for each clip).
-   * The look, position, crop and transitions of the slot stay. A "talk" slot takes the length of the file
+   * slots: a slot's number, a clip of it, or a list. media: one file, or a list: one for each slot, in
+   * timeline order (for one slot of fast cuts: up to one for each clip).
+   * The look, position, crop and mix of the slot stay; a file of another shape is cropped to fill the
+   * picture when the example did (look at it: setFrame moves the crop); a crossfade gets shorter when the
+   * file has no footage before its in point. A "talk" slot takes the length of the file
    * (or of in to out, in the FILE's time) and everything after it moves; a "picture" slot keeps its length:
    * a file that is too short plays slower (half speed at most), then its last frame holds; a time-lapse slot
    * (4x or faster) plays all of the file, or of in to out, in its length. One file for
-   * several clips gives each clip the next part of it, spread over the whole file (or over in to out).
+   * several clips (not several talk slots) gives each clip the next part of it, spread over the whole file (or over in to out).
+   * A freeze frame after a slot follows it by itself. In a shot split by one, start the next part where the
+   * one before it ended.
    * A filled slot can be filled again. Its old captions go: make new ones with generateCaptions.
    */
   fillSlots(slots: number | ClipRef | (number | ClipRef)[], media: MediaRef | MediaRef[], options?: { in?: Time; out?: Time }): Promise<ClipInfo[]>;

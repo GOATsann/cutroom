@@ -152,7 +152,7 @@ describe('filling a slot', () => {
     expect([clip('end').start, clipEnd(clip('end'))]).toEqual([420, 510]);
     expect(clip('logo').start).toBe(510);
   });
-  it("the example's separate audio and captions go; its look and place stay", () => {
+  it("separate audio stays separate and plays the new file; its look and place stay", () => {
     const { ed, run } = finished();
     run({ type: 'addTrack', track: { id: 'a3', name: 'Voice', kind: 'audio' } });
     run({ type: 'detachAudio', clipId: 'hook', newClipId: 'hookAudio', trackId: 'a3' });
@@ -163,8 +163,9 @@ describe('filling a slot', () => {
     expect(projectSlots(p.doc)[0].fit).toBe('talk');
     p.apply({ type: 'fillSlots', fills: planFills(p.doc, ['hook'], ['mine'], id) }, { author: USER, baseVersion: p.version });
     const hook = p.doc.clips.find((c) => c.id === 'hook')!;
-    expect(p.doc.clips.some((c) => c.id === 'hookAudio')).toBe(false);
-    expect(hook.audioDetached).toBeUndefined();
+    const sound = p.doc.clips.find((c) => c.id === 'hookAudio')!;
+    expect([sound.mediaId, sound.trackId, sound.start, clipEnd(sound), sound.in, sound.linkedTo]).toEqual(['mine', 'a3', 0, 150, 0, 'hook']);
+    expect(hook.audioDetached).toBe(true);
     expect([hook.transform!.scale, hook.filter]).toEqual([0.5, 'warm']);
   });
   it('refuses the template’s own file, a clip that is no slot, and a part the file does not have', () => {

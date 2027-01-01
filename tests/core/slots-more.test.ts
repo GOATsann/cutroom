@@ -15,6 +15,7 @@ import {
   presetCurve,
   projectFromTemplate,
   projectSlots,
+  slotOwner,
   templateFrom,
   validateCommand,
   validateProjectFile,
@@ -76,13 +77,17 @@ describe('slots with more on them', () => {
     }
   });
 
-  it('separate audio, then the same file again with another part: the clip has its sound', () => {
-    const { p, run, clip } = project(finished().ed, [media('mine', 20)]);
+  it('separate audio plays the new file with its mix, in sync, also for another part; a silent file takes it away', () => {
+    const { p, run, clip } = project(finished().ed, [media('mine', 20), media('silent', 20, 'video', {}, false)]);
     run({ type: 'fillSlots', fills: planFills(p.doc, ['hook'], ['mine'], id) });
-    run({ type: 'detachAudio', clipId: 'hook', newClipId: 'mineAudio', trackId: 'a3' });
+    run({ type: 'detachAudio', clipId: 'hook', newClipId: 'voice', trackId: 'a3' });
+    run({ type: 'setClipAudio', clipId: 'voice', volume: 1.6 });
     run({ type: 'fillSlots', fills: planFills(p.doc, ['hook'], ['mine'], id, { in: 30, out: 300 }) });
-    expect(clip('mineAudio')).toBeUndefined();
-    expect(clip('hook').audioDetached).toBeUndefined();
+    expect([clip('voice').in, clip('voice').out, clip('voice').start, clip('voice').volume, clip('hook').audioDetached]).toEqual([30, 300, 0, 1.6, true]);
+    valid(p);
+    run({ type: 'fillSlots', fills: planFills(p.doc, ['hook'], ['silent'], id) });
+    expect([clip('voice'), clip('hook').audioDetached]).toEqual([undefined, undefined]);
+    valid(p);
   });
 
   it('separate audio of a later clip that starts under the slot stays in sync with its picture', () => {
@@ -125,6 +130,8 @@ describe('slots with more on them', () => {
     const { ed } = finished((run, e) => {
       run({ type: 'setSpeedCurve', clipId: 'demo', curve: presetCurve('hero'), ripple: true });
       run({ type: 'freezeFrame', clipId: 'end', at: clipEnd(e.doc.clips.find((c) => c.id === 'end')!) - 1, length: 30, holdClipId: 'frz', restClipId: 'rest' });
+      // (Alone, without the clip it stops: a slot of its own.)
+      run({ type: 'deleteClip', clipId: 'end' });
     });
     const { p, run, clip } = project(ed, [media('photo', 86400, 'image')]);
     for (const [slot, part] of [['demo', {}], ['frz', {}], ['hook', { out: 8 }]] as const) {
@@ -172,5 +179,86 @@ describe('slots with more on them', () => {
     big.apply({ type: 'fillSlots', fills: planFills(big.doc, ['hook'], ['mine'], id) }, { author: USER, baseVersion: big.version });
     expect(performance.now() - t0).toBeLessThan(2500);
     expect(big.doc.clips.find((c) => c.id === 't0')!.start).toBe(460);
+  });
+
+  it('what covers a talk slot still covers it: the picture under it, music that ends with it', () => {
+    const { ed } = finished((run, e, V) => {
+      run({ type: 'addTrack', track: { id: 'v2', name: 'Face', kind: 'video' } });
+      void e;
+      void V;
+      run({ type: 'addClip', clip: { id: 'face', trackId: 'v2', mediaId: 'me', start: 90, in: 30, out: 180 } });
+      run({ type: 'deleteClip', clipId: 'end' });
+      run({ type: 'deleteClip', clipId: 'logo' });
+      run({ type: 'trimClip', clipId: 'song', edge: 'end', delta: -90 });
+    });
+    const { p, run, clip } = project(ed, [media('long', 8), media('short', 3), media('just', 5)]);
+    // The picture under the face has its own file, with nothing left after its end: it plays slower.
+    run({ type: 'fillSlots', fills: planFills(p.doc, ['demo'], ['just'], id) });
+    run({ type: 'fillSlots', fills: planFills(p.doc, ['face'], ['long'], id) });
+    for (const x of ['face', 'demo', 'song']) expect(clipEnd(clip(x)), x).toBe(330);
+    expect([clip('demo').in, clip('demo').out]).toEqual([0, 150]);
+    valid(p);
+    run({ type: 'fillSlots', fills: planFills(p.doc, ['face'], ['short'], id) });
+    for (const x of ['face', 'demo', 'song']) expect(clipEnd(clip(x)), x).toBe(180);
+    valid(p);
+  });
+
+  it('inside a talk slot: a title keeps its length, a sound on the cut stays on the cut', () => {
+    const { ed } = finished((run) => {
+      run({ type: 'addClip', clip: { id: 'name', trackId: 'tx', mediaId: null, text: 'Name', start: 10, in: 0, out: 45 } });
+      run({ type: 'addClip', clip: { id: 'whoosh', trackId: 'fx', mediaId: 'pop', start: 84, in: 0, out: 20 } });
+    });
+    const { p, run, clip } = project(ed, [media('long', 20), media('short', 1)]);
+    run({ type: 'fillSlots', fills: planFills(p.doc, ['hook'], ['long'], id) });
+    expect([clipLength(clip('name')), clip('whoosh').start]).toEqual([45, 594]);
+    run({ type: 'fillSlots', fills: planFills(p.doc, ['hook'], ['short'], id) });
+    expect(clipEnd(clip('name'))).toBeLessThanOrEqual(30);
+    expect(clip('whoosh').start).toBe(24);
+    valid(p);
+  });
+
+  it('a freeze frame after a shot follows the shot: no slot of its own, always the last frame, also after a photo', () => {
+    const { ed } = finished((run) => {
+      run({ type: 'freezeFrame', clipId: 'demo', at: 200, length: 30, holdClipId: 'frz', restClipId: 'rest' });
+    });
+    const { p, run, clip } = project(ed, [media('mine', 20), media('photo', 86400, 'image'), media('one', 1)]);
+    expect(projectSlots(p.doc).flatMap((s) => s.clipIds)).not.toContain('frz');
+    const at = [clip('frz').start, clipLength(clip('frz'))];
+    for (const file of ['mine', 'photo', 'one', 'mine']) {
+      run({ type: 'fillSlots', fills: planFills(p.doc, ['demo'], [file], id) });
+      expect([clip('frz').start, clipLength(clip('frz')), clip('frz').mediaId], file).toEqual([...at, file]);
+      expect(clip('frz').hold, file).toBe(file === 'photo' ? undefined : true);
+      if (file === 'mine') expect(clip('frz').in).toBe(clip('demo').out - 1);
+      if (file === 'one') expect(clip('frz').in).toBe(29);
+      expect(slotOwner(p.doc, 'frz'), file).toBe('demo');
+      valid(p);
+    }
+    expect(p.doc.clips.filter((c) => c.hold)).toHaveLength(1);
+  });
+
+  it('a photo or a silent file does not wipe the settings of the slot; the crossfade into a photo stays', () => {
+    const { ed } = finished((run) => {
+      run({ type: 'setClipAudio', clipId: 'demo', muted: true });
+      run({ type: 'setSpeedCurve', clipId: 'demo', curve: presetCurve('hero'), ripple: true });
+      run({ type: 'setClipTransition', clipId: 'demo', edge: 'in', kind: 'crossfade', length: 10 });
+    });
+    const { p, run, clip } = project(ed, [media('photo', 86400, 'image'), media('silent', 20, 'video', {}, false), media('mine', 20)]);
+    const length = clipLength(clip('demo'));
+    for (const file of ['photo', 'silent', 'mine']) {
+      run({ type: 'fillSlots', fills: planFills(p.doc, ['demo'], [file], id) });
+      expect([clip('demo').transitionIn?.length, clipLength(clip('demo'))], file).toEqual([10, length]);
+      valid(p);
+    }
+    expect([clip('demo').muted, Boolean(clip('demo').curve), clip('demo').slot!.was]).toEqual([true, true, undefined]);
+  });
+
+  it('a landscape file fills a portrait picture, when the example did', () => {
+    const wide = media('wide', 20);
+    wide.probe = { ...wide.probe, width: 1920, height: 1080 };
+    const { p, run, clip } = project(finished().ed, [wide, media('mine', 20)]);
+    run({ type: 'fillSlots', fills: planFills(p.doc, ['demo'], ['wide'], id) });
+    expect(clip('demo').fit).toBe('fill');
+    run({ type: 'fillSlots', fills: planFills(p.doc, ['end'], ['mine'], id) });
+    expect(clip('end').fit).toBeUndefined();
   });
 });

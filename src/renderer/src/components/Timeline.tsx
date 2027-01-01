@@ -101,6 +101,7 @@ import {
   canBeSlot,
   type NoteAnchor,
   type SlotInfo,
+  slotOwner,
 } from '../../../core';
 import { MEDIA_DRAG_TYPE, ProblemLabel, type MediaDragInfo, type MediaProblem } from './MediaBin';
 import { rulerStep, rulerTicks } from './ruler';
@@ -998,7 +999,12 @@ export function Timeline(p: Props) {
   /** The slot each clip belongs to. */
   const slotOf = useMemo(() => new Map((p.slots ?? []).flatMap((s) => s.clipIds.map((id) => [id, s] as const))), [p.slots]);
   /** The slot at a frame of a track (a file dropped there goes in it). */
-  const slotUnder = (trackId: string, f: number) => doc.clips.find((c) => c.trackId === trackId && c.start <= f && f < clipEnd(c) && slotOf.has(c.id))?.id;
+  const slotUnder = (trackId: string, f: number) => {
+    if (!slotOf.size) return undefined;
+    const under = doc.clips.find((c) => c.trackId === trackId && c.start <= f && f < clipEnd(c));
+    const id = under && slotOwner(doc, under.id);
+    return id && slotOf.has(id) ? id : undefined;
+  };
   const commentReq = p.commentRequest;
   useEffect(() => {
     if (!commentReq) return;

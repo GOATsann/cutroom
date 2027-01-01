@@ -21,6 +21,7 @@ import {
   type MediaItem,
   type ProjectFile,
   type TextStyle,
+  slotOwner,
 } from '../core';
 import type { ClipInfo } from './types';
 import { animFromSeconds, animToSeconds, type SavedAnimation } from '../shared/settings';
@@ -137,9 +138,11 @@ export function templateHandlers(c: TemplateContext): Map<string, Handler> {
     const slots = projectSlots(doc);
     if (!slots.length) fail('This project has no template slots (read_project lists them under "slots" in a project made from a template with slots). Use addClip or replaceMedia.');
     const refs = Array.isArray(rawSlots) ? rawSlots : [rawSlots];
+    const text = refs.find((r) => typeof r === 'string' && /^\d{1,4}$/.test(r));
+    if (text !== undefined) fail(`A slot's number is a number, not text: fillSlots(${String(text)}, file).`);
     if (!refs.length) fail('Say which slot: its number in read_project\'s "slots", or a clip of it.');
     const ids = refs.flatMap((r) => {
-      if (typeof r !== 'number') return [c.clipById(r).id];
+      if (typeof r !== 'number') return [slotOwner(doc, c.clipById(r).id)];
       return (slots.find((s) => s.n === r) ?? fail(`There is no slot ${r}. This project has slots 1 to ${slots.length}.`)).clipIds;
     });
     const clipIds = [...new Set(ids)];
@@ -151,7 +154,17 @@ export function templateHandlers(c: TemplateContext): Map<string, Handler> {
     if ((o.in !== undefined || o.out !== undefined) && media.length > 1) fail('in and out pick a part of one file: give one file.');
     if (media.length > clipIds.length) fail(`${media.length} files for ${clipIds.length === 1 ? 'one clip' : `${clipIds.length} clips`}: give at most one file for each.`);
     const part = { ...(o.in !== undefined ? { in: c.t(o.in, 'in') } : {}), ...(o.out !== undefined ? { out: c.t(o.out, 'out') } : {}) };
-    c.run({ type: 'fillSlots', fills: planFills(doc, clipIds, media, () => c.newId(), part) });
+    // Which slots these are, in timeline order (a clip that is given counts as its own).
+    const wanted = refs.length > 1 ? [...new Map(refs.flatMap((r) => (typeof r === 'number' ? slots.filter((s) => s.n === r) : slots.filter((s) => s.clipIds.includes(c.clipById(r).id)))).map((s) => [s.n, s])).values()].sort((x, y) => x.n - y.n) : [];
+    const whole = wanted.length > 1 && wanted.reduce((n, s) => n + s.clipIds.length, 0) === clipIds.length;
+    if (media.length === 1 && wanted.filter((s) => s.fit === 'talk').length > 1) fail('One file in several talk slots would say the same things again. Fill each talk slot on its own with its part of the file: fillSlots(slot, file, { in, out }).');
+    if (whole && media.length === wanted.length) {
+      // As many files as slots: one each, in timeline order (a slot of fast cuts spreads its file over them).
+      c.run({ type: 'fillSlots', fills: wanted.flatMap((s, i) => planFills(doc, s.clipIds, [media[i]], () => c.newId())) });
+    } else {
+      if (whole && media.length > 1 && media.length !== clipIds.length) fail(`${media.length} files for ${wanted.length} slots (${clipIds.length} clips): give one file for each slot, or fill the slots one by one.`);
+      c.run({ type: 'fillSlots', fills: planFills(doc, clipIds, media, () => c.newId(), part) });
+    }
     return clipIds.map((id) => c.clipOut(id));
   });
   h.set('getTemplateNotes', () => c.doc().kit?.notes ?? '');

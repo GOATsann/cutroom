@@ -288,7 +288,7 @@ export function ExportDialog({ doc, state, onStart, onCancel, onOpen, onClose, s
   let footStatus: ReactNode = emptySlots.length ? (
     <div className="export-foot-line" role="status" data-testid="export-empty-slots">
       <CircleAlert size={16} strokeWidth={2} className="tone-warning" aria-hidden />
-      <span className="export-foot-text">{SLOTS.exportEmpty(emptySlots.map((e) => slotName(e.slot)))}</span>
+      <span className="export-foot-text">{SLOTS.exportEmpty(emptySlots.map((e) => slotName(e.slot)), timelines.length > 1 && new Set(emptySlots.map((e) => e.timeline)).size === 1 ? timelines.find((t) => t.id === emptySlots[0].timeline)?.name : undefined)}</span>
       {onShowSlot && (
         <Button size="sm" variant="secondary" onClick={() => onShowSlot(emptySlots[0].slot, emptySlots[0].timeline)} testId="export-show-slot">
           {SLOTS.exportShow}

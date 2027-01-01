@@ -27,6 +27,10 @@ export interface Slot {
   speed?: number;
   /** The freeze frame a fill made after this clip, because the file was too short: the next fill takes it away. */
   still?: string;
+  /** The template's freeze frame after this clip, while it shows a photo (a photo has no frames to freeze). */
+  freeze?: string;
+  /** Settings a photo or a silent file can't have, kept for the next file. */
+  was?: Pick<Clip, 'muted' | 'volume' | 'reverse' | 'curve'>;
 }
 
 export const SLOT_SAYS_MAX = 200;
@@ -73,20 +77,49 @@ export function canBeSlot(clip: Pick<Clip, 'mediaId' | 'trackId'>, kinds: Readon
   return Boolean(m && m.kind !== 'audio' && !m.animation);
 }
 
-/** The freeze frames that belong to a slot (its file was too short), by id: they are not slots themselves. */
+/** The freeze frames that belong to the clip before them, by id: they follow it and are not slots themselves. */
 export function slotStills(doc: Pick<Doc, 'clips'>): Set<string> {
   const byId = new Map(doc.clips.map((c) => [c.id, c]));
+  const byStart = new Map(doc.clips.filter((c) => c.hold).map((c) => [`${c.trackId} ${c.start}`, c]));
   const out = new Set<string>();
   for (const c of doc.clips) {
-    const s = c.slot?.still ? byId.get(c.slot.still) : undefined;
-    if (s && isStillOf(c, s)) out.add(s.id);
+    if (!c.mediaId || c.hold) continue;
+    const made = c.slot?.still ? byId.get(c.slot.still) : undefined;
+    const own = made && isStillOf(c, made) ? made : undefined;
+    if (own) out.add(own.id);
+    const next = c.slot?.freeze ? byId.get(c.slot.freeze) : byStart.get(`${c.trackId} ${clipEnd(own ?? c)}`);
+    if (next && isFreezeOf(c, own, next)) out.add(next.id);
   }
   return out;
+}
+
+/**
+ * Is this the template's own freeze frame of the clip before it: the same file, stopped where the clip
+ * stops? It gets the last frame of every file the slot gets. (`still`: the one a fill made in between.)
+ * With a photo in the slot it is that photo.
+ */
+export function isFreezeOf(clip: Clip, still: Clip | undefined, next: Clip): boolean {
+  if (clip.hold || next.keep || next.trackId !== clip.trackId || next.mediaId !== clip.mediaId || next.start !== clipEnd(still ?? clip)) return false;
+  if (!next.hold) return clip.slot?.freeze === next.id;
+  const last = still ? still.in : clip.reverse ? clip.in : clip.out - 1;
+  return Math.abs(next.in - last) <= Math.ceil(clipSpeed(clip)) + 1;
 }
 
 /** Is this freeze frame still the end of that slot (nobody moved it, gave it another file or pinned it)? */
 export function isStillOf(slot: Clip, still: Clip): boolean {
   return slot.slot?.still === still.id && Boolean(still.hold) && !still.slot && !still.keep && still.trackId === slot.trackId && still.mediaId === slot.mediaId && still.start === clipEnd(slot);
+}
+
+/** The slot a clip belongs to: itself, or for a freeze frame at a slot's end the slot before it. */
+export function slotOwner(doc: Pick<Doc, 'clips' | 'kit'>, clipId: string): string {
+  const clip = doc.clips.find((c) => c.id === clipId);
+  if (!clip || clip.slot || !clip.mediaId || !doc.kit?.template) return clipId;
+  const owner = doc.clips.find((c) => {
+    if (!isSlot(c) || c.trackId !== clip.trackId || c.start >= clip.start) return false;
+    const made = c.slot!.still ? doc.clips.find((s) => isStillOf(c, s)) : undefined;
+    return made?.id === clip.id || isFreezeOf(c, made, clip);
+  });
+  return owner?.id ?? clipId;
 }
 
 /** What the example says between its in and out points, or null when nobody is heard speaking. */
@@ -173,7 +206,7 @@ export function slotsFor(doc: Doc): Map<string, Slot> {
     // (A slot that got another file has other words, or none: never the old ones.)
     const says = said ? shorten(said) : media.get(c.mediaId!)?.fromTemplate || !doc.kit?.template ? c.slot?.says : undefined;
     const fit = c.slot && !c.slot.group ? c.slot.fit : says ? 'talk' : 'picture';
-    out.set(c.id, { fit, ...(says ? { says } : {}), ...(c.slot?.still && stills.has(c.slot.still) ? { still: c.slot.still } : {}) });
+    out.set(c.id, { fit, ...(says ? { says } : {}), ...(c.slot?.still && stills.has(c.slot.still) ? { still: c.slot.still } : {}), ...(c.slot?.freeze && stills.has(c.slot.freeze) ? { freeze: c.slot.freeze } : {}) });
   }
   return out;
 }
@@ -266,7 +299,7 @@ export function projectSlots(doc: Pick<Doc, 'clips' | 'media' | 'kit' | 'tracks'
       open.empty ||= empty;
       continue;
     }
-    const info: SlotInfo = { n: out.length + 1, clipIds: [c.id], fit: slot.fit, start: c.start, length: clipLength(c), empty, ...(slot.group ? { group: slot.group } : {}), ...(slot.says ? { says: slot.says } : {}) };
+    const info: SlotInfo = { n: out.length + 1, clipIds: [c.id], fit: slot.fit, start: c.start, length: clipLength(c), empty, ...(slot.group ? { group: slot.group } : {}), ...(slot.says && empty ? { says: slot.says } : {}) };
     out.push(info);
     if (slot.group) byGroup.set(slot.group, info);
   }
