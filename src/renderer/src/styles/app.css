@@ -2025,6 +2025,28 @@ textarea.input {
   align-items: center;
   padding: 0 var(--space-2) 0 var(--space-4);
   background: var(--surface-1);
+  container-type: inline-size;
+  white-space: nowrap;
+}
+.tp-ends {
+  display: contents;
+}
+/* A narrow preview (side panels open): the bar stays on one line and its buttons stay in it. What the
+   timecode's tooltip also says goes first, then the jumps to the ends (Home and End keys). */
+@container (max-width: 500px) {
+  .tp-frame {
+    display: none;
+  }
+}
+@container (max-width: 440px) {
+  .tp-length {
+    display: none;
+  }
+}
+@container (max-width: 330px) {
+  .tp-ends {
+    display: none;
+  }
 }
 .tp-left {
   display: flex;
