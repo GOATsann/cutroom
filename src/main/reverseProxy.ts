@@ -107,6 +107,8 @@ function run(tool: string, args: string[], deadline: number, signal?: AbortSigna
   });
 }
 
+let workCount = 0;
+
 /**
  * Render (or reuse) the reversed proxy for a source range in `dir`. Returns its
  * path, or null if ffmpeg is missing, the range is too long, or it failed or
@@ -128,7 +130,8 @@ export async function makeReverseProxy(r: ReverseRequest, dir: string, chunkSeco
     }
     return target;
   }
-  const work = `${target}.parts`;
+  // A folder of its own: a cancelled copy of the same clip may still be cleaning up when a new one starts.
+  const work = `${target}.${(workCount += 1)}.parts`;
   rmSync(work, { recursive: true, force: true });
   mkdirSync(work, { recursive: true });
   const deadline = Date.now() + TIMEOUT_MS + ((r.out - r.in) / r.fps) * TIMEOUT_PER_SECOND_MS;

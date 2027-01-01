@@ -138,6 +138,9 @@ test('chat panel: a Claude session (mocked SDK) edits live, with cards, undo, st
   await page.getByTestId('chat-send').click();
   await expect(page.getByTestId('chat-status')).toHaveText('Working');
   await expect(page.getByTestId('chat-stop')).toBeVisible();
+  // Busy shows right under the newest message, in view.
+  await expect(page.getByTestId('chat-busy')).toBeInViewport();
+  await shot(page, 'chat-busy');
   // Enter while Claude works queues the message: it leaves the box and waits under the chat.
   const queued = page.getByTestId('chat-queued');
   await expect(page.getByTestId('chat-send')).toHaveCount(0);
@@ -158,6 +161,7 @@ test('chat panel: a Claude session (mocked SDK) edits live, with cards, undo, st
   await shot(page, 'm2-07-chat-working-dark');
   // Stop: nothing goes by itself; the messages come back to the box, before what is typed.
   await page.getByTestId('chat-stop').click();
+  await expect(page.getByTestId('chat-busy')).toHaveCount(0);
   await expect(page.getByTestId('chat-status')).toHaveText('Idle');
   await expect(page.getByTestId('chat-send')).toBeVisible();
   await expect(page.getByTestId('chat-error')).toHaveCount(0);

@@ -631,6 +631,13 @@ export function App() {
       if (!m || mediaProblems.has(m.path)) continue;
       needed.add(reverseKey(m.path, c.in, c.out));
     }
+    // A copy another timeline uses goes on while you look at this one (a long clip takes a minute or more).
+    for (const t of allTimelines(doc)) {
+      for (const c of t.data.clips) {
+        const m = c.reverse && c.mediaId ? doc.media.find((x) => x.id === c.mediaId) : undefined;
+        if (m && !mediaProblems.has(m.path)) needed.add(reverseKey(m.path, c.in, c.out));
+      }
+    }
     // Copies no clip needs any more (trimmed, un-reversed, deleted): release them.
     for (const [key, req] of reverseRequests.current) {
       if (needed.has(key)) continue;
@@ -648,15 +655,20 @@ export function App() {
       if (!m || mediaProblems.has(m.path)) continue;
       const key = reverseKey(m.path, c.in, c.out);
       if (reverseState.has(key) || reverseRequests.current.has(key)) continue;
-      reverseRequests.current.set(key, [m.path, c.in, c.out, doc.settings.fps]);
+      const req: [string, number, number, number] = [m.path, c.in, c.out, doc.settings.fps];
+      reverseRequests.current.set(key, req);
       setReverseState((prev) => new Map(prev).set(key, 'pending'));
+      // A released request ends as "no copy": that is not a failure, and never the answer to a newer request.
+      const done = (v: string) => {
+        if (reverseRequests.current.get(key) === req) setReverseState((prev) => new Map(prev).set(key, v));
+      };
       void window.cutroom
-        .reverseProxy(m.path, c.in, c.out, doc.settings.fps)
-        .then((proxy) => setReverseState((prev) => new Map(prev).set(key, proxy ?? 'failed')))
-        .catch(() => setReverseState((prev) => new Map(prev).set(key, 'failed')));
+        .reverseProxy(...req)
+        .then((proxy) => done(proxy ?? 'failed'))
+        .catch(() => done('failed'));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc.clips, doc.media, mediaProblems]);
+  }, [doc.clips, doc.timelines, doc.media, mediaProblems]);
   /**
    * Sped-up preview copies (shared/retime.ts): clips faster than 4x or with a speed curve.
    * By retimeKey: the copy's path when ready, 'pending' while it renders, 'failed'. Until it is ready
@@ -720,7 +732,7 @@ export function App() {
       if (retimeRequests.current.has(key)) continue;
       retimeRequests.current.set(key, req);
       setRetimeState((prev) => new Map(prev).set(key, 'pending'));
-      const done = (v: string) => setRetimeState((prev) => (retimeRequests.current.has(key) ? new Map(prev).set(key, v) : prev));
+      const done = (v: string) => setRetimeState((prev) => (retimeRequests.current.get(key) === req ? new Map(prev).set(key, v) : prev));
       void window.cutroom
         .retimeProxy(...req)
         .then((proxy) => done(proxy ?? 'failed'))

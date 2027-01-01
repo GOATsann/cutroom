@@ -122,6 +122,8 @@ function run(tool: string, args: string[], deadline: number, signal?: AbortSigna
   });
 }
 
+let workCount = 0;
+
 /**
  * Render (or reuse) the sped-up copy for a request in `dir`. Returns its path, or null when ffmpeg is
  * missing, the source is too long, or it failed, timed out or was cancelled (the clip then plays the
@@ -142,7 +144,8 @@ export async function makeRetimeProxy(r: RetimeRequest, dir: string, signal?: Ab
     }
     return target;
   }
-  const work = `${target}.parts`;
+  // (A folder of its own, as in reverseProxy.ts.)
+  const work = `${target}.${(workCount += 1)}.parts`;
   rmSync(work, { recursive: true, force: true });
   mkdirSync(work, { recursive: true });
   try {

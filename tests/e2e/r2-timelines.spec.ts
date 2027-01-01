@@ -324,3 +324,52 @@ test('each timeline keeps its own view: zoom and scroll on Main, Fit on another 
   await expect.poll(leftNow).toBeCloseTo(mainLeft, 0);
   expect(errors).toEqual([]);
 });
+
+test('a reversed clip keeps getting ready while you look at another timeline, and a canceled copy is not a failed one', async () => {
+  const { path, clips } = await makeTalkProject('r2-reverse');
+  const { app, page, errors } = await openSaved('r2-reverse', path, clips);
+  // A copy that takes long: it only ends when it is let go, with no file, as a canceled one does.
+  await app.evaluate(({ ipcMain }) => {
+    const g = globalThis as unknown as { asked: number; released: number };
+    g.asked = 0;
+    g.released = 0;
+    let end: ((v: null) => void)[] = [];
+    ipcMain.removeHandler('media:reverseProxy');
+    ipcMain.removeHandler('media:releaseReverseProxy');
+    ipcMain.handle('media:reverseProxy', () => {
+      g.asked += 1;
+      return new Promise<null>((r) => end.push(r));
+    });
+    ipcMain.handle('media:releaseReverseProxy', () => {
+      g.released += 1;
+      // (Late, as a stopped ffmpeg is: a newer request may be waiting by then.)
+      const now = end;
+      end = [];
+      setTimeout(() => now.forEach((r) => r(null)), 300);
+    });
+  });
+  const counts = () => app.evaluate(() => { const g = globalThis as unknown as { asked: number; released: number }; return [g.asked, g.released]; });
+  const note = page.getByTestId('preparing-reverse');
+  await page.locator('[data-testid=clip][data-clip-id="c1"]').click({ button: 'right' });
+  await page.getByTestId('clip-menu-reverse').click();
+  await page.getByTestId('ruler').click({ position: { x: 8, y: 8 } });
+  await expect(note).toContainText('Preparing');
+
+  // Another timeline and back: the same copy, still on its way.
+  await page.getByTestId('timeline-add').click();
+  await expect(tab(page, 'Timeline 2')).toHaveAttribute('aria-selected', 'true');
+  await page.waitForTimeout(600);
+  await tab(page, 'Main').click();
+  await expect(note).toContainText('Preparing');
+  expect(await counts()).toEqual([1, 0]);
+
+  // Undo lets it go; Redo asks again. The first one's late end does not count for the second.
+  await page.keyboard.press(`${mod}+z`);
+  await expect(note).toHaveCount(0);
+  await page.keyboard.press(`${mod}+Shift+z`);
+  await expect(note).toContainText('Preparing');
+  await page.waitForTimeout(800);
+  await expect(note).toContainText('Preparing');
+  expect(await counts()).toEqual([2, 1]);
+  expect(errors).toEqual([]);
+});

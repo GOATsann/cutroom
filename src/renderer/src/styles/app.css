@@ -5193,6 +5193,38 @@ button.clip-id:hover {
   position: static;
 }
 
+/* Busy, under the newest message: a small breathing sparkle and one or two words with a light moving over them. */
+.chat-busy {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 20px;
+  color: var(--fg-3);
+  font-size: var(--text-sm);
+}
+.chat-busy .chat-av {
+  width: 18px;
+  height: 18px;
+}
+.chat-busy:not(.waiting) .chat-busy-text {
+  background: linear-gradient(90deg, var(--fg-3) 35%, var(--fg) 50%, var(--fg-3) 65%) 100% 0 / 300% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  animation: busy-sweep 2.2s linear infinite;
+}
+@keyframes busy-sweep {
+  to {
+    background-position: 0 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-busy:not(.waiting) .chat-busy-text {
+    animation: none;
+    background: none;
+    color: inherit;
+  }
+}
 /* The agent is working but nothing new has arrived: its sparkle breathes (none with reduced motion). */
 .chat-av.thinking svg {
   animation: sparkle-breathe 1.6s var(--ease-in-out) infinite;

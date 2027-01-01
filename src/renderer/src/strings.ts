@@ -1080,6 +1080,13 @@ export const CHAT_STOPPED = 'You stopped Claude.';
 /** The status chip while Claude's helper agents work. */
 export const CHAT_HELPERS = (n: number) => (n === 1 ? '1 helper works' : `${n} helpers work`);
 
+/** The line under the newest message while Claude is busy. */
+export const CHAT_BUSY_LINE = {
+  thinking: 'Thinking…',
+  working: 'Working…',
+  waiting: 'Waiting for your answer',
+};
+
 /** A message written while Claude works: it waits under the chat and goes when Claude is done. */
 export const CHAT_QUEUE = {
   queued: 'Queued',
