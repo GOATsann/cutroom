@@ -568,13 +568,16 @@ export async function makeAppleFramesCopy(job: AppleFramesCopyJob): Promise<'ok'
         next += 1;
         // (The last picture: one frame's length past it.)
         const end = pts[i + 1] ?? pts[i] + Math.max(1, i > 0 ? pts[i] - pts[i - 1] : 1);
-        const said = await quick(job.helper.path, [job.path, file(i), ...size, 'range', String(pts[i]), String(end), scale], ac.signal);
+        // With the picture before it: on some Macs (seen on macOS 15) Apple's engine makes the first
+        // picture of a run brighter than all the others. The join keeps that one out of sight.
+        const from = Math.max(0, i - 1);
+        const said = await quick(job.helper.path, [job.path, file(i), ...size, 'range', String(pts[from]), String(end), scale], ac.signal);
         if (ac.signal.aborted) return;
-        // The one picture, at its own time in the file (the helper says it to the millisecond), or no copy.
+        // Just these, from their own time in the file (the helper says it to the millisecond), or no copy.
         const at = said?.map(appleProgressSeconds).find((v) => v !== null);
-        const one = said?.some((l) => l.startsWith('done frames 1 ')) && typeof at === 'number';
-        if (!one || Math.abs(at - pts[i] / Number(scale)) > 0.0011) {
-          failed = one ? 'one of its frames came back at another time' : 'the helper could not convert one of its frames';
+        const right = said?.some((l) => l.startsWith(`done frames ${i - from + 1} `)) && typeof at === 'number';
+        if (!right || Math.abs(at - pts[from] / Number(scale)) > 0.0011) {
+          failed = right ? 'one of its frames came back at another time' : 'the helper could not convert one of its frames';
           ac.abort();
           return;
         }
@@ -592,11 +595,12 @@ export async function makeAppleFramesCopy(job: AppleFramesCopyJob): Promise<'ok'
     if (job.signal?.aborted) return 'stopped';
     if (failed) return { failed };
     const all = join(job.workDir, 'joined.h264');
-    for (const i of shown) await appendFile(all, await readFile(raw(i)));
+    // (The file's very first picture has none before it: it stands in for itself.)
+    for (const i of shown) for (let n = i ? 1 : 2; n > 0; n -= 1) await appendFile(all, await readFile(raw(i)));
     const joined = await guarded(ffmpeg, appleJoinArgs(all, job.out, job.fps), `${job.out}.pid`, ac.signal, () => undefined);
     if (job.signal?.aborted) return 'stopped';
     const copy = joined ? await frameTimes(job.out) : null;
-    if (!copy || copy.pts.length !== shown.length) return { failed: `its frames could not be joined (${copy?.pts.length ?? 0} of ${shown.length})` };
+    if (!copy || copy.pts.length !== 2 * shown.length) return { failed: `its frames could not be joined (${copy?.pts.length ?? 0} of ${2 * shown.length})` };
     ok = true;
     return 'ok';
   } finally {
@@ -606,16 +610,18 @@ export async function makeAppleFramesCopy(job: AppleFramesCopyJob): Promise<'ok'
   }
 }
 
-/** One converted frame as a raw H.264 stream (no re-encode). */
+/** One converted frame, after the one before it, as a raw H.264 stream (no re-encode). */
 function rawFrameArgs(file: string, raw: string): string[] {
   return ['-v', 'error', '-nostdin', '-y', '-protocol_whitelist', 'file', '-i', `file:${file}`, '-map', '0:v:0', '-c', 'copy', '-f', 'h264', `file:${raw}`];
 }
 
 /**
- * The raw frames, one after the other (the same encoder and settings), as a video with frame k at
- * k / fps, without re-encoding. A raw stream has no times of its own and a fine time base, which holds
- * any frame rate exactly enough, whatever the file's own time base was.
+ * The raw pairs, one after the other (the same encoder and settings), as a video with frame k at
+ * k / fps, without re-encoding. Both pictures of a pair belong to frame k, the wanted one 4 ticks
+ * (about 3 microseconds) later, so the export's fps filter drops the other. A raw stream has no times
+ * of its own and a fine time base (1/1200000), which holds any frame rate exactly enough, whatever the
+ * file's own time base was.
  */
 function appleJoinArgs(raw: string, out: string, fps: number): string[] {
-  return ['-v', 'error', '-nostdin', '-y', '-framerate', fpsArg(fps), '-f', 'h264', '-protocol_whitelist', 'file', '-i', `file:${raw}`, '-c', 'copy', '-bsf:v', `setts=ts=round(N/((${fpsArg(fps)})*TB))`, '-f', 'mp4', `file:${out}`];
+  return ['-v', 'error', '-nostdin', '-y', '-framerate', fpsArg(fps), '-f', 'h264', '-protocol_whitelist', 'file', '-i', `file:${raw}`, '-c', 'copy', '-bsf:v', `setts=ts=round(floor(N/2)/((${fpsArg(fps)})*TB))+4*mod(N\\,2)`, '-f', 'mp4', `file:${out}`];
 }
