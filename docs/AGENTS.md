@@ -647,6 +647,12 @@ example says), `start`, `length` and `empty`. `fit: "talk"` takes the length of 
 of the video. `fit: "picture"` keeps its length: a short file plays slower (half speed at most), then its last frame
 holds. A time-lapse slot (4x or faster) plays the whole file, or the part you give, in its length. Fast cuts in a row are one slot with several clips; one file is spread over all of them.
 
+When a talk slot changes the length, the rest of the video moves with its end. What covers the whole slot (a
+title card, music, the picture under a talking face) still covers it; what lies inside it keeps its length;
+a sound on the cut stays on the cut. Separate audio stays separate and plays the new file. A freeze frame
+after a slot shows the last frame of the new file by itself. A file of another shape is cropped to fill the
+picture when the example did. A list of slots takes one file for each slot.
+
 | Call | What it does |
 |---|---|
 | `cutroom.fillSlots(slots, media, { in?, out? })` | Puts the person's files in slots (a slot's number, a clip, or a list). `in` and `out` pick a part of the file. |

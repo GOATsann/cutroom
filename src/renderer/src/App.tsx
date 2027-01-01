@@ -3762,7 +3762,7 @@ export function App() {
       >
         {sheet.tool === 'speed' && <SpeedSheet c={sheetCtx} />}
         {sheet.tool === 'freeze' && <FreezeSheet c={sheetCtx} at={frame} onLength={setFreezeLength} onInsert={insertFreeze} />}
-        {sheet.tool === 'replace' && <ReplaceSheet c={sheetCtx} slot={slots.find((s) => s.clipIds.includes(sheetCtx.clip.id))} candidates={replaceCandidates} onPick={replaceWith} onChooseFile={(m) => void replaceFromFile(m)} />}
+        {sheet.tool === 'replace' && <ReplaceSheet c={sheetCtx} slot={slots.find((s) => s.clipIds.includes(slotOwner(doc, sheetCtx.clip.id)))} candidates={replaceCandidates} onPick={replaceWith} onChooseFile={(m) => void replaceFromFile(m)} />}
         {sheet.tool === 'position' && <PositionSheet c={sheetCtx} />}
         {sheet.tool === 'crop' && <CropSheet aspect={cropAspect} onAspect={chooseAspect} onDone={applyCrop} size={cropSize} c={sheetCtx} />}
         {sheet.tool === 'background' && <BackgroundSheet c={sheetCtx} />}
