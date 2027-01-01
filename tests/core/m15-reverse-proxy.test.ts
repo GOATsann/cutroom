@@ -22,6 +22,10 @@ describe('reversed proxies', () => {
     const args = reverseChunkArgs('/a/b.mp4', 30, 60, 30, '/tmp/o.mp4');
     expect(args[args.indexOf('-i') + 1]).toBe('file:/a/b.mp4');
     expect(args).toContain('-an');
+    // The preview's copy is made small before it is reversed (a chunk of 4K frames would fill the memory).
+    const vf = args[args.indexOf('-vf') + 1];
+    expect(vf.indexOf('scale=')).toBeGreaterThan(-1);
+    expect(vf.indexOf('scale=')).toBeLessThan(vf.indexOf('reverse'));
     const base = { path: '/a/b.mp4', stamp: '1-2', in: 30, out: 60, fps: 30 };
     expect(reverseProxyName(base)).toBe(reverseProxyName({ ...base }));
     expect(reverseProxyName(base)).not.toBe(reverseProxyName({ ...base, out: 61 }));

@@ -162,7 +162,8 @@ describe.skipIf(!ffmpeg || !ffprobe)('HDR footage through ffmpeg', () => {
     const hdr = { encoder: SOFTWARE_HDR_ENCODER };
     const preview = reverseChunkArgs('/in.mov', 0, 30, 30, '/out.mp4', false, null, toneMap);
     const vf = preview[preview.indexOf('-vf') + 1];
-    expect(vf).toContain(`reverse,${toneMapFilters(toneMap.path, { shortSide: 540 }).join(',')}`);
+    // (Small first: `reverse` holds the whole chunk in memory.)
+    expect(vf).toContain(`${toneMapFilters(toneMap.path, { shortSide: 540 }).join(',')},format=yuv420p,reverse`);
     expect(preview).toEqual(expect.arrayContaining(['-c:v', 'libx264', '-pix_fmt', 'yuv420p', ...toneMap.global]));
     const master = reverseChunkArgs('/in.mov', 0, 30, 30, '/out.mp4', true, hdr, toneMap);
     expect(master.join(' ')).not.toMatch(/tonemap|libplacebo|zscale/);

@@ -4673,6 +4673,9 @@ button.h-row {
 .seg.presets .btn {
   font-family: var(--font-mono);
 }
+.replace-search {
+  margin-bottom: var(--space-2);
+}
 .replace-list {
   display: flex;
   flex-direction: column;

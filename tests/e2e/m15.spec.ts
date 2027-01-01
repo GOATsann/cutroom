@@ -194,7 +194,17 @@ test('2. ripple delete, close gaps, slip and replace', async () => {
   await page.getByTestId('clip-menu-replace').click();
   // Replace… opens its sheet: pick the file from Media; the clip keeps its length.
   await page.getByTestId('replace-from-media').click(); // (a page of the sheet)
-  await page.locator('[data-testid=replace-media]').filter({ hasText: 'bars' }).click();
+  // The page opens in its search field: a word with no match says so, Escape empties it, Enter takes the first match.
+  const find = page.getByTestId('replace-search');
+  await expect(find).toBeFocused();
+  await find.fill('zzz');
+  await expect(page.getByTestId('replace-no-match')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(find).toHaveValue('');
+  await page.keyboard.type('BARS 3s');
+  await expect(page.getByTestId('replace-media')).toHaveCount(1);
+  await shot(page, 'm15-2b-replace-search');
+  await page.keyboard.press('Enter');
   d = await doc(page);
   const barsId = d.media.find((m) => m.name.startsWith('bars'))!.id;
   expect(d.clips.find((x) => x.id === b)).toMatchObject({ mediaId: barsId, start: 80 });
