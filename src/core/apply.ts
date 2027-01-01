@@ -2848,10 +2848,12 @@ function followSlot(doc: Doc, slotId: string, start: number, oldEnd: number, new
     const own = clipLength(c);
     const file = c.mediaId ? media.get(c.mediaId) : undefined;
     const sound = file?.kind === 'audio';
-    if (c.start <= start && end >= oldEnd) {
-      const long = own + by;
+    const speed = info?.slowed?.[c.id];
+    // It covered the slot until an earlier fill was too long for it even at its slowest: it still covers it.
+    const ranOut = speed !== undefined && end < oldEnd && file !== undefined && clipSpeed(c) <= SLOT_SLOWEST * 1.02 && c.out >= mediaFrames(file.probe.durationSec, doc.settings.fps) - 1;
+    if (c.start <= start && (end >= oldEnd || ranOut)) {
+      const long = ranOut ? newEnd - c.start : own + by;
       // At its own speed again first, when an earlier fill slowed it down.
-      const speed = info?.slowed?.[c.id];
       const frames0 = c.out - c.in;
       const b = speed && !c.curve && !c.hold ? { ...c, length: Math.max(1, Math.round(frames0 / speed)), speed } : c;
       if (long <= clipLength(b) || !file || file.kind === 'image' || c.hold) {

@@ -192,7 +192,7 @@ describe('slots with more on them', () => {
       run({ type: 'deleteClip', clipId: 'logo' });
       run({ type: 'trimClip', clipId: 'song', edge: 'end', delta: -90 });
     });
-    const { p, run, clip } = project(ed, [media('long', 8), media('short', 3), media('just', 5)]);
+    const { p, run, clip } = project(ed, [media('long', 8), media('short', 3), media('just', 5), media('huge', 30)]);
     // The picture under the face has its own file, with nothing left after its end: it plays slower.
     run({ type: 'fillSlots', fills: planFills(p.doc, ['demo'], ['just'], id) });
     run({ type: 'fillSlots', fills: planFills(p.doc, ['face'], ['long'], id) });
@@ -205,6 +205,15 @@ describe('slots with more on them', () => {
     expect(clipSpeed(clip('demo'))).toBe(1);
     run({ type: 'fillSlots', fills: planFills(p.doc, ['face'], ['long'], id, { out: 150 }) });
     expect([clipEnd(clip('demo')), clipSpeed(clip('demo'))]).toEqual([240, 1]);
+    // Also after a fill so long that it ran out at its slowest (a whole recording first, then the good part of it).
+    run({ type: 'fillSlots', fills: planFills(p.doc, ['face'], ['huge'], id) });
+    expect(clipEnd(clip('demo'))).toBeLessThan(clipEnd(clip('face')));
+    run({ type: 'fillSlots', fills: planFills(p.doc, ['face'], ['huge'], id, { out: 156 }) });
+    expect([clipEnd(clip('demo')), clipEnd(clip('face'))]).toEqual([246, 246]);
+    expect(clipSpeed(clip('demo'))).toBeGreaterThan(0.95);
+    run({ type: 'fillSlots', fills: planFills(p.doc, ['face'], ['huge'], id, { out: 120 }) });
+    expect([clipEnd(clip('demo')), clipSpeed(clip('demo'))]).toEqual([210, 1]);
+    valid(p);
     valid(p);
   });
 
