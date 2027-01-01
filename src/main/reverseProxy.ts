@@ -59,6 +59,8 @@ export function reverseProxyName(r: ReverseRequest): string {
 
 /** Two kept frames further apart than this (in seconds) are read on their own: seeking is faster than decoding what lies between. */
 const SPARSE_GAP_SECONDS = 1;
+/** So many chunks of a sparse copy are read at once (most of each is decoding up to the frame wanted). */
+const SPARSE_AT_ONCE = 3;
 
 /**
  * The chunks a sparse copy is made from: kept source frames in rising order, at most `size` together
@@ -76,9 +78,9 @@ export function sparseChunks(frames: readonly number[], size: number, fps: numbe
 
 /**
  * ffmpeg arguments for one reversed chunk: source frames [a, b) at `fps`, backwards, without sound.
- * With `only`, just those of them (rising), one after the other.
+ * With `only`, just those of them (rising), one after the other. `chip`: a Mac's video chip decodes.
  */
-export function reverseChunkArgs(path: string, a: number, b: number, fps: number, outFile: string, master = false, hdr: { encoder: HdrEncoder } | null = null, toneMap: { path: ToneMapPath } | null = null, only: readonly number[] | null = null): string[] {
+export function reverseChunkArgs(path: string, a: number, b: number, fps: number, outFile: string, master = false, hdr: { encoder: HdrEncoder } | null = null, toneMap: { path: ToneMapPath } | null = null, only: readonly number[] | null = null, chip = false): string[] {
   if (!isAbsolute(path) || !isAbsolute(outFile)) throw new Error('ffmpeg needs absolute paths.');
   // The same frames the preview shows and the export reads (export/frames.ts).
   const read = readFrames(a, b, fps);
@@ -105,6 +107,7 @@ export function reverseChunkArgs(path: string, a: number, b: number, fps: number
     ...(sdr ? toneMapGlobal(toneMap!.path) : []),
     '-protocol_whitelist', 'file',
     '-format_whitelist', FORMAT_WHITELIST,
+    ...(chip ? ['-hwaccel', 'videotoolbox'] : []),
     ...read.input,
     '-i', `file:${path}`,
     '-an', '-sn', '-dn',
@@ -167,19 +170,33 @@ export async function makeReverseProxy(r: ReverseRequest, dir: string, chunkSeco
     const chunks: { a: number; b: number; only: number[] | null }[] = [];
     if (r.frames) for (const only of sparseChunks(r.frames, chunk, r.fps)) chunks.push({ a: only[0], b: only[only.length - 1] + 1, only });
     else for (let a = r.in; a < r.out; a += chunk) chunks.push({ a, b: Math.min(r.out, a + chunk), only: null });
-    const parts: string[] = [];
-    for (const [i, { a, b, only }] of chunks.entries()) {
-      const part = join(work, `part-${String(i).padStart(5, '0')}.mp4`);
-      if (!(await run(ffmpeg, reverseChunkArgs(r.path, a, b, r.fps, part, r.quality === 'master', r.hdr ?? null, r.toneMap ?? null, only), deadline, signal))) return null;
-      parts.push(part);
-      progress?.((i + 1) / chunks.length);
-    }
+    const parts = chunks.map((_, i) => join(work, `part-${String(i).padStart(5, '0')}.mp4`));
+    // Chunks of single frames hold little memory, so a few are made at once; whole ranges one by one.
+    const single = r.frames !== undefined && chunks.every((c) => c.only!.length === 1);
+    const make = (i: number, chip: boolean) => {
+      const { a, b, only } = chunks[i];
+      return run(ffmpeg, reverseChunkArgs(r.path, a, b, r.fps, parts[i], r.quality === 'master', r.hdr ?? null, r.toneMap ?? null, only, chip), deadline, signal);
+    };
+    let next = 0;
+    let made = 0;
+    let ok = true;
+    const worker = async () => {
+      while (ok && next < chunks.length) {
+        const i = next;
+        next += 1;
+        // (The chip can't decode every file: then the processor does.)
+        if (!(process.platform === 'darwin' && single && (await make(i, true))) && !(await make(i, false))) ok = false;
+        else progress?.((made += 1) / chunks.length);
+      }
+    };
+    await Promise.all(Array.from({ length: single ? SPARSE_AT_ONCE : 1 }, worker));
+    if (!ok) return null;
     // The last chunk, reversed, comes first.
     const list = join(work, 'list.txt');
     writeFileSync(list, parts.reverse().map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join('\n'));
     const joined = join(work, 'joined.mp4');
-    const ok = await run(ffmpeg, ['-v', 'error', '-nostdin', '-y', '-f', 'concat', '-safe', '0', '-protocol_whitelist', 'file', '-i', `file:${list}`, '-c', 'copy', ...(r.hdr && r.quality !== 'master' ? ['-tag:v', 'hvc1'] : []), '-movflags', '+faststart', `file:${joined}`], deadline, signal);
-    if (!ok) return null;
+    const joinedOk = await run(ffmpeg, ['-v', 'error', '-nostdin', '-y', '-f', 'concat', '-safe', '0', '-protocol_whitelist', 'file', '-i', `file:${list}`, '-c', 'copy', ...(r.hdr && r.quality !== 'master' ? ['-tag:v', 'hvc1'] : []), '-movflags', '+faststart', `file:${joined}`], deadline, signal);
+    if (!joinedOk) return null;
     renameSync(joined, target);
     return target;
   } finally {
