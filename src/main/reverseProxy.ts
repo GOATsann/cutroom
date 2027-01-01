@@ -114,7 +114,7 @@ let workCount = 0;
  * path, or null if ffmpeg is missing, the range is too long, or it failed or
  * timed out. Chunks are reversed one by one and joined last-first.
  */
-export async function makeReverseProxy(r: ReverseRequest, dir: string, chunkSeconds = CHUNK_SECONDS, signal?: AbortSignal): Promise<string | null> {
+export async function makeReverseProxy(r: ReverseRequest, dir: string, chunkSeconds = CHUNK_SECONDS, signal?: AbortSignal, progress?: (share: number) => void): Promise<string | null> {
   const ffmpeg = findTool('ffmpeg');
   if (!ffmpeg || !isAbsolute(r.path) || !(r.out > r.in) || !(r.fps > 0)) return null;
   if ((r.out - r.in) / r.fps > MAX_REVERSE_SECONDS) return null;
@@ -143,6 +143,7 @@ export async function makeReverseProxy(r: ReverseRequest, dir: string, chunkSeco
       const part = join(work, `part-${String(i).padStart(5, '0')}.mp4`);
       if (!(await run(ffmpeg, reverseChunkArgs(r.path, a, b, r.fps, part, r.quality === 'master', r.hdr ?? null, r.toneMap ?? null), deadline, signal))) return null;
       parts.push(part);
+      progress?.((b - r.in) / (r.out - r.in));
     }
     // The last chunk, reversed, comes first.
     const list = join(work, 'list.txt');

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { FRAME_RATES, aspectRatioLabel, evenSize, formatLabel, frameRateChoices, matchSources } from '../../src/renderer/src/aspect';
-import { exportButtonText, exportPercent, exportRunning, fileName } from '../../src/renderer/src/exportStatus';
+import { exportButtonText, exportPercent, exportRunning, exportShare, exportStepText, fileName } from '../../src/renderer/src/exportStatus';
 import { addToast, type ToastItem } from '../../src/renderer/src/toastQueue';
 import type { ExportProgress } from '../../src/shared/export';
 
@@ -25,14 +25,28 @@ describe('an export keeps running with its dialog closed', () => {
     expect(exportPercent(rendering(1, 3))).toBe(33);
     expect(exportPercent(rendering(0, 0))).toBe(0);
     expect(exportPercent(rendering(12, 10))).toBe(100);
-    // Getting ready (and preparing reversed clips) is 0% of the video.
-    expect(exportPercent({ id: 1, state: 'preparing', done: 2, total: 3 })).toBe(0);
+    // Getting ready has no percentage yet; preparing footage has its own.
+    expect(exportPercent({ id: 1, state: 'planning', done: 0, total: 1 })).toBe(0);
+    expect(exportPercent({ id: 1, state: 'preparing', what: 'hdr', done: 60, total: 240 })).toBe(25);
+  });
+
+  it('one file\'s bar never goes back: footage to prepare is the first half', () => {
+    const at = (state: 'preparing' | 'rendering', done: number, more: object = {}): ExportProgress => ({ id: 1, state, done, total: 100, ...more });
+    const steps = [at('preparing', 0, { what: 'reversed' }), at('preparing', 40, { what: 'hdr' }), at('preparing', 100, { what: 'hdr' }), at('preparing', 3, { what: 'effects' }), at('rendering', 0, { prepared: true }), at('rendering', 50, { prepared: true }), at('rendering', 100, { prepared: true })];
+    expect(steps.map(exportShare)).toEqual([0, 0.2, 0.5, 0.5, 0.5, 0.75, 1]);
+    // Nothing to prepare: the video is the whole bar.
+    expect(exportShare(at('rendering', 50))).toBe(0.5);
+    expect(exportShare({ id: 1, state: 'done', path: '/a.mp4', notes: [] })).toBe(0);
   });
 
   it('the Export button says "Exporting 42%" (or "Getting ready" first)', () => {
     expect(exportButtonText({ id: 1, state: 'rendering', done: 42, total: 100 })).toBe('Exporting 42%');
     expect(exportButtonText({ id: 1, state: 'planning', done: 0, total: 1 })).toBe('Getting ready');
-    expect(exportButtonText({ id: 1, state: 'preparing', done: 0, total: 2 })).toBe('Getting ready');
+    expect(exportButtonText({ id: 1, state: 'preparing', what: 'hdr', done: 1, total: 2 })).toBe('Preparing 50%');
+    // The dialog has room to say what is being prepared.
+    expect(exportStepText({ id: 1, state: 'preparing', what: 'hdr', done: 1, total: 2 })).toBe('Converting HDR clips 50%');
+    expect(exportStepText({ id: 1, state: 'preparing', what: 'reversed', done: 1, total: 4 })).toBe('Preparing reversed clips 25%');
+    expect(exportStepText({ id: 1, state: 'rendering', done: 42, total: 100 })).toBe('Exporting 42%');
     expect(fileName('/home/me/Movies/trip.mp4')).toBe('trip.mp4');
     expect(fileName('C:\\Videos\\trip.mp4')).toBe('trip.mp4');
   });

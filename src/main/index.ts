@@ -1540,11 +1540,17 @@ function registerIpc(): void {
     // An SDR export goes where the Export list says (an HDR export uses this computer's encoder, so it stays here).
     const routed = machines && opts.dynamicRange !== 'hdr' ? new RoutedExportTarget(machines, localTarget, { workDir, fps: doc.settings.fps, downloads: join(app.getPath('userData'), 'render-machines', 'downloads'), where: (w) => taskHooks.exportWhere(id, w) }) : null;
     let canceled = false;
+    let prepared = false;
     const go = (signal: AbortSignal) =>
       runExport(
         { doc, options: opts, texts: drawings, outFile, workDir, stamps, enhancedDir: enhancedDirIn(app.getPath('userData')), hdrCopyDir: join(app.getPath('userData'), 'hdr-export-copies'), ...(cutoutMattes ? { cutouts: cutoutMattes } : {}), ...(cutoutProblems ? { cutoutProblems } : {}) },
         routed ?? localTarget,
-        { progress: (state, done, total) => sendExport({ id, state, done, total }) },
+        {
+          progress: (state, done, total, what) => {
+            if (state === 'preparing') prepared = true;
+            sendExport({ id, state, done, total, ...(what ? { what } : {}), ...(prepared ? { prepared } : {}) });
+          },
+        },
         signal,
       );
     // Where it runs is decided before it takes one of this computer's two ffmpeg slots, so an

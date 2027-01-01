@@ -654,7 +654,8 @@ export function App() {
       const m = doc.media.find((x) => x.id === c.mediaId);
       if (!m || mediaProblems.has(m.path)) continue;
       const key = reverseKey(m.path, c.in, c.out);
-      if (reverseState.has(key) || reverseRequests.current.has(key)) continue;
+      // (The requests say what is asked for, never the state: right after a release it can still hold the old copy.)
+      if (reverseRequests.current.has(key)) continue;
       const req: [string, number, number, number] = [m.path, c.in, c.out, doc.settings.fps];
       reverseRequests.current.set(key, req);
       setReverseState((prev) => new Map(prev).set(key, 'pending'));
@@ -1438,7 +1439,10 @@ export function App() {
       setProjectPath(path);
       setSelectedClipIds([]);
       setMarks({ in: null, out: null });
-      setReverseState(new Map()); // ask again: grants are per session
+      // Ask again, also for a clip the last project had too (a copy of it): grants are per session.
+      for (const req of reverseRequests.current.values()) void window.cutroom.releaseReverseProxy(...req).catch(() => undefined);
+      reverseRequests.current.clear();
+      setReverseState(new Map());
       setSelectedCommentId(null);
       setMediaProblems(problems);
       // A project made from a template captions in its template's style by default.

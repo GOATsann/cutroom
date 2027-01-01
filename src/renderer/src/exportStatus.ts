@@ -1,4 +1,5 @@
 import type { ExportProgress } from '../../shared/export';
+import { EXPORTING } from './strings';
 
 /**
  * An export keeps running when its dialog is closed. These say what
@@ -12,15 +13,29 @@ export function exportRunning(p: ExportProgress | null | undefined): p is Runnin
   return p?.state === 'planning' || p?.state === 'preparing' || p?.state === 'rendering';
 }
 
-/** How far it is, 0 to 100 (0 while it gets ready). */
+/** How far the step it is at is, 0 to 100: preparing footage, then writing the video (0 before both). */
 export function exportPercent(p: ExportProgress | null | undefined): number {
-  if (!exportRunning(p) || p.state !== 'rendering' || !(p.total > 0)) return 0;
+  if (!exportRunning(p) || p.state === 'planning' || !(p.total > 0)) return 0;
   return Math.max(0, Math.min(100, Math.round((p.done / p.total) * 100)));
 }
 
-/** The Export button's words while an export runs: "Getting ready", then "Exporting 42%". */
+/** How much of one file is done, 0 to 1: with footage to prepare, that is the first half. */
+export function exportShare(p: ExportProgress | null | undefined): number {
+  if (!exportRunning(p)) return 0;
+  const step = exportPercent(p) / 100;
+  if (p.state === 'preparing') return p.what === 'effects' ? 0.5 : step / 2;
+  return p.prepared ? 0.5 + step / 2 : step;
+}
+
+/** The Export button's words while an export runs: "Getting ready", "Preparing 30%", then "Exporting 42%". */
 export function exportButtonText(p: RunningExport): string {
-  return p.state === 'rendering' ? `Exporting ${exportPercent(p)}%` : 'Getting ready';
+  if (p.state === 'planning') return EXPORTING.gettingReady;
+  return p.state === 'rendering' ? `Exporting ${exportPercent(p)}%` : EXPORTING.preparing(exportPercent(p));
+}
+
+/** The Export dialog's line: the same, and what is being prepared. */
+export function exportStepText(p: RunningExport): string {
+  return p.state === 'preparing' && p.what ? EXPORTING.preparingWhat[p.what](exportPercent(p)) : exportButtonText(p);
 }
 
 /** The file's name without its folder. */
