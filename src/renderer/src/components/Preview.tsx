@@ -163,7 +163,7 @@ export function Preview({ engine, frame, duration, playing, rate, fps, empty, on
       {fullScreen && <FullScrub engine={engine} frame={frame} playing={playing} last={last} onSeek={onSeek} />}
       <div className="transport">
         <div className="tp-left">
-          <LiveTimecode engine={engine} frame={frame} playing={playing} fps={fps} />
+          <LiveTimecode engine={engine} frame={frame} playing={playing} fps={fps} duration={duration} />
           {playing && rate !== 1 && (
             <span className="rate-badge mono" data-testid="play-rate" title="Playback speed (J, K, L)">
               {rate < 0 ? `back ${Math.abs(rate)}×` : `${rate}×`}
@@ -171,7 +171,9 @@ export function Preview({ engine, frame, duration, playing, rate, fps, empty, on
           )}
         </div>
         <div className="tp-mid">
-          <Button icon={SkipBack} label="Go to start" shortcut="Home" onClick={() => onSeek(0)} />
+          <span className="tp-ends">
+            <Button icon={SkipBack} label="Go to start" shortcut="Home" onClick={() => onSeek(0)} />
+          </span>
           <Button icon={ChevronLeft} label="Back one frame" shortcut="Left" onClick={() => onSeek(engine.currentFrame - 1)} />
           <button
             type="button"
@@ -186,10 +188,12 @@ export function Preview({ engine, frame, duration, playing, rate, fps, empty, on
             {playing ? <Pause size={14} fill="currentColor" strokeWidth={0} aria-hidden /> : <Play size={14} fill="currentColor" strokeWidth={0} aria-hidden />}
           </button>
           <Button icon={ChevronRight} label="Forward one frame" shortcut="Right" onClick={() => onSeek(engine.currentFrame + 1)} />
-          <Button icon={SkipForward} label="Go to end" shortcut="End" onClick={() => onSeek(last)} />
+          <span className="tp-ends">
+            <Button icon={SkipForward} label="Go to end" shortcut="End" onClick={() => onSeek(last)} />
+          </span>
         </div>
         <div className="tp-right">
-          <span className="mono fg3" data-testid="duration" title="Timeline length">
+          <span className="mono fg3 tp-length" data-testid="duration" title="Timeline length">
             / {formatTimecode(duration, fps)}
           </span>
           <Button icon={Eye} label={SAFE_ZONES_VIEW.menu} active={safeZones && platforms.length > 0} ariaExpanded={Boolean(viewMenu)} testId="preview-view" onClick={(e) => setViewMenu(viewMenu ? null : e.currentTarget.getBoundingClientRect())} />
@@ -259,15 +263,15 @@ function FullScrub({ engine, frame, playing, last, onSeek }: { engine: PreviewEn
 }
 
 /** The timecode and frame number: while playing they follow the engine themselves (only this re-renders on each frame). */
-function LiveTimecode({ engine, frame, playing, fps }: { engine: PreviewEngine; frame: number; playing: boolean; fps: number }) {
+function LiveTimecode({ engine, frame, playing, fps, duration }: { engine: PreviewEngine; frame: number; playing: boolean; fps: number; duration: number }) {
   const live = usePlayheadValue(engine, (f) => f);
   const f = playing ? live : frame;
   return (
     <>
-      <span className="tc" data-testid="timecode">
+      <span className="tc" data-testid="timecode" title={`Frame ${f}, timeline length ${formatTimecode(duration, fps)}`}>
         {formatTimecode(f, fps)}
       </span>
-      <span className="mono fg3" title="Frame number">
+      <span className="mono fg3 tp-frame" title="Frame number">
         f {f}
       </span>
     </>

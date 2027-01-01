@@ -1,6 +1,6 @@
 import { CAPTION_PRESETS, clipEnd, nextTrackName, planAutoCaptions, type CommandBody, type TranscriptWord } from '../../src/core';
 import { GESTURES, SHORTCUTS, shortcutGuide } from '../../src/renderer/src/shortcuts';
-import { dismissToasts, doc, expect, frame, makeTalkProject, openSaved, seekTo, test } from './helpers';
+import { dismissToasts, doc, expect, frame, makeTalkProject, openSaved, seekTo, shot, test } from './helpers';
 
 /**
  * A drop on a taken spot inserts after that clip;
@@ -189,6 +189,33 @@ test('dragging the playhead (its handle or its line) scrubs: the preview follows
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('range-comment-box')).toHaveCount(0);
   expect((await doc(page)).comments).toHaveLength(before.comments.length);
+  expect(errors).toEqual([]);
+  await app.close();
+});
+
+test('a narrow preview (side panels open): the bar under the picture stays on one line and the full-screen button stays in it', async () => {
+  const saved = await project('m61b-narrow');
+  const { app, page, errors } = await openSaved('m61b-narrow', saved.path, saved.clips);
+  const pane = page.getByTestId('preview-pane');
+  const oneLine = (await page.getByTestId('timecode').boundingBox())!.height;
+  for (const width of [620, 500, 440, 400, 340, 290]) {
+    await pane.evaluate((el, w) => (el.style.width = `${w}px`), width);
+    await expect.poll(async () => Math.round((await pane.boundingBox())!.width)).toBe(width);
+    const box = (await pane.boundingBox())!;
+    for (const id of ['timecode', 'play', 'preview-view', 'full-screen']) {
+      const b = (await page.getByTestId(id).boundingBox())!;
+      expect(b.x, `${id} at ${width}`).toBeGreaterThanOrEqual(box.x);
+      expect(b.x + b.width, `${id} at ${width}`).toBeLessThanOrEqual(box.x + box.width);
+    }
+    expect((await page.getByTestId('timecode').boundingBox())!.height, `at ${width}`).toBe(oneLine);
+    // The length is there on one line, or not at all (the timecode's tooltip says it too).
+    const length = await page.getByTestId('duration').boundingBox();
+    if (length) expect(length.height, `at ${width}`).toBeLessThan(oneLine * 1.5);
+    await shot(page, `m61b-narrow-${width}`);
+  }
+  await expect(page.getByTestId('timecode')).toHaveAttribute('title', /^Frame \d+, timeline length [\d:]+$/);
+  await page.getByTestId('full-screen').click();
+  await expect(pane).toHaveAttribute('data-full', 'true');
   expect(errors).toEqual([]);
   await app.close();
 });
