@@ -412,6 +412,8 @@ export interface AppleExportCopyJob {
   shortSide?: number;
   /** Seconds kept before and after the part (EXPORT_COPY_MARGIN_SEC unless said; 0 when the part already has its margin). */
   marginSec?: number;
+  /** How much of the copy is made, 0 to 1 (about twice a second). */
+  progress?(share: number): void;
   signal?: AbortSignal;
 }
 
@@ -458,6 +460,9 @@ export async function makeAppleExportCopy(job: AppleExportCopyJob): Promise<'ok'
     const args = [job.path, job.out, String(job.shortSide ?? 1000000), String(appleExportBitrate(job.width * job.height * shrink * shrink)), 'range', String(range.from), String(range.to), String(range.scale)];
     const read = await guarded(job.helper.path, args, `${job.out}.pid`, job.signal, (line) => {
       if (line.startsWith('done frames ')) done = true;
+      // (The helper says the time in the file of the frame it wrote.)
+      const at = appleProgressSeconds(line);
+      if (at !== null) job.progress?.(Math.max(0, Math.min(1, (at * range.scale - range.from) / (range.to - range.from))));
     });
     if (job.signal?.aborted) return 'stopped';
     if (!read || !done) return { failed: 'the helper stopped before the end' };

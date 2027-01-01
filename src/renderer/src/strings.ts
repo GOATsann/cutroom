@@ -412,6 +412,13 @@ export const EXPORTING = {
   /** The Export dialog's footer: from the click until the export reports, then before it renders. */
   starting: 'Starting export…',
   gettingReady: 'Getting ready',
+  /** Footage is made ready before the video is written. */
+  preparing: (pct: number) => `Preparing ${pct}%`,
+  preparingWhat: {
+    reversed: (pct: number) => `Preparing reversed clips ${pct}%`,
+    hdr: (pct: number) => `Converting HDR clips ${pct}%`,
+    effects: (pct: number) => `Drawing masks and borders ${pct}%`,
+  },
 } as const;
 
 export const TOASTS = {

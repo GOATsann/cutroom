@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdir, open, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { exactFps, framesToSeconds, timelineDuration, type Doc } from '../../core';
-import type { ExportOptions, TextDrawingMessage } from '../../shared/export';
+import type { ExportOptions, PreparingWhat, TextDrawingMessage } from '../../shared/export';
 import { colorReading, type ColorReading } from '../../shared/colorMatrix';
 import { colorTags } from '../colorTags';
 import { makeReverseProxy } from '../reverseProxy';
@@ -88,7 +88,8 @@ export async function audioKitInputs(doc: Doc, stamps: ReadonlyMap<string, strin
 export type ExportPhase = 'planning' | 'preparing' | 'rendering';
 
 export interface ExportJobEvents {
-  progress(phase: ExportPhase, done: number, total: number): void;
+  /** While footage is prepared, done and total are seconds of footage, over all of it. */
+  progress(phase: ExportPhase, done: number, total: number, what?: PreparingWhat): void;
 }
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
@@ -139,9 +140,41 @@ export async function runExport(input: ExportJobInput, target: RenderTarget, eve
     // Reversed clips play full-quality reversed copies of their source range.
     const reversed = new Map<string, string>();
     const toReverse = doc.clips.filter((c) => c.reverse && !c.hold && c.mediaId);
-    for (const [i, clip] of toReverse.entries()) {
+
+    // On a Mac an SDR export reads HDR clips through Apple's engine, the one that made the preview's
+    // copies (appleCopy.ts), so the export shows what the preview showed: a copy of the part of each
+    // file the timeline uses, in the working folder (deleted with it). Without the helper, or when
+    // a copy fails, libplacebo converts that file as on other systems, and a line says so.
+    const apple = options.dynamicRange === 'sdr' ? (input.apple !== undefined ? input.apple : await findAppleHelper()) : null;
+    if (apple) copies = new HdrCopyCache(input.hdrCopyDir ?? join(workDir, 'sdr'));
+    const hdrMedia = doc.media.filter((m) => m.kind === 'video' && doc.clips.some((c) => c.mediaId === m.id));
+    // Looked up before anything is made, so one meter covers all the footage to prepare. Only the
+    // parts the timeline shows are converted, each kept for the next export (hdrCopies.ts): what a
+    // kept copy holds is read from it; the rest is converted, close parts as one piece.
+    const conversions = new Map<string, { kept: SdrPiece[]; parts: { fromSec: number; toSec: number }[] }>();
+    for (const m of apple && copies ? hdrMedia : []) {
       if (signal.aborted) throw new Error('Export canceled.');
-      events.progress('preparing', i, toReverse.length);
+      const stamp = input.stamps.get(m.path) ?? '';
+      const spans = copySpans(usedSourceRanges(doc, m.id), doc.settings.fps);
+      if (!spans.length || !(await hdrInfo(m.path, stamp))) continue;
+      const source = { path: m.path, stamp, engine: apple!.key };
+      const kept: SdrPiece[] = [];
+      const missing: typeof spans = [];
+      for (const span of spans) {
+        const found = await copies!.find({ source, shortSide: shownShortSide(doc, m, options), ...span });
+        if (!found) missing.push(span);
+        else if (!kept.some((x) => x.path === found.path)) kept.push({ path: found.path, fromSec: found.fromSec, toSec: found.toSec });
+      }
+      conversions.set(m.id, { kept, parts: mergeSpans(missing) });
+    }
+    const secondsOf = (c: { in: number; out: number }) => Math.max(0, c.out - c.in) / doc.settings.fps;
+    const footage = toReverse.reduce((n, c) => n + secondsOf(c), 0) + [...conversions.values()].reduce((n, c) => n + c.parts.reduce((k, p) => k + p.toSec - p.fromSec, 0), 0);
+    let prepared = 0;
+    const preparing = (what: PreparingWhat, now = 0) => events.progress('preparing', Math.min(footage, prepared + now), footage, what);
+
+    for (const clip of toReverse) {
+      if (signal.aborted) throw new Error('Export canceled.');
+      preparing('reversed');
       const m = doc.media.find((x) => x.id === clip.mediaId);
       if (!m || m.kind !== 'video') continue;
       const stamp = input.stamps.get(m.path) ?? '';
@@ -151,7 +184,9 @@ export async function runExport(input: ExportJobInput, target: RenderTarget, eve
         join(workDir, 'reversed'),
         3,
         signal,
+        (share) => preparing('reversed', share * secondsOf(clip)),
       );
+      prepared += secondsOf(clip);
       if (signal.aborted) throw new Error('Export canceled.');
       if (!copy) throw new Error('A reversed clip could not be prepared.');
       reversed.set(clip.id, copy);
@@ -171,10 +206,6 @@ export async function runExport(input: ExportJobInput, target: RenderTarget, eve
     // HDR footage (as ffprobe reads the file now). An SDR export converts it to SDR with THE tone map
     // (tonemap.ts: the call the preview's copy was made with, at the file's own size and with full
     // colour resolution); an HDR export keeps it, and brings everything else up to it.
-    // On a Mac an SDR export reads HDR clips through Apple's engine, the one that made the preview's
-    // copies (appleCopy.ts), so the export shows what the preview showed: a copy of the part of each
-    // file the timeline uses, in the working folder (deleted with it). Without the helper, or when
-    // a copy fails, libplacebo converts that file as on other systems, and a line says so.
     const toneMaps = new Map<string, readonly string[]>();
     let toneMapGlobal: readonly string[] = [];
     const sdrPieces = new Map<string, SdrPiece[]>();
@@ -182,12 +213,9 @@ export async function runExport(input: ExportJobInput, target: RenderTarget, eve
     const sources = new Map<string, HdrTransfer>();
     const hdrNotes: string[] = [];
     const say = input.log ?? logLine;
-    const apple = options.dynamicRange === 'sdr' ? (input.apple !== undefined ? input.apple : await findAppleHelper()) : null;
-    if (apple) copies = new HdrCopyCache(input.hdrCopyDir ?? join(workDir, 'sdr'));
-    const hdrMedia = doc.media.filter((m) => m.kind === 'video' && doc.clips.some((c) => c.mediaId === m.id));
     /** The most pixels of a file whose tone map runs in the segments' graphs (it decides how much memory a segment takes). */
     let toneMapped = 0;
-    for (const [i, m] of hdrMedia.entries()) {
+    for (const m of hdrMedia) {
       if (signal.aborted) throw new Error('Export canceled.');
       const stamp = input.stamps.get(m.path) ?? '';
       const info = await hdrInfo(m.path, stamp);
@@ -198,30 +226,25 @@ export async function runExport(input: ExportJobInput, target: RenderTarget, eve
           const short = shownShortSide(doc, m, options);
           const width = m.probe.width ?? 1920;
           const height = m.probe.height ?? 1080;
-          // Only the parts the timeline shows are converted, each kept for the next export (hdrCopies.ts).
-          const spans = apple && copies ? copySpans(usedSourceRanges(doc, m.id), doc.settings.fps) : [];
-          if (apple && copies && spans.length) {
+          const conversion = conversions.get(m.id);
+          if (apple && copies && conversion) {
             const source = { path: m.path, stamp, engine: apple.key };
-            const pieces: SdrPiece[] = [];
+            const pieces = conversion.kept;
             const keep = (p: SdrPiece) => void (pieces.some((x) => x.path === p.path) || pieces.push({ path: p.path, fromSec: p.fromSec, toSec: p.toSec }));
-            // What a kept copy holds is read from it; the rest is converted, close parts as one piece.
-            const missing: typeof spans = [];
-            for (const span of spans) {
-              const kept = await copies.find({ source, shortSide: short, ...span });
-              if (kept) keep(kept);
-              else missing.push(span);
-            }
-            const parts = mergeSpans(missing);
             let failed: string | null = null;
-            for (const [k, part] of parts.entries()) {
-              events.progress('preparing', i * parts.length + k, hdrMedia.length * parts.length);
+            for (const part of conversion.parts) {
+              const seconds = part.toSec - part.fromSec;
+              preparing('hdr');
               const got = await copies.get(
                 { source, shortSide: short, fromSec: part.fromSec, toSec: part.toSec },
-                (out) => makeAppleExportCopy({ helper: apple, path: m.path, out, fromSec: part.fromSec, toSec: part.toSec, marginSec: 0, width, height, ...(short ? { shortSide: short } : {}), signal }),
+                (out) => makeAppleExportCopy({ helper: apple, path: m.path, out, fromSec: part.fromSec, toSec: part.toSec, marginSec: 0, width, height, ...(short ? { shortSide: short } : {}), progress: (share) => preparing('hdr', share * seconds), signal }),
                 signal,
               );
               if (signal.aborted || got === 'stopped') throw new Error('Export canceled.');
+              prepared += seconds;
               if ('failed' in got) {
+                // (Its other parts are not converted either: the meter counts them as done.)
+                prepared += conversion.parts.slice(conversion.parts.indexOf(part) + 1).reduce((n, p) => n + p.toSec - p.fromSec, 0);
                 failed = got.failed;
                 break;
               }
@@ -277,7 +300,7 @@ export async function runExport(input: ExportJobInput, target: RenderTarget, eve
     if (options.dynamicRange === 'hdr') hdr = { encoder: input.hdrEncoder ?? (await pickHdrEncoder()), sources, luts: await ensureHdrExportLuts(join(workDir, 'hdr')) };
     // Mask and border pictures (only for clips that have them).
     // (Drawn in a worker thread next to the main bundle: export/effectsWorker.ts.)
-    const effects = await prepareEffectRasters(doc, workDir, { signal, progress: (done, total) => events.progress('preparing', done, total), workerPath: join(__dirname, 'effectsWorker.js') });
+    const effects = await prepareEffectRasters(doc, workDir, { signal, progress: (done, total) => events.progress('preparing', done, total, 'effects'), workerPath: join(__dirname, 'effectsWorker.js') });
     // How many segments the target renders side by side: a short timeline is cut into that many pieces.
     const segmentBytes = toneMapped > 2560 * 1440 ? TONEMAP_4K_SEGMENT_BYTES : toneMapped ? TONEMAP_SEGMENT_BYTES : SEGMENT_BYTES;
     const video: StepVideo = { quality: options.quality, encoder: options.encoder ?? 'auto', segmentBytes };

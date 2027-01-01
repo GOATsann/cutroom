@@ -175,14 +175,14 @@ describe.skipIf(!hasSwift || !ffmpeg || !ffprobe)('an SDR export through Apple\'
     expect((await frameTimes(outB))!.pts).toEqual((await frameTimes(b))!.pts);
   }, 300_000);
 
-  const exportWith = async (name: string, apple: AppleHelper | null, lines: string[] = []) => {
+  const exportWith = async (name: string, apple: AppleHelper | null, lines: string[] = [], steps: [string, number, number, string?][] = []) => {
     const out = join(dir, `${name}.mp4`);
     const workDir = join(dir, `work-${name}`);
     const started = Date.now();
     const notes = await runExport(
       { doc: timeline(a, b), options: { ratio: 'project', resolution: 'project', fps: 30, quality: 'high', dynamicRange: 'sdr', captions: 'video' }, texts: [], outFile: out, workDir, stamps: new Map(), apple, log: (l) => lines.push(l) },
       new LocalFfmpegTarget({ timeoutMs: 170_000, stallMs: 120_000 }),
-      { progress: () => undefined },
+      { progress: (...step) => steps.push(step) },
       new AbortController().signal,
     );
     return { out, notes, workDir, seconds: (Date.now() - started) / 1000 };
@@ -195,7 +195,14 @@ describe.skipIf(!hasSwift || !ffmpeg || !ffprobe)('an SDR export through Apple\'
 
   it('the export holds the picture the preview\'s engine makes (under 3 of 255), where libplacebo\'s differs; its copies are gone afterwards', async () => {
     const lines: string[] = [];
-    const apple = await exportWith('apple', helper, lines);
+    const steps: [string, number, number, string?][] = [];
+    const apple = await exportWith('apple', helper, lines, steps);
+    // Converting the HDR clips is one meter over the seconds of both files: it only goes up.
+    const converting = steps.filter((s) => s[3] === 'hdr');
+    expect(new Set(converting.map((s) => s[2])).size).toBe(1);
+    expect(converting[0][1]).toBe(0);
+    expect(converting.map((s) => s[1])).toEqual([...converting.map((s) => s[1])].sort((x, y) => x - y));
+    expect(converting[converting.length - 1][1]).toBeGreaterThan(converting[0][1]);
     expect(apple.notes).toEqual([]);
     expect(lines).toEqual([]);
     expect(stream(apple.out)).toMatchObject({ codec_name: 'h264', color_transfer: 'bt709', color_primaries: 'bt709', color_space: 'bt709', width: W, height: H, nb_frames: '45' });

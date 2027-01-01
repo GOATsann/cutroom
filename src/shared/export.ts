@@ -249,8 +249,20 @@ export interface ExportRun {
   started: ExportStarted;
 }
 
+/** What an export makes ready before it renders: reversed copies, SDR copies of HDR clips, or drawn masks and borders. */
+export type PreparingWhat = 'reversed' | 'hdr' | 'effects';
+
 export type ExportProgress =
-  | { id: number; state: 'planning' | 'preparing' | 'rendering'; done: number; total: number }
+  | {
+      id: number;
+      state: 'planning' | 'preparing' | 'rendering';
+      done: number;
+      total: number;
+      /** While it prepares: the footage being made ready (done and total are its seconds), or masks and borders being drawn. */
+      what?: PreparingWhat;
+      /** This export had footage to prepare first (kept while it renders, for one bar over both). */
+      prepared?: boolean;
+    }
   | { id: number; state: 'done'; path: string; notes: string[] }
   | { id: number; state: 'failed' | 'canceled'; message: string; details?: string };
 

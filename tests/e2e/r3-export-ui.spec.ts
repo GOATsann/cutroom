@@ -96,3 +96,28 @@ test('8 timelines in a 1280×800 window: the footer Export button shows and work
   await page.getByTestId('export-close').click();
   expect(errors).toEqual([]);
 });
+
+test('footage to prepare has its own percentage, in the dialog and on the Export button', async () => {
+  const { path, clips } = await makeTalkProject('r3-export-preparing', () => undefined);
+  const { app, page, errors } = await openSaved('r3-export-preparing', path, clips);
+  // What the main process says while an export runs (a real conversion needs a Mac and HDR footage).
+  const say = (p: object) => app.evaluate(({ BrowserWindow }, m) => BrowserWindow.getAllWindows().find((w) => w.isVisible())!.webContents.send('export:progress', m), { id: 1, ...p });
+  await page.keyboard.press(`${mod}+e`);
+  await expect(page.getByTestId('export-dialog')).toBeVisible();
+  const status = page.getByTestId('export-status');
+  const bar = status.getByRole('progressbar');
+
+  await say({ state: 'preparing', what: 'hdr', done: 60, total: 240 });
+  await expect(status).toContainText('Converting HDR clips 25%');
+  await expect(bar).toHaveAttribute('aria-valuenow', '25');
+  await shot(page, 'r3-export-preparing');
+  await say({ state: 'preparing', what: 'reversed', done: 120, total: 240 });
+  await expect(status).toContainText('Preparing reversed clips 50%');
+  await expect(page.getByTestId('open-export')).toHaveText('Preparing 50%');
+  await expect(page.getByTestId('open-export')).toHaveAttribute('data-percent', '50');
+  await say({ state: 'rendering', done: 90, total: 900, prepared: true });
+  await expect(status).toContainText('Exporting 10%');
+  await say({ state: 'canceled', message: 'Export canceled.' });
+  expect(errors).toEqual([]);
+  await app.close();
+});

@@ -1,8 +1,8 @@
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { type Page } from '@playwright/test';
-import { applyAsAgent, dismissToasts, doc, expect, makeTalkProject, openPanel, openSaved, shot, stubDialogs, test } from './helpers';
+import { applyAsAgent, dismissToasts, doc, expect, makeTalkProject, openPanel, openProjectViaMenu, openSaved, shot, stubDialogs, test } from './helpers';
 
 /**
  * Several timelines in one project, and Claude's proposals.
@@ -352,7 +352,8 @@ test('a reversed clip keeps getting ready while you look at another timeline, an
   const note = page.getByTestId('preparing-reverse');
   await page.locator('[data-testid=clip][data-clip-id="c1"]').click({ button: 'right' });
   await page.getByTestId('clip-menu-reverse').click();
-  await page.getByTestId('ruler').click({ position: { x: 8, y: 8 } });
+  // (Not at the very start: the playhead's handle lies over the ruler there.)
+  await page.getByTestId('ruler').click({ position: { x: 60, y: 8 } });
   await expect(note).toContainText('Preparing');
 
   // Another timeline and back: the same copy, still on its way.
@@ -371,5 +372,14 @@ test('a reversed clip keeps getting ready while you look at another timeline, an
   await page.waitForTimeout(800);
   await expect(note).toContainText('Preparing');
   expect(await counts()).toEqual([2, 1]);
+
+  // A copy of the project, opened from it, has the same reversed clip: asked for again there.
+  const copy = join(dirname(path), 'r2-reverse-copy.cutroom');
+  await stubDialogs(app, { save: copy, open: [copy], trustAnswer: 1 });
+  await page.keyboard.press(`${mod}+Shift+s`);
+  await expect(page.getByTestId('toast').filter({ hasText: 'Saved a copy as' })).toBeVisible();
+  await openProjectViaMenu(page);
+  await expect(page.getByTestId('project-name')).toHaveText('r2-reverse-copy');
+  await expect.poll(counts).toEqual([3, 2]);
   expect(errors).toEqual([]);
 });

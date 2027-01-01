@@ -5,7 +5,7 @@ import type { ExportPreset } from '../../../shared/settings';
 import { PresetActions } from './Presets';
 import { EXPORT_FPS, EXPORT_RATIOS, EXPORT_RESOLUTIONS, defaultDynamicRange, exportFrameSize, resolutionShortSide, sharpestFootageAcross, shortSideName, upscaleAdvice, type UpscaleAdvice, type CaptionsMode, type DynamicRange, type EncoderChoice, type ExportOptions, type ExportProgress, type ExportRatio, type ExportResolution, type ExportStarted, type Quality } from '../../../shared/export';
 import { Button, Dialog, Segmented, Select, type SelectOption } from './ui';
-import { exportRunning, fileName } from '../exportStatus';
+import { exportPercent, exportRunning, exportShare, exportStepText, fileName } from '../exportStatus';
 import { TIMELINES, AUDIO_KIT, EXPORTING, EXPORT_ENCODER, EXPORT_FRAME, EXPORT_RANGE, SLOTS, TEMPLATES, slotName } from '../strings';
 import { UpscaleConfirm } from './UpscaleConfirm';
 import { activeTimelineId, hasTimeline, viewOf } from '../../../core/timelines';
@@ -253,9 +253,9 @@ export function ExportDialog({ doc, state, onStart, onCancel, onOpen, onClose, s
   const { hasHdr, hasCaptions } = facts;
   // Export pressed with a resolution sharper than the footage being exported: asked first (UpscaleConfirm).
   const [askUpscale, setAskUpscale] = useState<UpscaleAdvice | null>(null);
-  const pct = running && p.total > 0 ? Math.round((p.done / p.total) * 100) : 0;
-  /** How far the export running now is, in a word or two: "Getting ready" or "40%". */
-  const how = running && p.state === 'rendering' ? `${pct}%` : EXPORTING.gettingReady;
+  const pct = exportPercent(p);
+  /** How far the export running now is, in a word or two: "Getting ready", "Preparing 30%" or "40%". */
+  const how = running && p.state !== 'planning' ? (p.state === 'rendering' ? `${pct}%` : EXPORTING.preparing(pct)) : EXPORTING.gettingReady;
 
   const run = async (opts: ExportOptions) => {
     setError(null);
@@ -307,13 +307,12 @@ export function ExportDialog({ doc, state, onStart, onCancel, onOpen, onClose, s
     } else {
       const n = batch.order.length;
       const name = timelines.find((t) => t.id === batch.order[batch.current])?.name ?? '';
-      const share = running && p.state === 'rendering' ? pct / 100 : 0;
-      const overall = n > 0 ? Math.round(((batch.current + share) / n) * 100) : 0;
+      const overall = n > 0 ? Math.round(((batch.current + exportShare(p)) / n) * 100) : 0;
       footStatus = (
         <>
           <div className="export-foot-line">
             <span className="export-foot-text" data-testid="export-batch" title={name}>
-              {TIMELINES.batchLine(batch.current + 1, n, name, how)}
+              {TIMELINES.batchLine(batch.current + 1, n, name, running && p.state === 'preparing' ? exportStepText(p) : how)}
             </span>
           </div>
           <div className="export-bar" role="progressbar" aria-label={TIMELINES.exportTimelines} aria-valuemin={0} aria-valuemax={100} aria-valuenow={overall}>
@@ -339,7 +338,7 @@ export function ExportDialog({ doc, state, onStart, onCancel, onOpen, onClose, s
       ) : (
         <div className="export-foot-progress" aria-live="polite" data-testid="export-status" data-state={p.state}>
           <span className="export-foot-text">
-            {p.state === 'preparing' ? `Preparing reversed clips (${p.done + 1} of ${p.total})…` : `Exporting ${pct}%`}
+            {exportStepText(p)}
             {state.path ? ` to ${fileName(state.path)}` : ''}
           </span>
           <div className="export-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
