@@ -99,6 +99,7 @@ import { templateHandlers, type TemplateHost } from './templateApi';
 import { cleanMadeFor, safeZoneHandlers, safeZonesBrief } from './safeZonesApi';
 import { safeTextTransform } from '../core/safeZones';
 import { houseText, templateBrief } from '../core/templates';
+import { projectSlots } from '../core/slots';
 import { exportUpscaleNote } from '../shared/export';
 import { activeTimelineId, allTimelines, describeTimelineCommand, isTimelineCommand, sameTimeline, timelineData, timelineList, viewOf } from '../core/timelines';
 import type { AgentJobs } from '../agent/jobs';
@@ -486,6 +487,8 @@ export function projectInfo(doc: Doc, version: string, view: ViewInfo, failures?
     ...(doc.clips.some((c) => c.rangeEdits) ? { adjustments: rangeEditInfos(doc, codes) } : {}),
     // The template this project was made from and its notes for Claude (follow them), and its export settings.
     ...(templateBrief(doc) ? { template: templateBrief(doc)! } : {}),
+    // The template's slots: which still show its example, and what belongs in each.
+    ...(projectSlots(doc).length ? { slots: projectSlots(doc).map(({ clipIds, group: _group, ...s }) => ({ ...s, clips: clipIds })) } : {}),
     ...(doc.kit?.exportSettings ? { exportSettings: { ...doc.kit.exportSettings } } : {}),
     ...(exportUpscaleNote(doc, [activeTimelineId(doc)]) ? { exportUpscale: exportUpscaleNote(doc, [activeTimelineId(doc)])! } : {}),
     // Safe zones (9:16 projects): the rule in plain numbers and the clips in an unsafe area now.
@@ -1666,6 +1669,9 @@ export class ScriptSession {
       },
       run: (body) => void this.run(body),
       clipOut: (id) => this.clipOut(id),
+      mediaById: (ref) => this.mediaById(ref),
+      t: (v, what) => this.t(v, what),
+      newId: () => newId('clip'),
       defer: (fn) => {
         if (this.deferred.length >= 10) fail('A script may save at most 10 templates, projects or presets.');
         this.deferred.push(fn);

@@ -46,6 +46,7 @@ import {
   TRANSITION_EFFECTS,
   TRANSITION_EFFECT_LABEL,
   type ClipTransition,
+  type SlotInfo,
   type TransitionDirection,
   type TransitionEffect,
 } from '../../../core';
@@ -555,11 +556,14 @@ export function FreezeSheet({ c, at, onLength, onInsert }: { c: SheetContext; at
  */
 export function ReplaceSheet({
   c,
+  slot,
   candidates,
   onPick,
   onChooseFile,
 }: {
   c: SheetContext;
+  /** The clip is a slot of the project's template: the slot decides the length (core/slots.ts). */
+  slot?: SlotInfo;
   candidates: MediaItem[];
   onPick(mediaId: string, length: 'clip' | 'media'): void;
   onChooseFile(length: 'clip' | 'media'): void;
@@ -568,6 +572,9 @@ export function ReplaceSheet({
   const len = c.clip.out - c.clip.in;
   return (
     <div className="replace-sheet">
+      {slot ? (
+        <p className="sheet-line" data-testid="replace-slot">{slot.fit === 'talk' ? SHEET.replaceSlotTalk : SHEET.replaceSlotPicture}</p>
+      ) : (
       <Choices<'clip' | 'media'>
         label={SHEET.length}
         testId="replace-length"
@@ -578,6 +585,7 @@ export function ReplaceSheet({
           { value: 'media', label: SHEET.replaceFull, disabled: Boolean(c.clip.hold) },
         ]}
       />
+      )}
       <Button variant="secondary" icon={FolderOpen} onClick={() => onChooseFile(mode)} testId="replace-choose-file" className="sheet-action">
         {SHEET.replaceChoose}
       </Button>
@@ -588,7 +596,7 @@ export function ReplaceSheet({
           <div className="replace-list">
             {candidates.map((m) => {
               const frames = m.kind === 'image' ? Infinity : mediaFrames(m.probe.durationSec, c.fps);
-              const shorter = mode === 'clip' && frames < len;
+              const shorter = !slot && mode === 'clip' && frames < len;
               return (
                 <button key={m.id} type="button" className="replace-row" data-testid="replace-media" data-media-id={m.id} onClick={() => onPick(m.id, mode)} title={m.path}>
                   <span className="ellipsis">{m.name}</span>

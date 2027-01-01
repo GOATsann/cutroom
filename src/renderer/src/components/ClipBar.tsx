@@ -42,9 +42,9 @@ import {
   Repeat,
   Smartphone,
 } from 'lucide-react';
-import { checkSafeZones, clipLength, formatTimecode, framesToSeconds, type Clip, type CommandBody, type Doc } from '../../../core';
+import { checkSafeZones, clipLength, formatTimecode, framesToSeconds, projectSlots, type Clip, type CommandBody, type Doc } from '../../../core';
 import { GROUP_LABEL, TOOL_BAR_LABEL, TOOL_LABEL, stripStep, type GroupId, type ToolDef, type ToolGroup, type ToolId } from '../clipTools';
-import { CLIP_BAR, PART, TOOL_HINT } from '../strings';
+import { CLIP_BAR, PART, TOOL_HINT, slotName } from '../strings';
 import { ProblemLabel, type MediaProblem } from './MediaBin';
 import { SubjectNote } from './SubjectNote';
 import { PacingNote } from './PacingNote';
@@ -328,6 +328,9 @@ export function ClipBar(p: Props) {
   const len = primary ? clipLength(primary) : 0;
   // Safe zones: the same words Claude gets, when this clip sits where the platform's app covers it.
   const single = p.clips.length === 1 ? primary : undefined;
+  // An empty slot of a template goes by its number, as on the timeline.
+  const slot = primary && projectSlots(p.doc).find((s) => s.clipIds.includes(primary.id));
+  const name = slot && p.doc.media.find((m) => m.id === primary.mediaId)?.fromTemplate ? slotName(slot) : primary ? clipTitle(p.doc, primary) : '';
   const safeNote = useMemo(() => (single ? checkSafeZones(p.doc, { clipIds: [single.id] })[0]?.message ?? null : null), [p.doc, single]);
   return (
     <div
@@ -349,14 +352,14 @@ export function ClipBar(p: Props) {
           onClick={(e) => setInfo(info ? null : e.currentTarget.getBoundingClientRect())}
         >
           {p.clips.length === 1 && p.poster ? <img className="poster" src={p.poster} alt="" draggable={false} /> : <KindGlyph doc={p.doc} clip={primary} />}
-          <span className="clip-id-text" title={compactId && p.clips.length === 1 ? `${clipTitle(p.doc, primary)} · ${framesToSeconds(len, fps).toFixed(1)} s` : undefined}>
+          <span className="clip-id-text" title={compactId && p.clips.length === 1 ? `${name} · ${framesToSeconds(len, fps).toFixed(1)} s` : undefined}>
             <span className={`clip-id-name${p.part ? ' part-name' : ' ellipsis'}`} data-testid="clip-identity-name" title={p.part ? `${p.part.lead}${p.part.rest ? ` ${p.part.rest}` : ''}` : undefined}>
               {p.part ? (
                 <>
                   <span className="part-lead">{`${p.part.lead}${p.part.rest ? ' ' : ''}`}</span>
                   {p.part.rest && <span className="part-rest">{p.part.rest}</span>}
                 </>
-              ) : p.clips.length > 1 ? CLIP_BAR.many(p.clips.length) : clipTitle(p.doc, primary)}
+              ) : p.clips.length > 1 ? CLIP_BAR.many(p.clips.length) : name}
             </span>
             <span className={`clip-id-meta ellipsis${p.part ? ' part' : ' mono'}`} data-testid="clip-identity-meta">
               {p.part ? p.part.meta : p.clips.length > 1 ? CLIP_BAR.manyHint : `${framesToSeconds(len, fps).toFixed(1)} s · ${p.trackCodes.get(primary.trackId) ?? ''} · ${primary.editedBy.name}`}

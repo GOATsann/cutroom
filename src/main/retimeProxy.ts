@@ -41,11 +41,13 @@ export interface RetimeRequest {
   picture?: boolean;
   /** The file is HDR: the copy is SDR, made by THE tone map (tonemap.ts) like its other preview copies. */
   toneMap?: { path: ToneMapPath; key: string } | null;
+  /** The picture's short side at most this many pixels (a template's example), in place of the preview height. */
+  shortSide?: number;
 }
 
 /** Cache file name for a request. */
 export function retimeProxyName(r: RetimeRequest): string {
-  const key = JSON.stringify([r.path, r.stamp, r.timing, r.fps, r.sound, r.toneMap?.key ?? null, 'v1', ...(r.picture === false ? ['sound-only'] : []), ...(r.soundPath ? [r.soundPath] : [])]);
+  const key = JSON.stringify([r.path, r.stamp, r.timing, r.fps, r.sound, r.toneMap?.key ?? null, 'v1', ...(r.picture === false ? ['sound-only'] : []), ...(r.soundPath ? [r.soundPath] : []), ...(r.shortSide ? [`short-${r.shortSide}`] : [])]);
   return `retime-${createHash('sha256').update(key).digest('hex').slice(0, 32)}.mp4`;
 }
 
@@ -69,7 +71,7 @@ export function retimeGraph(r: RetimeRequest, soundStream?: number): { inputs: s
     // Only the source frames the clip uses are read (readFrames seeks to them, frame-exact).
     const pic = curvePicture(clip, 0, len, FR);
     const read = readFrames(r.timing.in + pic.from, r.timing.in + pic.to, r.fps);
-    const size = r.toneMap ? toneMapFilters(r.toneMap.path, { shortSide: PROXY_HEIGHT }) : [`scale=-2:'min(${PROXY_HEIGHT},ih)'`];
+    const size = r.toneMap ? toneMapFilters(r.toneMap.path, { shortSide: r.shortSide ?? PROXY_HEIGHT }) : [r.shortSide ? `scale=w='if(gte(iw,ih),-2,min(${r.shortSide},iw))':h='if(gte(iw,ih),min(${r.shortSide},ih),-2)'` : `scale=-2:'min(${PROXY_HEIGHT},ih)'`];
     lines.push(`[0:v]${[...read.filters, ...pic.filters, `tpad=stop_mode=clone:stop=${len}`, `trim=end_frame=${len}`, `setpts=N/((${FR})*TB)`, ...size, 'format=yuv420p'].join(',')}[v]`);
     inputs.push(...read.input, '-i', `file:${r.path}`);
     maps.push('-map', '[v]');

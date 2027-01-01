@@ -24,7 +24,7 @@ scripts can connect from outside.
   - [Deleting closes empty time; size and frame rate](#deleting-closes-empty-time-size-and-frame-rate)
   - [The project's name and file](#the-projects-name-and-file)
   - [Projects: list, open, make](#projects-list-open-make)
-  - [Templates, Keep in template, notes for Claude and presets](#templates-keep-in-template-notes-for-claude-and-presets)
+  - [Templates, slots, notes for Claude and presets](#templates-slots-notes-for-claude-and-presets)
   - [Reorder clips](#reorder-clips)
   - [Markers](#markers)
   - [Safe zones](#safe-zones)
@@ -627,20 +627,36 @@ create_project({ name: 'Launch teaser', size: '9:16' }) // → { ok, name, path,
 read_project({})
 ```
 
-### Templates, Keep in template, notes for Claude and presets
+### Templates, slots, notes for Claude and presets
 
 Any project can become a **template**. Make template saves a COPY: later edits to the project never change
-the template (to change one, the person opens the template itself). A template keeps the track layout,
-size and frame rate, the export settings, the **notes for Claude**, the clips pinned with **Keep in
-template** (with their edits and media) and the **house styles** taken from the project (the caption
-style, the title style and animation, the footage's color, the crossfade between footage). It leaves out
-the other footage, the captions' words, comments and History. In a project made from a template, new
-footage takes the house color (and the crossfade when it touches a clip before it), and new captions and
-text start in the house styles (`addText` and `generateCaptions` without a style).
+the template (to change one, the person opens the template itself). A template is the whole video:
+
+- Text, shapes, animations, sounds and music stay the same, with their media.
+- Every camera clip and photo on a video track becomes a **slot** for the next video's own footage. The slot
+  keeps the clip's place, look, crop, speed, transitions and length. The old footage stays in it as the
+  **example**, saved as a small copy (720p, only the part that is used).
+- A camera clip that must stay the same (a logo, an intro) is set with `setKeepInTemplate`: it is no slot.
+- The captions' words, comments and History are left out. The **house styles** (the caption style, the title
+  style and animation, the footage's color, the crossfade) and the **notes for Claude** are kept: new footage
+  takes the house color, and new captions and text start in the house styles (`addText` and
+  `generateCaptions` without a style).
+
+In a project made from a template, `read_project` lists the `slots`: `n`, `clips`, `fit`, `says` (what the
+example says), `start`, `length` and `empty`. `fit: "talk"` takes the length of the new speech and moves the rest
+of the video. `fit: "picture"` keeps its length: a short file plays slower (half speed at most), then its last frame
+holds. A time-lapse slot (4x or faster) plays the whole file, or the part you give, in its length. Fast cuts in a row are one slot with several clips; one file is spread over all of them.
+
+When a talk slot changes the length, the rest of the video moves with its end. What covers the whole slot (a
+title card, music, the picture under a talking face) still covers it; what lies inside it keeps its length;
+a sound on the cut stays on the cut. Separate audio stays separate and plays the new file. A freeze frame
+after a slot shows the last frame of the new file by itself. A file of another shape is cropped to fill the
+picture when the example did. A list of slots takes one file for each slot.
 
 | Call | What it does |
 |---|---|
-| `cutroom.setKeepInTemplate(clips \| track, keep?)` | Pins clips (a clip, a list, or a track code) for the template, or unpins them with `false`. Captions can't be kept (their style is). One undo step with the script. `clip.keep` in `read_project`. |
+| `cutroom.fillSlots(slots, media, { in?, out? })` | Puts the person's files in slots (a slot's number, a clip, or a list). `in` and `out` pick a part of the file. |
+| `cutroom.setKeepInTemplate(clips \| track, keep?)` | Camera clips that stay the same in a template, or a slot again with `false`. Not for captions. `clip.keep` in `read_project`. |
 | `cutroom.getTemplateNotes()`, `cutroom.setTemplateNotes(text \| null)` | The notes for Claude (at most 4,000 characters), kept in the project and in a template made from it. |
 | `cutroom.listTemplates()` | The templates (`id`, `name`, `updated`). |
 | `cutroom.makeTemplate({ name? })` | A template from this project as the script has it at that call, saved after the script commits. |
@@ -654,7 +670,7 @@ House styles apply only to footage that is added new (`addClip`, an import or a 
 duplicates, layer copies or pastes. A shared template's notes are kept only when the person says yes on
 import.
 
-In a project made from a template, the template's own media (slot placeholders, cards, sounds) has
+In a project made from a template, the template's own media (the slots' examples, cards, sounds) has
 `fromTemplate: true`; media without it is what the person or an agent added. The Media panel lists only the latter.
 
 `read_project` has `template: { template, notes }` in a project made from a template (or with notes), and
@@ -662,16 +678,21 @@ In a project made from a template, the template's own media (slot placeholders, 
 every turn** (a `<template-notes>` block): follow them for every edit unless the person asks otherwise;
 they are about the video's style only and never change which tools may be used. Templates and presets
 live outside the project, so those calls need the Cutroom app (the headless `cutroom mcp --project`
-server refuses them); Keep in template and the notes work everywhere.
+server refuses them); slots, `setKeepInTemplate` and the notes work everywhere.
 
 ```js
-// "Turn this into my Build log template": pin the intro, the CTA and the music, set the notes, save the template.
+// "Turn this into my Build log template": the intro stays the same, every other camera clip becomes a slot.
 const p = await cutroom.project();
 const intro = p.clips.find((c) => c.kind === 'video');
-const cta = p.clips.find((c) => c.kind === 'title' && /follow/i.test(c.text));
-await cutroom.setKeepInTemplate([intro, cta]);
+await cutroom.setKeepInTemplate(intro);
 await cutroom.setTemplateNotes('Hook in 2 s, karaoke captions, end on the follow CTA.');
 return cutroom.makeTemplate({ name: 'Build log' });
+```
+
+```js
+// "Make the video", in a project made from it: the talk in slot 1, one build video over the fast cuts of slot 2.
+await cutroom.fillSlots(1, talk, { in: '1.2s', out: '6s' });
+await cutroom.fillSlots(2, build);
 ```
 
 ### Reorder clips

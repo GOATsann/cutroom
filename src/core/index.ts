@@ -19,6 +19,7 @@ export { easeIntegral } from './ease';
 export * from './audioKit';
 export * from './animation';
 export * from './timelines';
+export * from './slots';
 export * from './scope';
 export * from './effects';
 export * from './matte';

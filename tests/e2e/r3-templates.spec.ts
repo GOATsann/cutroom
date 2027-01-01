@@ -6,7 +6,7 @@ import { addTextClip, dismissToasts, doc, expect, makeTalkProject, openInto, ope
 
 /**
  * Templates. A walkthrough: make a "Build log" template from a
- * project (an intro kept with Keep in template, the CTA title, karaoke captions, notes for Claude),
+ * project (an intro that stays the same, the CTA title, karaoke captions, notes for Claude),
  * start a new project from it on the Templates page, ask Claude (mocked) to edit and see the notes in
  * its system prompt, then share the template as one file and import it again. Also: the pin badge and
  * its menu, a template that is open can't be deleted, export presets, and Delete with its question.
@@ -25,13 +25,13 @@ async function projectMenu(page: Page, item: string) {
   await page.getByTestId(item).click();
 }
 
-async function keepInTemplate(page: Page, clipId: string) {
+async function staysTheSame(page: Page, clipId: string) {
   await page.locator(`[data-testid=clip][data-clip-id="${clipId}"]`).click({ button: 'right' });
-  await expect(page.getByTestId('clip-menu-keep')).toHaveText(/Keep in template/);
+  await expect(page.getByTestId('clip-menu-keep')).toHaveText('Stays the same in templates');
   await page.getByTestId('clip-menu-keep').click();
 }
 
-/** The "Build log" project: the talk, an intro (c1) kept, a CTA title kept, karaoke captions, notes. */
+/** The "Build log" project: the talk in two clips (c1, c2), karaoke captions. */
 async function buildLogProject(name: string) {
   const { path, clips } = await makeTalkProject(name, (run, ed) => {
     const captions = ed.doc.tracks.find((t) => t.kind === 'captions')!.id;
@@ -56,24 +56,26 @@ test('walkthrough: make a "Build log" template, start a project from it, Claude 
   const { path, clips } = await buildLogProject('r3-build-log');
   const { app, page, errors } = await openSaved('r3-build-log', path, clips, { chat: 'open' });
 
-  // Keep the intro (c1) in the template: a pin badge shows on it; the menu now offers the way back.
-  await keepInTemplate(page, 'c1');
+  // The intro (c1) stays the same: a pin badge shows on it; the menu now offers the way back.
+  await staysTheSame(page, 'c1');
   await expect(page.locator('[data-testid=clip][data-clip-id="c1"] [data-testid=keep-badge]')).toBeVisible();
   await page.locator('[data-testid=clip][data-clip-id="c1"]').click({ button: 'right' });
-  await expect(page.getByTestId('clip-menu-keep')).toHaveText("Don't keep in template");
+  await expect(page.getByTestId('clip-menu-keep')).toHaveText('Can be replaced in templates');
   await page.keyboard.press('Escape');
-  // Captions are never kept: their menu has no Keep in template.
+  // Only camera clips have the choice.
   await page.locator('[data-testid=clip][data-clip-id="cap1"]').click({ button: 'right' });
   await expect(page.getByTestId('clip-menu-keep')).toHaveCount(0);
   await page.keyboard.press('Escape');
 
-  // The CTA title, kept too.
+  // The CTA title (text always stays the same).
   await addTextClip(page, 'title');
   await page.getByTestId('text-clip-input').fill('Follow for part 2');
   await page.getByTestId('text-clip-input').press('Enter');
   await expect.poll(async () => (await kdoc(page)).clips.some((c) => c.text === 'Follow for part 2')).toBe(true);
   const cta = (await kdoc(page)).clips.find((c) => c.text === 'Follow for part 2')!;
-  await keepInTemplate(page, cta.id);
+  await page.locator(`[data-testid=clip][data-clip-id="${cta.id}"]`).click({ button: 'right' });
+  await expect(page.getByTestId('clip-menu-keep')).toHaveCount(0);
+  await page.keyboard.press('Escape');
 
   // Notes for Claude.
   await projectMenu(page, 'menu-notes');
@@ -102,19 +104,19 @@ test('walkthrough: make a "Build log" template, start a project from it, Claude 
   await page.locator('[data-testid=clip][data-clip-id="c1"]').click();
   await page.keyboard.press('Delete');
 
-  // New project from the template: the pinned clips in place, pin badges, the notes kept.
+  // New project from the template: every clip but the captions in place, one slot (c2), the notes kept.
   await projectMenu(page, 'menu-templates');
   await page.getByTestId('template-new-project').first().click();
   await expect(page.getByTestId('templates-dialog')).toHaveCount(0, { timeout: 30_000 });
   await expect(page.getByTestId('project-name')).toHaveText('Build log');
   const d = await kdoc(page);
-  expect(d.clips.map((c) => c.id).sort()).toEqual(['c1', cta.id].sort());
-  expect(d.clips.every((c) => c.keep)).toBe(true);
+  expect(d.clips.map((c) => c.id).sort()).toEqual(['a1', 'c1', 'c2', cta.id].sort());
+  await expect(page.getByTestId('slots-count')).toHaveText('0 of 1 slots filled');
   expect(d.kit?.template).toBe('Build log');
   expect(d.kit?.notes).toBe('Hook in 2 s, karaoke captions, end on the CTA.');
   // The caption style comes along as the template's house style (karaoke).
   expect(d.kit?.house?.caption).toBeTruthy();
-  await expect(page.getByTestId('keep-badge')).toHaveCount(2);
+  await expect(page.getByTestId('keep-badge')).toHaveCount(1);
   // Media lists what you add: the template's own files are on the timeline, not in the list.
   await expect(page.getByTestId('media-item')).toHaveCount(0);
   await page.locator('[data-testid=clip][data-clip-id="c1"]').click({ button: 'right' });
@@ -186,7 +188,7 @@ test('Edit template opens the template itself; an open template cannot be delete
   const { path, clips } = await buildLogProject('r3-edit');
   const l = await openSaved('r3-edit', path, clips);
   const { page, errors } = l;
-  await keepInTemplate(page, 'c1');
+  await staysTheSame(page, 'c1');
   await projectMenu(page, 'menu-make-template');
   await expect(page.getByTestId('toast').filter({ hasText: /Saved the template/ })).toBeVisible({ timeout: 30_000 });
   await dismissToasts(page);
@@ -194,7 +196,9 @@ test('Edit template opens the template itself; an open template cannot be delete
   await projectMenu(page, 'menu-templates');
   await page.getByTestId('template-edit').first().click();
   await expect(page.getByTestId('toast').filter({ hasText: /Editing the template/ })).toBeVisible({ timeout: 30_000 });
-  expect((await kdoc(page)).clips.map((c) => c.id)).toEqual(['c1']);
+  expect((await kdoc(page)).clips.map((c) => c.id)).toEqual(['c1', 'c2', 'a1']);
+  // The template itself has no slot bar: it is where the examples are edited.
+  await expect(page.getByTestId('slots-bar')).toHaveCount(0);
 
   // While it is open, Delete is refused with the fix.
   await projectMenu(page, 'menu-templates');

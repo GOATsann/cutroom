@@ -101,8 +101,9 @@ import { activeTasks } from '../../shared/tasks';
 import { ChatPanel, useChat } from './components/ChatPanel';
 import { Timeline, type ClipAction, type Strip } from './components/Timeline';
 import { ProposalBar, TimelineTabs } from './components/Timelines';
-import { MARKERS, MEDIA, TIMELINES } from './strings';
-import { allTimelines, copyName, defaultTracks, openPersonComments, personComments, noteSpot, notePlace, nextMarkerName, newTimelineName, timelineData, timelineList, uniqueTimelineName, viewOf } from '../../core';
+import { SlotsBar } from './components/SlotsBar';
+import { MARKERS, MEDIA, SLOTS, TIMELINES } from './strings';
+import { allTimelines, canBeSlot, copyName, isSlot, planFills, projectSlots, slotOwner, type SlotInfo, defaultTracks, openPersonComments, personComments, noteSpot, notePlace, nextMarkerName, newTimelineName, timelineData, timelineList, uniqueTimelineName, viewOf } from '../../core';
 import { ClipBar, TOOL_ICON, type AddAction } from './components/ClipBar';
 import { RightRail, type PanelTab } from './components/RightRail';
 import { AgentsPage } from './components/AgentsPage';
@@ -1029,6 +1030,18 @@ export function App() {
     await addImported(await window.cutroom.importViaDialog());
   }, [addImported]);
 
+  /** Put files in slots of the project's template (core/slots.ts). One undo step. */
+  const fillSlots = useCallback(
+    (clipIds: readonly string[], mediaIds: readonly string[]): boolean => {
+      const d = editorRef.current.doc;
+      const fills = planFills(d, clipIds, mediaIds, () => newId('clip'));
+      if (!fills.length || !dispatch({ type: 'fillSlots', fills })) return false;
+      if (clipIds.length === 1) selectClip(clipIds[0]);
+      return true;
+    },
+    [dispatch],
+  );
+
   /** Add a media item to a track at a frame, or at the end of the first fitting track. */
   /** Audio kit: add a bundled sound effect at a frame (the playhead by default), on a free audio track. */
   const addSoundEffect = useCallback(
@@ -1055,7 +1068,7 @@ export function App() {
   );
 
   const addMediaToTimeline = useCallback(
-    (mediaId: string | readonly string[], trackId?: string, atFrame?: number) => {
+    (mediaId: string | readonly string[], trackId?: string, atFrame?: number, slotClipId?: string) => {
       const ids = typeof mediaId === 'string' ? [mediaId] : mediaId;
       // A sound effect dragged from its panel (its id says so): copied into the project, then placed.
       if (ids.length === 1 && ids[0].startsWith('sfx:')) {
@@ -1068,6 +1081,12 @@ export function App() {
       // later clips on that track move right to make room (their linked audio and their captions
       // follow them: the core's rules for a moved picture). Several files go in the list's order,
       // one after the other. One undo step, nothing refused (mediaActions.ts).
+      // Dropped on a template's slot: it goes in the slot (a run of fast cuts: in all of them).
+      const slot = slotClipId ? projectSlots(d).find((s) => s.clipIds.includes(slotClipId)) : undefined;
+      if (slot) {
+        fillSlots(slot.clipIds, ids);
+        return;
+      }
       const plan = addMediaPlan(d, ids, { trackId, atFrame });
       if (!plan) return;
       const first = plan.media[0];
@@ -1085,7 +1104,7 @@ export function App() {
         setSelectedClipIds(plan.clipIds);
       }
     },
-    [addSoundEffect, dispatch, flushDraft],
+    [addSoundEffect, dispatch, fillSlots, flushDraft],
   );
 
   /** A step's Undo in its toast: it undoes that step, never whatever is newest by then. */
@@ -1893,7 +1912,7 @@ export function App() {
           break;
         case 'replace':
           // Replace...: the clip bar's Edit > Replace sheet (a file from disk, or from Media).
-          selectClip(clipId);
+          selectClip(slotOwner(d, clipId));
           setSheet({ tool: 'replace' });
           break;
         case 'crossfade':
@@ -1905,11 +1924,17 @@ export function App() {
         case 'fadeOut':
           dispatch({ type: 'setClipTransition', clipId, edge: 'out', kind: 'fadeBlack' });
           break;
+        case 'slotFit': {
+          const slot = projectSlots(d).find((s) => s.clipIds.includes(clipId));
+          if (slot) dispatch({ type: 'setSlotFit', clipIds: slot.clipIds, fit: slot.fit === 'talk' ? 'picture' : 'talk' });
+          break;
+        }
         case 'keep': {
           // Keep in template, on the selection when this clip is in it (captions are never kept).
           const ids = selectedClipIds.includes(clipId) ? selectedClipIds : [clipId];
           const kinds = new Map(d.tracks.map((t) => [t.id, t.kind]));
-          const targets = d.clips.filter((c) => ids.includes(c.id) && kinds.get(c.trackId) !== 'captions');
+          const files = new Map(d.media.map((m) => [m.id, m]));
+          const targets = d.clips.filter((c) => ids.includes(c.id) && canBeSlot(c, kinds, files));
           if (targets.length) dispatch({ type: 'setKeep', clipIds: targets.map((c) => c.id), keep: !clip.keep });
           break;
         }
@@ -2279,10 +2304,11 @@ export function App() {
       toast(TEMPLATES.noFile);
       return;
     }
+    toast(TEMPLATES.making);
     try {
       const made = await window.cutroom.templates.make(path);
       const name = made.name ?? made.id;
-      toast(made.dropped ? TEMPLATES.madeLeftOut(name, made.dropped) : TEMPLATES.made(name), undefined, { label: TEMPLATES.show, run: () => setTemplatesOpen(true) });
+      toast(TEMPLATES.made(name, made.slots), undefined, { label: TEMPLATES.show, run: () => setTemplatesOpen(true) });
     } catch (err) {
       setErrorDialog({ title: TEMPLATES.makeFailed, text: plainError(err) });
     }
@@ -3389,17 +3415,23 @@ export function App() {
   const replaceWith = useCallback(
     (mediaId: string, length: 'clip' | 'media') => {
       if (!selectedClipId) return;
+      const slotId = slotOwner(editorRef.current.doc, selectedClipId);
+      const slot = editorRef.current.doc.clips.find((c) => c.id === slotId);
+      if (slot && isSlot(slot) && editorRef.current.doc.kit?.template) {
+        if (fillSlots([slotId], [mediaId])) setSheet(null);
+        return;
+      }
       if (dispatch({ type: 'replaceClipMedia', clipId: selectedClipId, mediaId, length })) {
         setSheet(null);
         reportReplace();
       }
     },
-    [dispatch, reportReplace, selectedClipId],
+    [dispatch, fillSlots, reportReplace, selectedClipId],
   );
   /** Replace with a file from disk: it is imported and swapped in as one undo step. */
   const replaceFromFile = useCallback(
     async (length: 'clip' | 'media') => {
-      const clipId = selectedClipId;
+      const clipId = selectedClipId && slotOwner(editorRef.current.doc, selectedClipId);
       if (!clipId) return;
       const results = await window.cutroom.importViaDialog();
       const r = results.find((x) => x.ok && x.kind && x.probe);
@@ -3427,9 +3459,9 @@ export function App() {
       const media: MediaItem = existing ?? { id: newId('media'), path: r.path, name: r.name ?? basename(r.path), kind: r.kind!, probe: r.probe!, proxy: null };
       const commands: CommandBody[] = [
         ...(existing ? [] : [{ type: 'addMedia' as const, media }]),
-        { type: 'replaceClipMedia', clipId, mediaId: media.id, length },
+        isSlot(clip) && d.kit?.template ? { type: 'fillSlots', fills: [{ clipId, mediaId: media.id, holdId: newId('clip') }] } : { type: 'replaceClipMedia', clipId, mediaId: media.id, length },
       ];
-      const label = describeReplace(d, clip, media, length);
+      const label = isSlot(clip) && d.kit?.template ? `Put "${media.name}" in a slot` : describeReplace(d, clip, media, length);
       if (dispatch(commands.length === 1 ? commands[0] : { type: 'batch', label, commands })) {
         setSheet(null);
         if (/gap|moved/.test(label)) toast(`${label}.`);
@@ -3529,6 +3561,16 @@ export function App() {
         return [{ id, label: c.text, text: `My comment at ${at} on ${clipName(doc, clip)}: "${c.text}"` }];
       }),
     [askRefs, doc],
+  );
+
+  /** The slots of the template this project was made from (none in any other project). */
+  const slots = useMemo(() => projectSlots(doc), [doc]);
+  const showSlot = useCallback(
+    (s: SlotInfo) => {
+      selectClip(s.clipIds[0]);
+      seek(s.start);
+    },
+    [seek, selectClip],
   );
 
   const saved = settings?.layout;
@@ -3720,7 +3762,7 @@ export function App() {
       >
         {sheet.tool === 'speed' && <SpeedSheet c={sheetCtx} />}
         {sheet.tool === 'freeze' && <FreezeSheet c={sheetCtx} at={frame} onLength={setFreezeLength} onInsert={insertFreeze} />}
-        {sheet.tool === 'replace' && <ReplaceSheet c={sheetCtx} candidates={replaceCandidates} onPick={replaceWith} onChooseFile={(m) => void replaceFromFile(m)} />}
+        {sheet.tool === 'replace' && <ReplaceSheet c={sheetCtx} slot={slots.find((s) => s.clipIds.includes(slotOwner(doc, sheetCtx.clip.id)))} candidates={replaceCandidates} onPick={replaceWith} onChooseFile={(m) => void replaceFromFile(m)} />}
         {sheet.tool === 'position' && <PositionSheet c={sheetCtx} />}
         {sheet.tool === 'crop' && <CropSheet aspect={cropAspect} onAspect={chooseAspect} onDone={applyCrop} size={cropSize} c={sheetCtx} />}
         {sheet.tool === 'background' && <BackgroundSheet c={sheetCtx} />}
@@ -4071,6 +4113,20 @@ export function App() {
           />
           <div className="bar-gap" aria-hidden />
           <Timeline
+            slotsBar={
+              slots.some((s) => s.empty) ? (
+                <SlotsBar
+                  slots={slots}
+                  files={doc.media.filter((m) => !m.fromTemplate && m.kind !== 'audio').length}
+                  working={chat.state.working}
+                  onShow={showSlot}
+                  onMake={() => {
+                    setChatOpenTo(true);
+                    chat.queue({ text: SLOTS.ask, attachments: [], mode: 'normal', own: true });
+                  }}
+                />
+              ) : null
+            }
             tabs={
               <TimelineTabs
                 doc={doc}
@@ -4115,10 +4171,11 @@ export function App() {
             onSelectComment={(id) => setSelectedCommentId(id)}
             onSeek={seek}
             dispatch={dispatch}
-            onDropMedia={(id, trackId, at) => {
+            slots={slots}
+            onDropMedia={(id, trackId, at, slotClipId) => {
               // Several files selected in Media were dragged together: all of them, in the list's order.
               const together = mediaDragRef.current?.ids;
-              addMediaToTimeline(together && together.length > 1 && together.includes(id) ? together : id, trackId, at);
+              addMediaToTimeline(together && together.length > 1 && together.includes(id) ? together : id, trackId, at, slotClipId);
             }}
             onAddTrack={addTrack}
             onAddCaption={(trackId) => addCaption(trackId)}
@@ -4339,6 +4396,11 @@ export function App() {
             if (path) void window.cutroom.openExport(path, how);
           }}
           onClose={() => setExportOpen(false)}
+          onShowSlot={(s, timeline) => {
+            setExportOpen(false);
+            if (timeline !== editorRef.current.activeTimeline) showTimeline(timeline);
+            showSlot(s);
+          }}
           showDetailsFirst={exportDetails}
           projectPath={projectPath}
           timelines={exportTimelines}
