@@ -38,6 +38,11 @@ export interface ReverseRequest {
   in: number;
   out: number;
   fps: number;
+  /**
+   * Only these source frames, in play order (falling, none twice): the copy's frame k is frames[k].
+   * A clip at 90x shows one frame in 90, so its copy is made from those, not from the whole range.
+   */
+  frames?: readonly number[];
   /** The file is HDR and this is the export's copy ("master"): ten-bit, and it stays HDR. */
   hdr?: { encoder: HdrEncoder } | null;
   /** The file is HDR and this is the preview's copy: SDR, made by THE tone map (tonemap.ts) like the forward copy. */
@@ -48,12 +53,34 @@ export interface ReverseRequest {
 export function reverseProxyName(r: ReverseRequest): string {
   // "exact": proxies made since frames are read at exact rates (older ones could be a frame late at 29.97).
   const hdr = r.quality !== 'master' && r.toneMap ? ['sdr', r.toneMap.key] : r.hdr ? ['hdr', r.quality === 'master' ? '10-bit' : r.hdr.encoder.name] : [];
-  const key = JSON.stringify([r.path, r.stamp, r.in, r.out, r.fps, 'exact', ...(r.quality === 'master' ? ['master'] : []), ...hdr]);
+  const key = JSON.stringify([r.path, r.stamp, r.in, r.out, r.fps, 'exact', ...(r.quality === 'master' ? ['master'] : []), ...hdr, ...(r.frames ? [{ frames: r.frames }] : [])]);
   return `reverse-${createHash('sha256').update(key).digest('hex').slice(0, 32)}.mp4`;
 }
 
-/** ffmpeg arguments for one reversed chunk: source frames [a, b) at `fps`, backwards, without sound. */
-export function reverseChunkArgs(path: string, a: number, b: number, fps: number, outFile: string, master = false, hdr: { encoder: HdrEncoder } | null = null, toneMap: { path: ToneMapPath } | null = null): string[] {
+/** Two kept frames further apart than this (in seconds) are read on their own: seeking is faster than decoding what lies between. */
+const SPARSE_GAP_SECONDS = 1;
+/** So many chunks of a sparse copy are read at once (most of each is decoding up to the frame wanted). */
+const SPARSE_AT_ONCE = 3;
+
+/**
+ * The chunks a sparse copy is made from: kept source frames in rising order, at most `size` together
+ * (the reverse filter holds them in memory), split where the next one is far away.
+ */
+export function sparseChunks(frames: readonly number[], size: number, fps: number): number[][] {
+  const out: number[][] = [];
+  for (const f of [...frames].sort((x, y) => x - y)) {
+    const last = out[out.length - 1];
+    if (last && last.length < size && f - last[last.length - 1] <= SPARSE_GAP_SECONDS * fps) last.push(f);
+    else out.push([f]);
+  }
+  return out;
+}
+
+/**
+ * ffmpeg arguments for one reversed chunk: source frames [a, b) at `fps`, backwards, without sound.
+ * With `only`, just those of them (rising), one after the other. `chip`: a Mac's video chip decodes.
+ */
+export function reverseChunkArgs(path: string, a: number, b: number, fps: number, outFile: string, master = false, hdr: { encoder: HdrEncoder } | null = null, toneMap: { path: ToneMapPath } | null = null, only: readonly number[] | null = null, chip = false): string[] {
   if (!isAbsolute(path) || !isAbsolute(outFile)) throw new Error('ffmpeg needs absolute paths.');
   // The same frames the preview shows and the export reads (export/frames.ts).
   const read = readFrames(a, b, fps);
@@ -70,7 +97,8 @@ export function reverseChunkArgs(path: string, a: number, b: number, fps: number
   // Small first, then backwards: `reverse` holds every frame of the chunk in memory, and ten seconds
   // of 4K HDR at full size are 7 GB (the copy failed on such clips). The master copy keeps its size.
   const small = master ? [] : sdr ? [...sdr, 'format=yuv420p'] : [`scale=-2:'min(${PROXY_HEIGHT},ih)'`];
-  const filters = [...read.filters, ...small, 'reverse', ...(!master && !sdr && hdr ? hdr.encoder.filters : [])];
+  const kept = only ? [`select='${only.map((f) => `eq(n\\,${f - a})`).join('+')}'`, `setpts='N/((${fpsArg(fps)})*TB)'`] : [];
+  const filters = [...read.filters, ...kept, ...small, 'reverse', ...(!master && !sdr && hdr ? hdr.encoder.filters : [])];
   return [
     '-v', 'error',
     '-nostdin',
@@ -79,6 +107,7 @@ export function reverseChunkArgs(path: string, a: number, b: number, fps: number
     ...(sdr ? toneMapGlobal(toneMap!.path) : []),
     '-protocol_whitelist', 'file',
     '-format_whitelist', FORMAT_WHITELIST,
+    ...(chip ? ['-hwaccel', 'videotoolbox'] : []),
     ...read.input,
     '-i', `file:${path}`,
     '-an', '-sn', '-dn',
@@ -117,6 +146,7 @@ let workCount = 0;
 export async function makeReverseProxy(r: ReverseRequest, dir: string, chunkSeconds = CHUNK_SECONDS, signal?: AbortSignal, progress?: (share: number) => void): Promise<string | null> {
   const ffmpeg = findTool('ffmpeg');
   if (!ffmpeg || !isAbsolute(r.path) || !(r.out > r.in) || !(r.fps > 0)) return null;
+  if (r.frames && (!r.frames.length || r.frames.some((f, k) => !Number.isInteger(f) || f < r.in || f >= r.out || (k > 0 && f >= r.frames![k - 1])))) return null;
   if ((r.out - r.in) / r.fps > MAX_REVERSE_SECONDS) return null;
   mkdirSync(dir, { recursive: true });
   const target = join(dir, reverseProxyName(r));
@@ -137,20 +167,36 @@ export async function makeReverseProxy(r: ReverseRequest, dir: string, chunkSeco
   const deadline = Date.now() + TIMEOUT_MS + ((r.out - r.in) / r.fps) * TIMEOUT_PER_SECOND_MS;
   try {
     const chunk = Math.max(1, Math.round(chunkSeconds * r.fps));
-    const parts: string[] = [];
-    for (let a = r.in, i = 0; a < r.out; a += chunk, i += 1) {
-      const b = Math.min(r.out, a + chunk);
-      const part = join(work, `part-${String(i).padStart(5, '0')}.mp4`);
-      if (!(await run(ffmpeg, reverseChunkArgs(r.path, a, b, r.fps, part, r.quality === 'master', r.hdr ?? null, r.toneMap ?? null), deadline, signal))) return null;
-      parts.push(part);
-      progress?.((b - r.in) / (r.out - r.in));
-    }
+    const chunks: { a: number; b: number; only: number[] | null }[] = [];
+    if (r.frames) for (const only of sparseChunks(r.frames, chunk, r.fps)) chunks.push({ a: only[0], b: only[only.length - 1] + 1, only });
+    else for (let a = r.in; a < r.out; a += chunk) chunks.push({ a, b: Math.min(r.out, a + chunk), only: null });
+    const parts = chunks.map((_, i) => join(work, `part-${String(i).padStart(5, '0')}.mp4`));
+    // Chunks of single frames hold little memory, so a few are made at once; whole ranges one by one.
+    const single = r.frames !== undefined && chunks.every((c) => c.only!.length === 1);
+    const make = (i: number, chip: boolean) => {
+      const { a, b, only } = chunks[i];
+      return run(ffmpeg, reverseChunkArgs(r.path, a, b, r.fps, parts[i], r.quality === 'master', r.hdr ?? null, r.toneMap ?? null, only, chip), deadline, signal);
+    };
+    let next = 0;
+    let made = 0;
+    let ok = true;
+    const worker = async () => {
+      while (ok && next < chunks.length) {
+        const i = next;
+        next += 1;
+        // (The chip can't decode every file: then the processor does.)
+        if (!(process.platform === 'darwin' && single && (await make(i, true))) && !(await make(i, false))) ok = false;
+        else progress?.((made += 1) / chunks.length);
+      }
+    };
+    await Promise.all(Array.from({ length: single ? SPARSE_AT_ONCE : 1 }, worker));
+    if (!ok) return null;
     // The last chunk, reversed, comes first.
     const list = join(work, 'list.txt');
     writeFileSync(list, parts.reverse().map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join('\n'));
     const joined = join(work, 'joined.mp4');
-    const ok = await run(ffmpeg, ['-v', 'error', '-nostdin', '-y', '-f', 'concat', '-safe', '0', '-protocol_whitelist', 'file', '-i', `file:${list}`, '-c', 'copy', ...(r.hdr && r.quality !== 'master' ? ['-tag:v', 'hvc1'] : []), '-movflags', '+faststart', `file:${joined}`], deadline, signal);
-    if (!ok) return null;
+    const joinedOk = await run(ffmpeg, ['-v', 'error', '-nostdin', '-y', '-f', 'concat', '-safe', '0', '-protocol_whitelist', 'file', '-i', `file:${list}`, '-c', 'copy', ...(r.hdr && r.quality !== 'master' ? ['-tag:v', 'hvc1'] : []), '-movflags', '+faststart', `file:${joined}`], deadline, signal);
+    if (!joinedOk) return null;
     renameSync(joined, target);
     return target;
   } finally {

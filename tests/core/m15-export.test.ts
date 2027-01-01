@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Editor, crossfadeLead, pictureAt, toClipTime, type Author, type Clip, type Doc, type MediaItem } from '../../src/core';
 import { findTool, probeFile } from '../../src/main/ffprobe';
-import { atempoChain, buildExportPlan, chooseSegments, outputSize, segmentUnit, visibleRegion, type ExportOptions, type PlanInputs, type TextImage, planRuns } from '../../src/main/export/plan';
-import { makeReverseProxy } from '../../src/main/reverseProxy';
+import { atempoChain, buildExportPlan, chooseSegments, outputSize, reversedFrames, segmentUnit, visibleRegion, type ExportOptions, type PlanInputs, type TextImage, planRuns } from '../../src/main/export/plan';
+import { makeReverseProxy, sparseChunks } from '../../src/main/reverseProxy';
 import { filterGraphFlagSync } from '../../src/main/export/target';
 
 /**
@@ -135,6 +135,34 @@ describe.skipIf(!ffmpeg)('export: every frame matches the core timing', () => {
     const end = Math.max(...ed.doc.clips.map((c) => c.start + (c.length ?? c.out - c.in)));
     const got = await render(ed.doc, 'reverse', new Map([['a', copy!]]));
     expect(got.map((f) => f.n)).toEqual(expected(ed.doc, end));
+  });
+  it('a sped-up reversed clip: its copy holds only the frames it shows, and the export shows the same ones', async () => {
+    // (Every few frames, unevenly, and so far apart that each frame is read on its own. In short segments too.)
+    for (const [speed, inn, out] of [[2, 5, 65], [1.7, 3, 90], [7, 0, 119], [40, 0, 120]] as const) {
+      for (const maxSegmentFrames of [undefined, 5]) {
+        const { ed, exec, video } = editor();
+        exec({ type: 'addClip', clip: { id: 'a', trackId: video, mediaId: 'm', start: 4, in: inn, out } });
+        exec({ type: 'setClipSpeed', clipId: 'a', speed });
+        exec({ type: 'reverseClip', clipId: 'a', reverse: true });
+        const clip = ed.doc.clips[0];
+        const frames = reversedFrames(clip)!;
+        expect(frames).toEqual(expected(ed.doc, clip.start + clip.length!).slice(4));
+        const copy = await makeReverseProxy({ path: code, stamp: 'x', in: inn, out, fps: F, quality: 'master', frames }, join(dir, 'rev'), 1);
+        expect(readFrames(copy!).map((f) => f.n)).toEqual(frames);
+        const got = readFrames(renderPlan(ed.doc, `reverse-${speed}`, { reversed: new Map([['a', copy!]]), reversedAtSpeed: new Set(['a']), ...(maxSegmentFrames ? { maxSegmentFrames } : {}) }).out);
+        expect({ speed, maxSegmentFrames, frames: got.map((f) => f.n) }).toEqual({ speed, maxSegmentFrames, frames: expected(ed.doc, clip.start + clip.length!) });
+      }
+    }
+  });
+  it('a reversed clip needs its whole range when it is not faster than its footage, or something crossfades into it', () => {
+    const base = { id: 'a', trackId: 'v', mediaId: 'm', start: 30, in: 0, out: 90 } as Clip;
+    expect(reversedFrames({ ...base, reverse: true, length: 30, speed: 3 })).toHaveLength(30);
+    expect(reversedFrames({ ...base, reverse: true })).toBeNull();
+    expect(reversedFrames({ ...base, reverse: true, length: 180, speed: 0.5 })).toBeNull();
+    expect(reversedFrames({ ...base, length: 30, speed: 3 })).toBeNull();
+    expect(reversedFrames({ ...base, reverse: true, length: 30, speed: 3, transitionIn: { kind: 'crossfade', length: 6 } })).toBeNull();
+    // Kept frames far apart are read one by one (a seek each); close ones together, never more than the chunk.
+    expect(sparseChunks([100, 99, 98, 40, 5], 2, 30)).toEqual([[5], [40], [98, 99], [100]]);
   });
   it('crossfades and fades to black ramp exactly like pictureAt', async () => {
     const { ed, exec, video } = editor();

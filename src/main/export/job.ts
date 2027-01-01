@@ -1,13 +1,13 @@
 import { randomBytes } from 'node:crypto';
 import { mkdir, open, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import { exactFps, framesToSeconds, timelineDuration, type Doc } from '../../core';
+import { exactFps, framesToSeconds, timelineDuration, type Clip, type Doc } from '../../core';
 import type { ExportOptions, PreparingWhat, TextDrawingMessage } from '../../shared/export';
 import { colorReading, type ColorReading } from '../../shared/colorMatrix';
 import { colorTags } from '../colorTags';
 import { makeReverseProxy } from '../reverseProxy';
 import { logLine } from '../logLine';
-import { buildExportPlan, type HdrPlan, type SdrPiece, type TextImage } from './plan';
+import { buildExportPlan, reversedFrames, type HdrPlan, type SdrPiece, type TextImage } from './plan';
 import { filterGraphFlag, limiterHasLatency, type RenderTarget, type StepVideo } from './target';
 import { SEGMENT_BYTES, TONEMAP_4K_SEGMENT_BYTES, TONEMAP_SEGMENT_BYTES, pieceSeconds } from './atOnce';
 import { HdrCopyCache, copySpans, mergeSpans, shownShortSide, sizeAtShortSide, usedSourceRanges } from './hdrCopies';
@@ -139,6 +139,7 @@ export async function runExport(input: ExportJobInput, target: RenderTarget, eve
 
     // Reversed clips play full-quality reversed copies of their source range.
     const reversed = new Map<string, string>();
+    const reversedAtSpeed = new Set<string>();
     const toReverse = doc.clips.filter((c) => c.reverse && !c.hold && c.mediaId);
 
     // On a Mac an SDR export reads HDR clips through Apple's engine, the one that made the preview's
@@ -167,7 +168,9 @@ export async function runExport(input: ExportJobInput, target: RenderTarget, eve
       }
       conversions.set(m.id, { kept, parts: mergeSpans(missing) });
     }
-    const secondsOf = (c: { in: number; out: number }) => Math.max(0, c.out - c.in) / doc.settings.fps;
+    // (A sped-up reversed clip's copy is made from the frames it shows only.)
+    const shown = new Map(toReverse.map((c) => [c.id, reversedFrames(c)]));
+    const secondsOf = (c: Clip) => (shown.get(c.id)?.length ?? Math.max(0, c.out - c.in)) / doc.settings.fps;
     const footage = toReverse.reduce((n, c) => n + secondsOf(c), 0) + [...conversions.values()].reduce((n, c) => n + c.parts.reduce((k, p) => k + p.toSec - p.fromSec, 0), 0);
     let prepared = 0;
     const preparing = (what: PreparingWhat, now = 0) => events.progress('preparing', Math.min(footage, prepared + now), footage, what);
@@ -179,8 +182,9 @@ export async function runExport(input: ExportJobInput, target: RenderTarget, eve
       if (!m || m.kind !== 'video') continue;
       const stamp = input.stamps.get(m.path) ?? '';
       // (An HDR file's copy is ten-bit and keeps its colour tags: the export converts it like the file itself.)
+      const frames = shown.get(clip.id);
       const copy = await makeReverseProxy(
-        { path: m.path, stamp, in: clip.in, out: clip.out, fps: doc.settings.fps, quality: 'master', hdr: (await hdrInfo(m.path, stamp)) ? { encoder: input.hdrEncoder ?? (await pickHdrEncoder()) } : null },
+        { path: m.path, stamp, in: clip.in, out: clip.out, fps: doc.settings.fps, quality: 'master', ...(frames ? { frames } : {}), hdr: (await hdrInfo(m.path, stamp)) ? { encoder: input.hdrEncoder ?? (await pickHdrEncoder()) } : null },
         join(workDir, 'reversed'),
         3,
         signal,
@@ -190,6 +194,7 @@ export async function runExport(input: ExportJobInput, target: RenderTarget, eve
       if (signal.aborted) throw new Error('Export canceled.');
       if (!copy) throw new Error('A reversed clip could not be prepared.');
       reversed.set(clip.id, copy);
+      if (frames) reversedAtSpeed.add(clip.id);
     }
 
     // How each video's YUV is read (src/shared/colorMatrix.ts): its tags, else as the preview shows it on this system.
@@ -306,7 +311,7 @@ export async function runExport(input: ExportJobInput, target: RenderTarget, eve
     const video: StepVideo = { quality: options.quality, encoder: options.encoder ?? 'auto', segmentBytes };
     const atOnce = options.dynamicRange === 'sdr' && target.atOnce ? await target.atOnce(video) : 1;
     const maxSegmentFrames = atOnce > 1 ? Math.round(pieceSeconds(framesToSeconds(timelineDuration(doc), doc.settings.fps), atOnce, toneMaps.size > 0) * exactFps(doc.settings.fps)) : undefined;
-    const plan = buildExportPlan(doc, options, { texts, reversed, toneMaps, toneMapGlobal, sdrPieces, pictureSizes, segmentBytes, ...(maxSegmentFrames ? { maxSegmentFrames } : {}), stillCopies, soundStreams, colorIn, hdr, workDir, graphFlag: await filterGraphFlag(), limiterLatency: await limiterHasLatency(), audioKit: kit, effects, ...(input.cutouts ? { cutouts: input.cutouts } : {}), ...(input.cutoutProblems ? { cutoutProblems: input.cutoutProblems } : {}) }, partial);
+    const plan = buildExportPlan(doc, options, { texts, reversed, reversedAtSpeed, toneMaps, toneMapGlobal, sdrPieces, pictureSizes, segmentBytes, ...(maxSegmentFrames ? { maxSegmentFrames } : {}), stillCopies, soundStreams, colorIn, hdr, workDir, graphFlag: await filterGraphFlag(), limiterLatency: await limiterHasLatency(), audioKit: kit, effects, ...(input.cutouts ? { cutouts: input.cutouts } : {}), ...(input.cutoutProblems ? { cutoutProblems: input.cutoutProblems } : {}) }, partial);
     for (const f of plan.files) await writeFile(f.path, f.content);
     events.progress('planning', 1, 1);
     events.progress('rendering', 0, plan.frames);
