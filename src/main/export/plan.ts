@@ -111,6 +111,11 @@ export interface PlanInputs {
   /** Full-quality reversed copies by clip id (frame j = source frame out - 1 - j). */
   reversed: ReadonlyMap<string, string>;
   /**
+   * Clips whose reversed copy already plays at the clip's speed (reversedFrames): its frame k is
+   * clip frame k, and it holds no other.
+   */
+  reversedAtSpeed?: ReadonlySet<string>;
+  /**
    * HDR media (by media id), for an SDR export: the filters that convert each to SDR (from
    * src/main/tonemap.ts: the same ones the filmstrips use). Media not listed here are SDR, whatever
    * the project file says.
@@ -409,6 +414,24 @@ export function rampFilters(clip: Clip, fps: number, kFrom = -crossfadeLead(clip
   if (!out.length) return [];
   const shift = kFrom + lead + 1;
   return [`setpts=PTS+${shift}/((${fpsArg(fps)})*TB)`, ...out, `setpts=PTS-${shift}/((${fpsArg(fps)})*TB)`];
+}
+
+/**
+ * The source frames a reversed clip shows, one per clip frame, when its copy can hold just those: it
+ * plays faster than its footage all the way (no frame shows twice) and nothing crossfades into it
+ * (that reads frames before its first). Null: its copy holds the whole range.
+ */
+export function reversedFrames(clip: Clip): number[] | null {
+  if (!clip.reverse || clip.hold || crossfadeLead(clip) > 0) return null;
+  const count = clipEnd(clip) - clip.start;
+  if (!(count > 0) || count >= clip.out - clip.in) return null;
+  const frames: number[] = [];
+  for (let k = 0; k < count; k += 1) {
+    const f = clip.out - 1 - sourceOffsetAt(clip, k);
+    if (f < clip.in || (k > 0 && f >= frames[k - 1])) return null;
+    frames.push(f);
+  }
+  return frames;
 }
 
 /** The core's source offset for clip frame k (toClipTime without the in point or reversal). */
@@ -1190,12 +1213,13 @@ export function buildExportPlan(project: Doc, options: ExportOptions, inputs: Pl
       } else {
         const reversed = clip.reverse ? inputs.reversed.get(clip.id) : undefined;
         if (clip.reverse && !reversed) throw new Error('A reversed clip has no reversed copy.');
+        const atSpeed = reversed !== undefined && Boolean(inputs.reversedAtSpeed?.has(clip.id));
         const base0 = reversed ? 0 : clip.in;
-        const O = sourceOffset(clip, kFrom);
+        const O = atSpeed ? kFrom : sourceOffset(clip, kFrom);
         // A speed curve: a per-frame lookup from the core's time map (export/curve.ts).
-        const curved = clip.curve ? curvePicture(clip, kFrom, kTo, FR) : null;
+        const curved = clip.curve && !atSpeed ? curvePicture(clip, kFrom, kTo, FR) : null;
         const from = base0 + O;
-        const to = base0 + (curved ? curved.to : sourceOffset(clip, kTo - 1) + 1);
+        const to = base0 + (curved ? curved.to : atSpeed ? kTo : sourceOffset(clip, kTo - 1) + 1);
         // Source frames [from, to), each the picture the preview shows for it (export/frames.ts).
         const read = readFrames(from, to, fps);
         sdrCopy = reversed ? undefined : copyOf(from, to);
@@ -1203,7 +1227,7 @@ export function buildExportPlan(project: Doc, options: ExportOptions, inputs: Pl
         chain.push(...read.filters);
         const after: string[] = [];
         if (curved) after.push(...curved.filters);
-        else if (clip.length !== undefined && clip.length !== clip.out - clip.in) {
+        else if (!atSpeed && clip.length !== undefined && clip.length !== clip.out - clip.in) {
           // Speed: frame i (offset i + O) first shows at clip frame k = ceil((i + O) * len / src);
           // frames no clip frame shows are dropped, and slow clips repeat frames (fps).
           const LEN = clip.length;
